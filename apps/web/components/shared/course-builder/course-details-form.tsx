@@ -7,7 +7,7 @@ import {
 import { CategoryPicker } from "@/components/shared/category-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { FormattedCourseTextarea } from "@/components/shared/formatted-course-textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -219,16 +219,17 @@ export function CourseDetailsForm({
                       {description.length}/{MAX_COURSE_DESCRIPTION_LENGTH}
                     </span>
                   </div>
-                  <Textarea
+                  <FormattedCourseTextarea
                     id="course-description"
+                    label="Description"
                     value={description}
-                    onChange={(e) => onDescriptionChange(e.target.value)}
+                    onChange={onDescriptionChange}
                     required
-                    aria-required="true"
                     placeholder="What will students learn?"
+                    maxLength={MAX_COURSE_DESCRIPTION_LENGTH}
                     className="h-40 min-h-40 max-h-40 resize-none overflow-y-auto"
-                    aria-invalid={descriptionTooLong}
-                    aria-describedby={
+                    invalid={descriptionTooLong}
+                    describedBy={
                       descriptionTooLong
                         ? "course-description-error"
                         : undefined

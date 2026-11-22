@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { passwordSchema } from "./auth.js";
-import { learningCategorySchema } from "./catalog.js";
+import { coursePageContentSchema, learningCategorySchema } from "./catalog.js";
 import { searchQuerySchema } from "./common.js";
 import { isValidPhone } from "../phone.js";
 import { CourseVisibility } from "../enums.js";
 
 export const MAX_COURSE_DESCRIPTION_LENGTH = 2000;
+export const COURSE_BULLET_LIMITS = { items: 50, characters: 500 } as const;
 import { countryCodeSchema } from "./auth.js";
 
 const levelEnum = z.enum([
@@ -52,8 +53,9 @@ export const createCourseSchema = z.object({
     .int()
     .positive("Course price must be greater than zero."),
   originalPriceCents: z.number().int().min(0).nullable().optional(),
-  whatYouLearn: z.array(z.string()).default([]),
-  requirements: z.array(z.string()).default([]),
+  whatYouLearn: z.array(z.string().trim().min(1).max(COURSE_BULLET_LIMITS.characters)).max(COURSE_BULLET_LIMITS.items).default([]),
+  requirements: z.array(z.string().trim().min(1).max(COURSE_BULLET_LIMITS.characters)).max(COURSE_BULLET_LIMITS.items).default([]),
+  pageContent: coursePageContentSchema.optional(),
   /** Platform-admin only — AuthoringService rejects this from anyone else.
    *  Independent of org assignment: PRIVATE hides a course from the public
    *  catalog entirely; which org(s) can then access it is a separate,

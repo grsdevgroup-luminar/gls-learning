@@ -11,7 +11,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import {
-  Check,
   PlayCircle,
   FileText,
   HelpCircle,
@@ -25,28 +24,13 @@ import {
 import { courseLessonCount } from "@/lib/course-stats";
 import { compactNumber, formatDurationSec, lessonTime, initials } from "@/lib/format";
 
-/** "What you'll learn" + curriculum + requirements/description + instructor
- *  bio — none of it depends on the viewer, so it renders on the server. The
+/** Curriculum and instructor bio render on the server. The
  *  <Accordion> primitive is itself a client component internally; that's a
  *  self-contained boundary and doesn't force this component to be one too. */
 export function CourseCurriculum({ course }: { course: CourseDetailDto }) {
   const instructor = course.instructor;
   return (
     <>
-      <Card>
-        <CardContent className="pt-6">
-          <h2 className="mb-4 text-xl font-bold">What you&apos;ll learn</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-          {course.whatYouLearn?.map((w) => (
-              <div key={w} className="flex gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                <span>{w}</span>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
       <div>
         <div className="mb-3 flex items-end justify-between">
           <h2 className="text-xl font-bold">Course content</h2>
@@ -138,19 +122,6 @@ export function CourseCurriculum({ course }: { course: CourseDetailDto }) {
             ))}
           </Accordion>
         </Card>
-      </div>
-
-      <div>
-        <h2 className="mb-3 text-xl font-bold">Requirements</h2>
-        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-          {course.requirements?.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-        <h2 className="mb-3 mt-8 text-xl font-bold">Description</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {course.description}
-        </p>
       </div>
 
       {instructor && (

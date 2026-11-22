@@ -36,6 +36,9 @@ export class AuthoringRepository {
         level: true,
         thumbnail: true,
         basePriceCents: true,
+        whatYouLearn: true,
+        requirements: true,
+        pageContent: true,
       },
     });
   }

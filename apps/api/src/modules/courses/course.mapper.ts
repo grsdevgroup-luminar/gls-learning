@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { parseLessonResources } from "@grslearning/shared";
+import { coursePageContentSchema, parseLessonResources } from "@grslearning/shared";
 import type {
   CourseDetailDto,
   CourseSummaryDto,
@@ -195,6 +195,7 @@ export function toCourseDetail(
     description: row.description,
     whatYouLearn: row.whatYouLearn,
     requirements: row.requirements,
+    pageContent: coursePageContentSchema.parse(row.pageContent ?? {}),
     updatedAt: row.updatedAt.toISOString(),
     sections,
     ...(courseResources ? { courseResources } : {}),

@@ -205,7 +205,7 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
         <div key={group.id} id={`quiz-group-${group.id}`} className="min-w-0 scroll-mt-24 rounded-md border bg-card p-3">
           <div className="mb-3 flex items-center justify-between gap-2"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label.trim() || (group.scenario.trim() ? "Scenario" : "Questions")}</p>{quiz.groups.length > 1 && <Button type="button" size="sm" variant="ghost" onClick={() => onChange({ ...quiz, groups: quiz.groups.filter((g) => g.id !== group.id) })}><Trash2 /> Remove group</Button>}</div>
           <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_7rem]">
-            <div className="min-w-0">
+            <div className="relative min-w-0">
               <Input
                 value={group.label}
                 maxLength={MAX_QUIZ_GROUP_LABEL_LENGTH}
@@ -223,8 +223,9 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
                 }}
                 placeholder="Section / subsection label (e.g. 4.1)"
                 aria-label={`Section label for group ${groupIndex + 1}`}
+                className="pr-12"
               />
-              <p className="mt-1 text-xs text-muted-foreground">Short label · {group.label.length}/{MAX_QUIZ_GROUP_LABEL_LENGTH} characters. Longer text goes in Section title.</p>
+              <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{group.label.length}/{MAX_QUIZ_GROUP_LABEL_LENGTH}</span>
             </div>
             <Input value={group.title} onChange={(e) => patchGroup(group.id, { title: e.target.value })} placeholder="Optional section title" aria-label={`Section title for group ${groupIndex + 1}`} />
             <Input type="number" min={0} value={group.marks ?? ""} onChange={(e) => patchGroup(group.id, { marks: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) })} placeholder="Marks" aria-label={`Marks for group ${groupIndex + 1}`} />
@@ -241,13 +242,13 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
                     <Textarea value={q.gradingRubric ?? ""} onChange={(e) => patchQuestion(group.id, q.id, { gradingRubric: e.target.value })} placeholder="Optional grading rubric for the instructor" className="min-h-16 text-sm" />
                   </div>
                 ) : <div className="mt-2 space-y-2">
-                  {q.options.map((o, optionIndex) => <div key={o.id} id={`quiz-option-${o.id}`} className="flex min-w-0 scroll-mt-24 items-start gap-2">
+                  {q.options.map((o, optionIndex) => <div key={o.id} id={`quiz-option-${o.id}`} className="flex min-w-0 scroll-mt-24 items-center gap-2">
                     {q.multipleAnswers ? (
-                      <input type="checkbox" checked={q.correctOptionIds.includes(o.id)} onChange={(e) => setCorrectOption(group.id, q.id, o.id, e.target.checked, true)} aria-label={`Mark option ${optionIndex + 1} correct`} className="mt-1.5 size-4 shrink-0 accent-primary" />
+                      <input type="checkbox" checked={q.correctOptionIds.includes(o.id)} onChange={(e) => setCorrectOption(group.id, q.id, o.id, e.target.checked, true)} aria-label={`Mark option ${optionIndex + 1} correct`} className="size-4 shrink-0 accent-primary" />
                     ) : (
-                      <input type="radio" name={`correct-${q.id}`} checked={q.correctOptionIds[0] === o.id} onChange={() => setCorrectOption(group.id, q.id, o.id, true, false)} aria-label={`Mark option ${optionIndex + 1} correct`} className="mt-1.5 size-4 shrink-0 accent-primary" />
+                      <input type="radio" name={`correct-${q.id}`} checked={q.correctOptionIds[0] === o.id} onChange={() => setCorrectOption(group.id, q.id, o.id, true, false)} aria-label={`Mark option ${optionIndex + 1} correct`} className="size-4 shrink-0 accent-primary" />
                     )}
-                    <div className="min-w-0 flex-1">
+                    <div className="relative min-w-0 flex-1">
                       <Input
                         value={o.text}
                         maxLength={MAX_QUIZ_OPTION_LENGTH}
@@ -265,9 +266,9 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
                           }
                         }}
                         placeholder={`Option ${optionIndex + 1}`}
-                        className="h-7 min-w-0 text-sm"
+                        className="h-7 min-w-0 pr-14 text-sm"
                       />
-                      <p className="mt-0.5 text-right text-xs text-muted-foreground">{o.text.length}/{MAX_QUIZ_OPTION_LENGTH} characters</p>
+                      <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{o.text.length}/{MAX_QUIZ_OPTION_LENGTH}</span>
                     </div>
                     <Button type="button" size="icon-xs" variant="ghost" aria-label={`Remove option ${optionIndex + 1}`} disabled={q.options.length <= MIN_OPTIONS} onClick={() => removeOption(group.id, q.id, o.id)}><Trash2 className="h-3.5 w-3.5 text-muted-foreground" /></Button>
                   </div>)}

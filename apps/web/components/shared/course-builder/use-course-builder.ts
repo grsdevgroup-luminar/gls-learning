@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CourseResourceDto } from "@grslearning/shared";
+import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
 import { authoringApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { emptyQuiz, flattenQuizQuestions, MAX_QUIZ_GROUP_LABEL_LENGTH, MAX_QUIZ_OPTION_LENGTH } from "@/components/shared/quiz-editor";
@@ -37,6 +37,9 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
   const [customIsoStandard, setCustomIsoStandard] = useState("");
   const [level, setLevel] = useState<keyof typeof LEVEL_TO_API>("Beginner");
   const [description, setDescription] = useState("");
+  const [whatYouLearn, setWhatYouLearn] = useState<string[]>([]);
+  const [requirements, setRequirements] = useState<string[]>([]);
+  const [pageContent, setPageContent] = useState<CoursePageContent>(() => coursePageContentSchema.parse({}));
   const [price, setPrice] = useState("");
   const [thumbnail, setThumbnail] = useState("course");
   const [thumbDrag, setThumbDrag] = useState(false);
@@ -110,6 +113,9 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
     );
     setLevel(LEVEL_FROM_API[detail.level] ?? "Beginner");
     setDescription(detail.description);
+    setWhatYouLearn(detail.whatYouLearn ?? []);
+    setRequirements(detail.requirements ?? []);
+    setPageContent(detail.pageContent ?? coursePageContentSchema.parse({}));
     setPrice((detail.basePriceCents / 100).toFixed(2));
     setThumbnail(detail.thumbnail || "course");
     setPublished(detail.status === "PUBLISHED");
@@ -466,6 +472,64 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
       );
       return;
     }
+    const cleanedWhatYouLearn = whatYouLearn.map((item) => item.trim()).filter(Boolean);
+    const cleanedRequirements = requirements.map((item) => item.trim()).filter(Boolean);
+    for (const field of [
+      { id: "page-whatYouLearn", label: "What students will learn", items: cleanedWhatYouLearn },
+      { id: "page-requirements", label: "Prerequisites", items: cleanedRequirements },
+    ]) {
+      const longLine = field.items.findIndex((item) => item.length > COURSE_BULLET_LIMITS.characters);
+      const message = longLine >= 0
+        ? `${field.label}, line ${longLine + 1}: ${field.items[longLine].length} characters. The limit is ${COURSE_BULLET_LIMITS.characters} per line.`
+        : field.items.length > COURSE_BULLET_LIMITS.items
+          ? `${field.label} has ${field.items.length} lines. The limit is ${COURSE_BULLET_LIMITS.items}.`
+          : null;
+      if (message) {
+        toast.error(message);
+        document.getElementById(field.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+    }
+    const cleanedPageContent = {
+      ...pageContent,
+      audience: pageContent.audience.map((item) => item.trim()).filter(Boolean),
+      outcomes: pageContent.outcomes.map((item) => item.trim()).filter(Boolean),
+      competencyUnits: pageContent.competencyUnits.map((item) => item.trim()).filter(Boolean),
+      faqs: pageContent.faqs.map((item) => ({ question: item.question.trim(), answer: item.answer.trim() }))
+        .filter((item) => item.question || item.answer),
+    };
+    const pageCheck = coursePageContentSchema.safeParse(cleanedPageContent);
+    if (!pageCheck.success) {
+      const issue = pageCheck.error.issues[0];
+      const field = String(issue.path[0]);
+      const line = typeof issue.path[1] === "number" ? issue.path[1] + 1 : null;
+      const listLabels: Record<string, string> = {
+        audience: "Who this course is for", outcomes: "What students will be able to do", competencyUnits: "Skills covered",
+      };
+      let message: string;
+      let fieldId = `page-${field}`;
+      if (field in listLabels) {
+        const label = listLabels[field];
+        message = line !== null
+          ? `${label}, line ${line}: maximum ${COURSE_PAGE_LIMITS.listItemCharacters} characters per line.`
+          : `${label}: maximum ${COURSE_PAGE_LIMITS.listItems} lines.`;
+      } else if (field === "assessment" || field === "certificate") {
+        message = `${field === "assessment" ? "Assessment details" : "Certificate details"} is too long. Maximum ${field === "assessment" ? COURSE_PAGE_LIMITS.assessmentCharacters : COURSE_PAGE_LIMITS.certificateCharacters} characters.`;
+      } else if (field === "faqs") {
+        const part = String(issue.path[2] ?? "");
+        fieldId = line !== null ? `page-faq-${line - 1}-${part}` : "page-faqs";
+        message = line === null
+          ? `Common questions: maximum ${COURSE_PAGE_LIMITS.faqItems} questions.`
+          : part === "question" || part === "answer"
+            ? `FAQ ${line} ${part}: ${issue.code === "too_big" ? `maximum ${part === "question" ? COURSE_PAGE_LIMITS.faqQuestionCharacters : COURSE_PAGE_LIMITS.faqAnswerCharacters} characters.` : "this field is required."}`
+            : `FAQ ${line} needs a question and answer.`;
+      } else {
+        message = `Course page content: ${issue.message}`;
+      }
+      toast.error(message);
+      document.getElementById(fieldId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     const priceCents = Math.round(Number(price) * 100);
     if (!Number.isFinite(priceCents) || priceCents <= 0) {
       toast.error("Course price must be greater than zero.");
@@ -478,6 +542,9 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
         title: title.trim(),
         subtitle,
         description,
+        whatYouLearn: cleanedWhatYouLearn,
+        requirements: cleanedRequirements,
+        pageContent: pageCheck.data,
         category: categoryValue,
         isoStandard:
           isoStandard === "OTHER" ? customIsoStandard.trim() : isoStandard,
@@ -709,7 +776,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
   return {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, category, setCategory,
     isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard, level, setLevel,
-    description, setDescription, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
+    description, setDescription, whatYouLearn, setWhatYouLearn, requirements, setRequirements, pageContent, setPageContent, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
     thumbError, setThumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
     pendingCourseResourceFiles, saving, savingAction,
