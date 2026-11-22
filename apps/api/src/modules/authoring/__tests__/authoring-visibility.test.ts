@@ -87,6 +87,17 @@ function makeService(repoOverrides: Partial<AuthoringRepository> = {}) {
 describe("AuthoringService.update — visibility gating", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("passes optional course page content through an authoring update", async () => {
+    const { service, repo } = makeService();
+    vi.mocked(repo.findCourseInstructor).mockResolvedValue(makeCourseInstructorRow({ status: "DRAFT" }) as never);
+    const pageContent = {
+      audience: ["Auditors"], outcomes: [], competencyUnits: [],
+      assessment: "One quiz", certificate: "", faqs: [],
+    };
+    await service.update(instructor, "course_1", { pageContent });
+    expect(repo.updateCourse).toHaveBeenCalledWith("course_1", expect.objectContaining({ pageContent }));
+  });
+
   it("rejects a non-admin instructor trying to set visibility", async () => {
     const { service, repo } = makeService();
     vi.mocked(repo.findCourseInstructor).mockResolvedValue(makeCourseInstructorRow({ status: "DRAFT" }) as never);

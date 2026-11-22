@@ -526,6 +526,8 @@ model Course {
   bestseller         Boolean      @default(false)
   whatYouLearn       String[]
   requirements       String[]
+  /// Optional, course-specific public page copy. Empty fields are hidden.
+  pageContent        Json         @default("{}")
   ratingAvg          Float        @default(0)
   reviewCount        Int          @default(0)
   ratingWeightedCount Float       @default(0)

@@ -1,6 +1,29 @@
 import { z } from "zod";
 import type { CourseLevel, CourseStatus, CourseVisibility, LessonType } from "../enums.js";
 
+/** Optional public copy, authored per course. No platform behavior is inferred from it. */
+export const COURSE_PAGE_LIMITS = {
+  listItems: 20,
+  listItemCharacters: 300,
+  assessmentCharacters: 3000,
+  certificateCharacters: 1500,
+  faqItems: 20,
+  faqQuestionCharacters: 300,
+  faqAnswerCharacters: 1500,
+} as const;
+export const coursePageContentSchema = z.object({
+  audience: z.array(z.string().trim().min(1).max(COURSE_PAGE_LIMITS.listItemCharacters)).max(COURSE_PAGE_LIMITS.listItems).default([]),
+  outcomes: z.array(z.string().trim().min(1).max(COURSE_PAGE_LIMITS.listItemCharacters)).max(COURSE_PAGE_LIMITS.listItems).default([]),
+  competencyUnits: z.array(z.string().trim().min(1).max(COURSE_PAGE_LIMITS.listItemCharacters)).max(COURSE_PAGE_LIMITS.listItems).default([]),
+  assessment: z.string().trim().max(COURSE_PAGE_LIMITS.assessmentCharacters).default(""),
+  certificate: z.string().trim().max(COURSE_PAGE_LIMITS.certificateCharacters).default(""),
+  faqs: z.array(z.object({
+    question: z.string().trim().min(1).max(COURSE_PAGE_LIMITS.faqQuestionCharacters),
+    answer: z.string().trim().min(1).max(COURSE_PAGE_LIMITS.faqAnswerCharacters),
+  })).max(COURSE_PAGE_LIMITS.faqItems).default([]),
+});
+export type CoursePageContent = z.infer<typeof coursePageContentSchema>;
+
 export const courseSortSchema = z
   .enum(["popular", "newest", "rating", "price_asc", "price_desc"])
   .default("popular");
@@ -182,6 +205,7 @@ export interface CourseDetailDto extends CourseSummaryDto {
   description: string;
   whatYouLearn: string[];
   requirements: string[];
+  pageContent: CoursePageContent;
   updatedAt: string;
   sections: SectionDto[];
   /** Optional resource library; omitted from public/preview responses. */

@@ -70,6 +70,20 @@ describe("CoursesService.bySlug — visibility & status gating", () => {
     await expect(service.bySlug("intro-to-x")).resolves.toMatchObject({ id: "course_1" });
   });
 
+  it("returns optional page copy and safe empty defaults for older courses", async () => {
+    const pageContent = {
+      audience: ["Team leads"], outcomes: ["Run an audit"], competencyUnits: [],
+      assessment: "One quiz", certificate: "", faqs: [{ question: "Who is it for?", answer: "Team leads." }],
+    };
+    const { service } = makeService({ findBySlug: vi.fn().mockResolvedValue(makeCourseRow({ pageContent })) });
+    await expect(service.bySlug("intro-to-x")).resolves.toMatchObject({ pageContent });
+
+    const older = makeService({ findBySlug: vi.fn().mockResolvedValue(makeCourseRow()) });
+    await expect(older.service.bySlug("intro-to-x")).resolves.toMatchObject({
+      pageContent: { audience: [], outcomes: [], competencyUnits: [], assessment: "", certificate: "", faqs: [] },
+    });
+  });
+
   it("checks suspended-organization access for an org admin opening an assigned public course", async () => {
     const { service, enrollment } = makeService({
       findBySlug: vi.fn().mockResolvedValue(

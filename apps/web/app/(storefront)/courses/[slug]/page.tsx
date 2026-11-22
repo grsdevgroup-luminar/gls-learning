@@ -7,6 +7,7 @@ import type {
 } from "@grslearning/shared";
 import { serverApiOptional, serverApi } from "@/lib/api/server";
 import { CourseDetail } from "./_components/course-detail";
+import { stripCourseFormatting } from "@/components/shared/formatted-course-text";
 
 // Course details are fetched per request so authenticated organization members can
 // open private courses assigned to their organization. Public review data is
@@ -32,6 +33,7 @@ export async function generateMetadata({
       title: dto.title,
       description: dto.subtitle,
       type: "website",
+      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "GRS Learning — Learn anything, anywhere" }],
     },
   };
 }
@@ -67,7 +69,7 @@ function courseJsonLd(dto: CourseDetailDto) {
     "@context": "https://schema.org",
     "@type": "Course",
     name: dto.title,
-    description: dto.description || dto.subtitle,
+    description: stripCourseFormatting(dto.description || dto.subtitle),
     provider: { "@type": "Organization", name: "GRS Learning" },
     ...(dto.reviewCount > 0
       ? {

@@ -3,6 +3,7 @@
 import { CourseArt, isImageThumbnail } from "@/components/shared/course-art";
 import { CourseBuilderHeader } from "./course-builder-header";
 import { CourseDetailsForm } from "./course-details-form";
+import { CoursePageForm } from "./course-page-form";
 import { CurriculumEditor } from "./curriculum-editor";
 import { CourseResources } from "./course-resources";
 import { useCourseBuilder } from "./use-course-builder";
@@ -45,7 +46,7 @@ export function CourseBuilder({
   const {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, setCategory,
     isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard, level, setLevel,
-    description, setDescription, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
+    description, setDescription, whatYouLearn, setWhatYouLearn, requirements, setRequirements, pageContent, setPageContent, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
     thumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
     pendingCourseResourceFiles, addCourseResourceFiles, removeCourseResource,
@@ -119,6 +120,9 @@ export function CourseBuilder({
               onCustomIsoStandardChange={setCustomIsoStandard}
               onDescriptionChange={setDescription}
             />
+            <CoursePageForm value={pageContent} onChange={setPageContent}
+              whatYouLearn={whatYouLearn} onWhatYouLearnChange={setWhatYouLearn}
+              requirements={requirements} onRequirementsChange={setRequirements} />
             <CurriculumEditor
               courseId={courseId}
               sections={sections}

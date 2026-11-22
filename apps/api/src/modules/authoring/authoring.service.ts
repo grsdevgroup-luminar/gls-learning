@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  coursePageContentSchema,
   parseLessonResources,
   type CourseDeletionRequestDto,
   type CourseRevisionRequestDto,
@@ -57,6 +58,9 @@ const COURSE_FIELD_LABELS: Record<string, string> = {
   thumbnail: "thumbnail",
   basePriceCents: "price",
   visibility: "visibility",
+  whatYouLearn: "learning points",
+  requirements: "prerequisites",
+  pageContent: "course page content",
 };
 
 function slugify(s: string): string {
@@ -132,7 +136,10 @@ export class AuthoringService {
       if (!(key in input)) continue;
       const next = (input as Record<string, unknown>)[key];
       const before = (prior as unknown as Record<string, unknown>)[key];
-      if (JSON.stringify(next) !== JSON.stringify(before)) changed.push(label);
+      if (key === "pageContent") {
+        const normalize = (value: unknown) => coursePageContentSchema.parse(value ?? {});
+        if (JSON.stringify(normalize(next)) !== JSON.stringify(normalize(before))) changed.push(label);
+      } else if (JSON.stringify(next) !== JSON.stringify(before)) changed.push(label);
     }
     return changed;
   }
@@ -273,6 +280,7 @@ export class AuthoringService {
           visibility: source.visibility,
           whatYouLearn: source.whatYouLearn,
           requirements: source.requirements,
+          pageContent: source.pageContent as Prisma.InputJsonValue,
           revisionOfId: source.id,
         },
       });
@@ -485,6 +493,7 @@ export class AuthoringService {
           language: request.revisionCourse.language,
           whatYouLearn: request.revisionCourse.whatYouLearn,
           requirements: request.revisionCourse.requirements,
+          pageContent: request.revisionCourse.pageContent as Prisma.InputJsonValue,
         },
       });
 
@@ -707,6 +716,7 @@ export class AuthoringService {
       originalPriceCents: input.originalPriceCents ?? null,
       whatYouLearn: input.whatYouLearn,
       requirements: input.requirements,
+      pageContent: input.pageContent ?? {},
       instructor: { connect: { id: user.id } },
       status: "DRAFT",
     });
