@@ -293,7 +293,7 @@ export class OrganizationsRepository {
   findCourseStatus(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { status: true },
+        select: { status: true, archivedAt: true },
     });
   }
 
@@ -344,7 +344,7 @@ export class OrganizationsRepository {
 
   findOrgCourses(orgId: string) {
     return this.prisma.course.findMany({
-      where: { orgAssignments: { some: { orgId } } },
+      where: { archivedAt: null, orgAssignments: { some: { orgId } } },
       include: COURSE_SUMMARY_INCLUDE,
       orderBy: { updatedAt: "desc" },
     });

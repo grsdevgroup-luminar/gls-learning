@@ -15,9 +15,9 @@ export class CertificatesService {
   ) {}
 
   /**
-   * Certificates are addressed by their serial (a random UUID), which is the
-   * only credential a verifier has. Unguessable by construction, so the lookup
-   * is public — but it exposes a learner's name, so nothing else about the
+   * New verification links use the Unique ID; previously issued serial links
+   * remain valid. The lookup is public, but it exposes a learner's name, so
+   * nothing else about the
    * account (email, id, other enrolments) is ever returned.
    */
   private async findBySerial(serial: string) {
@@ -27,10 +27,13 @@ export class CertificatesService {
   }
 
   async verify(serial: string): Promise<CertificateVerificationDto> {
-    const cert = await this.findBySerial(serial);
+    const cert = serial.startsWith("UID-")
+      ? await this.repo.findByUniqueId(serial)
+      : await this.repo.findBySerial(serial);
+    if (!cert) throw new NotFoundException("Certificate not found");
     const verificationUrl = certificateVerifyUrl(
       this.config.get("FRONTEND_URL", { infer: true }),
-      cert.serial,
+      cert.uniqueId,
     );
     return {
       valid: true,
@@ -38,7 +41,7 @@ export class CertificatesService {
       learnerName: cert.learnerName,
       courseTitle: cert.enrollment.course.title,
       courseSlug: cert.enrollment.course.slug,
-      uniqueId: cert.serial,
+      uniqueId: cert.uniqueId,
       courseNumber: cert.courseNumber,
       courseStartDate: cert.enrollment.enrolledAt.toISOString(),
       courseEndDate: (cert.enrollment.completedAt ?? cert.issuedAt).toISOString(),

@@ -125,6 +125,7 @@ export class EnrollmentRepository {
         instructorId: true,
         basePriceCents: true,
         status: true,
+        archivedAt: true,
         visibility: true,
         orgAssignments: {
           select: {
@@ -368,13 +369,14 @@ export class EnrollmentRepository {
   upsertCertificate(
     enrollmentId: string,
     serial: string,
+    uniqueId: string,
     learnerName: string,
     courseNumber: string,
   ) {
     return this.prisma.certificate.upsert({
       where: { enrollmentId },
       update: { courseNumber },
-      create: { enrollmentId, serial, learnerName, courseNumber },
+      create: { enrollmentId, serial, uniqueId, learnerName, courseNumber },
     });
   }
 
@@ -385,12 +387,13 @@ export class EnrollmentRepository {
   createCertificate(
     enrollmentId: string,
     serial: string,
+    uniqueId: string,
     learnerName: string,
     courseNumber: string,
     tx?: Db,
   ) {
     return this.db(tx).certificate.create({
-      data: { enrollmentId, serial, learnerName, courseNumber },
+      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber },
     });
   }
 
@@ -410,6 +413,7 @@ export class EnrollmentRepository {
       where: { enrollment: { userId } },
       select: {
         serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         pdfUrl: true,

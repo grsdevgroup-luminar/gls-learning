@@ -21,11 +21,11 @@ export const metadata: Metadata = {
     siteName: 'GRS Learning',
     title: 'GRS Learning — Learn anything, anywhere',
     description: 'A modern course platform: world-class courses, protected video, progress tracking, and region-fair pricing.',
-    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'GRS Learning — Learn anything, anywhere' }],
+    images: [{ url: '/GRS-Learning.png', width: 1536, height: 1024, alt: 'GRS Learning logo' }],
   },
   twitter: {
     card: 'summary_large_image',
-    images: ['/opengraph-image'],
+    images: ['/GRS-Learning.png'],
   },
 };
 

@@ -24,7 +24,7 @@ import { DeletionRequestsTab } from "./_components/deletion-requests-tab";
 import { RevisionRequestsTab } from "./_components/revision-requests-tab";
 import { formatUsd, compactNumber, relativeDate } from "@/lib/format";
 import {
-  Plus, Search, MoreHorizontal, Pencil, Eye, Trash2, Rocket, Lock, Globe, ClipboardCheck,
+  Plus, Search, MoreHorizontal, Pencil, Eye, Trash2, Rocket, Lock, Globe, ClipboardCheck, Archive, RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -61,11 +61,18 @@ export default function AdminCourses() {
     : "all";
   const [qInput, setQInput] = useState("");
   const q = useDebouncedSearch(qInput);
-  const [status, setStatus] = useState<"all" | ApiStatus>("all");
+  const [status, setStatus] = useState<"all" | ApiStatus | "ARCHIVED">("all");
   const [visibility, setVisibility] = useState<"all" | ApiVisibility>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(ADMIN_PAGE_SIZE_OPTIONS[0]);
   const [deleteTarget, setDeleteTarget] = useState<InstructorCourseDto | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<InstructorCourseDto | null>(null);
+
+  const { data: deletionImpact, isLoading: checkingDeletion, isError: deletionCheckFailed } = useQuery({
+    queryKey: ["admin", "courses", "deletion-eligibility", deleteTarget?.id],
+    queryFn: () => authoringApi.courseDeletionEligibility(deleteTarget!.id),
+    enabled: !!deleteTarget,
+  });
 
   useEffect(() => {
     setPage(1);
@@ -76,7 +83,8 @@ export default function AdminCourses() {
     queryFn: () =>
       adminApi.courses({
         q: q || undefined,
-        status: status === "all" ? undefined : status,
+        status: status === "all" || status === "ARCHIVED" ? undefined : status,
+        archived: status === "ARCHIVED" ? "true" : status === "PUBLISHED" ? "false" : undefined,
         visibility: visibility === "all" ? undefined : visibility,
         page,
         pageSize,
@@ -127,6 +135,18 @@ export default function AdminCourses() {
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
 
+  const archiveMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => authoringApi.archiveCourse(id, reason),
+    onSuccess: () => { toast.success("Course archived. Existing learners retain access."); invalidate(); },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => authoringApi.restoreArchivedCourse(id),
+    onSuccess: () => { toast.success("Course restored to the catalog"); invalidate(); },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+
   return (
     <div className="flex h-screen flex-col space-y-6 p-6 md:p-8">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -166,7 +186,7 @@ export default function AdminCourses() {
           />
         </div>
         <div className="flex flex-wrap gap-1">
-          {(["all", "PUBLISHED", "DRAFT", "REVIEW"] as const).map((s) => (
+          {(["all", "PUBLISHED", "DRAFT", "REVIEW", "ARCHIVED"] as const).map((s) => (
             <Button
               key={s}
               size="sm"
@@ -239,8 +259,8 @@ export default function AdminCourses() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline" className={`capitalize ${statusStyle[c.status as ApiStatus] ?? ""}`}>
-                      {c.status.toLowerCase()}
+                    <Badge variant="outline" className={`capitalize ${c.archivedAt ? "text-muted-foreground" : (statusStyle[c.status as ApiStatus] ?? "")}`}>
+                      {c.archivedAt ? "Archived" : c.status.toLowerCase()}
                     </Badge>
                   </TableCell>
                   <TableCell>
@@ -280,6 +300,11 @@ export default function AdminCourses() {
                         <DropdownMenuItem render={<Link href={`/admin/courses/${c.id}/edit`} />}><Pencil /> Edit</DropdownMenuItem>
                         <DropdownMenuItem render={<Link href={`/admin/courses/${c.id}/quiz-submissions`} />}><ClipboardCheck /> Quiz/Final Exam submissions</DropdownMenuItem>
                         <DropdownMenuItem render={<Link href={`/courses/${c.slug}`} />}><Eye /> View</DropdownMenuItem>
+                        {c.archivedAt ? (
+                          <DropdownMenuItem onClick={() => restoreMutation.mutate(c.id)}><RotateCcw /> Restore to catalog</DropdownMenuItem>
+                        ) : c.status === "PUBLISHED" ? (
+                          <DropdownMenuItem onClick={() => setArchiveTarget(c)}><Archive /> Archive</DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuItem className="text-destructive" onClick={() => setDeleteTarget(c)}><Trash2 /> Delete</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -298,13 +323,27 @@ export default function AdminCourses() {
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
         title={`Delete course "${deleteTarget?.title}"?`}
-        description="This cannot be undone. If this course belongs to an instructor, they'll be notified by email with the reason below."
+        description={checkingDeletion ? "Checking course history…" : deletionCheckFailed ? "Could not check course history. Try again later." : deletionImpact && !deletionImpact.canDelete ? `Cannot delete: ${deletionImpact.orders} orders, ${deletionImpact.enrollments} enrollments, ${deletionImpact.certificates} certificates, ${deletionImpact.reviews + deletionImpact.comments} reviews or comments, ${deletionImpact.coupons} coupons, ${deletionImpact.orgAssignments + deletionImpact.partnerAssignments + deletionImpact.campaigns} assignments or campaigns, ${deletionImpact.revisions} revisions. Archive this course instead.` : "Permanent deletion is available because this course has no orders, learners or other historical records. This cannot be undone."}
         reasonLabel="Reason for deletion"
         reasonPlaceholder="e.g. Violates content guidelines"
         pending={deleteMutation.isPending}
+        confirmDisabled={!deletionImpact?.canDelete || checkingDeletion}
         onConfirm={async (reason) => {
-          if (!deleteTarget) return;
+          if (!deleteTarget || !deletionImpact?.canDelete) return;
           await deleteMutation.mutateAsync({ id: deleteTarget.id, reason });
+        }}
+      />
+      <ReasonConfirmDialog
+        open={!!archiveTarget}
+        onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}
+        title={`Archive course "${archiveTarget?.title}"?`}
+        description="This removes the course from discovery and stops new enrollments or purchases. Existing learners retain access, and order and certificate records remain available."
+        reasonLabel="Reason for archiving"
+        confirmLabel="Archive"
+        pending={archiveMutation.isPending}
+        onConfirm={async (reason) => {
+          if (!archiveTarget) return;
+          await archiveMutation.mutateAsync({ id: archiveTarget.id, reason });
         }}
       />
       </TabsContent>

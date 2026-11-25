@@ -33,7 +33,7 @@ export async function generateMetadata({
       title: dto.title,
       description: dto.subtitle,
       type: "website",
-      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "GRS Learning — Learn anything, anywhere" }],
+      images: [{ url: "/GRS-Learning.png", width: 1536, height: 1024, alt: "GRS Learning logo" }],
     },
   };
 }

@@ -62,6 +62,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
     sectionId: string; lessonId: string; sectionTitle: string; lessonTitle: string; reason: string;
   }[]>([]);
   const [dragSection, setDragSection] = useState<number | null>(null);
+  const [dragLesson, setDragLesson] = useState<{ sectionId: string; index: number } | null>(null);
   // Collapsed-by-id, UI-only — not persisted. Sections start expanded.
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(
     new Set(),
@@ -96,6 +97,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
   // Seed form state when editing an existing course — adjusting state during
   // render instead of syncing in an effect.
   const [seededCourseId, setSeededCourseId] = useState<string | null>(null);
+  const [hydrationVersion, setHydrationVersion] = useState(0);
   if (detail && detail.id !== seededCourseId) {
     setSeededCourseId(detail.id);
     setTitle(detail.title);
@@ -195,7 +197,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
         }
       }
     }
-  }, [detail]);
+  }, [detail, hydrationVersion]);
 
   const totalLessons = sections?.reduce((a, s) => a + s.lessons.length, 0) ?? 0;
 
@@ -209,6 +211,17 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
       return next;
     });
     setDragSection(null);
+  }
+
+  function moveLesson(sectionId: string, from: number, to: number) {
+    setSections((list) => list.map((section) => {
+      if (section.id !== sectionId || from === to || from < 0 || to < 0 || from >= section.lessons.length || to >= section.lessons.length) return section;
+      const lessons = [...section.lessons];
+      const [moved] = lessons.splice(from, 1);
+      lessons.splice(to, 0, moved);
+      return { ...section, lessons };
+    }));
+    setDragLesson(null);
   }
 
   function addSection(insertAt?: number) {
@@ -733,7 +746,30 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
         await authoringApi.updateCourse(id, { visibility });
       }
 
-      void qc.invalidateQueries({ queryKey: ["authoring", "course", id] });
+      // An existing editor stays open after Save. Reload its saved IDs and
+      // attachments so another Save updates those rows instead of creating
+      // duplicate sections, lessons, or resource uploads.
+      if (courseId && action !== "review") {
+        let refreshed;
+        try {
+          refreshed = await authoringApi.course(id);
+        } catch {
+          toast.success("Course saved. Reloading the editor to show the latest content.");
+          window.location.reload();
+          return;
+        }
+        loadedIds.current.courseId = null;
+        setSections(sectionsFromDetail(refreshed));
+        setCourseResources(refreshed.courseResources ?? []);
+        setPendingCourseResourceFiles([]);
+        setRemovedCourseResourceIds(new Set());
+        setPublished(refreshed.status === "PUBLISHED");
+        setVisibility(refreshed.visibility);
+        qc.setQueryData(["authoring", "course", id], refreshed);
+        setHydrationVersion((version) => version + 1);
+      } else {
+        void qc.invalidateQueries({ queryKey: ["authoring", "course", id] });
+      }
       void qc.invalidateQueries({ queryKey: ["instructor", "courses"] });
       void qc.invalidateQueries({ queryKey: ["instructor", "profile"] });
       void qc.invalidateQueries({ queryKey: ["instructor-profile"] });
@@ -741,7 +777,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
 
       const msg =
         action === "publish"
-          ? "Course published! 🚀"
+          ? detail?.status === "PUBLISHED" ? "Changes saved" : "Course published! 🚀"
           : action === "review"
             ? "Submitted for review 📩"
             : "Draft saved";
@@ -751,7 +787,11 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
             ? "Our team will review and publish it shortly."
             : title || "Untitled course",
       });
-      setTimeout(() => router.push(backHref), 700);
+      if (!courseId && action !== "review") {
+        router.replace(`/${mode}/courses/${id}/edit`);
+      } else if (action === "review") {
+        router.push(backHref);
+      }
     } catch (err) {
       const message = getApiErrorMessage(err);
       const lowerMessage = message.toLowerCase();
@@ -780,7 +820,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
     thumbError, setThumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
     pendingCourseResourceFiles, saving, savingAction,
-    dragSection, setDragSection, collapsedSections, sections, totalLessons, moveSection, submissionIssues,
+    dragSection, setDragSection, dragLesson, setDragLesson, collapsedSections, sections, totalLessons, moveSection, moveLesson, submissionIssues,
     revealLesson: (sectionId: string, lessonId: string) => {
       setCollapsedSections((current) => {
         const next = new Set(current);

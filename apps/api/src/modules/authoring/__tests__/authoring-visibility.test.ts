@@ -66,6 +66,9 @@ function makeService(repoOverrides: Partial<AuthoringRepository> = {}) {
       .fn()
       .mockResolvedValue({ publishedAt: new Date(), instructorId: "instr_1" }),
     setCourseStatusWithInstructorBump: vi.fn().mockResolvedValue(undefined),
+    courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 0, enrollments: 0, certificates: 0, reviews: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0 }),
+    setCourseArchivedAt: vi.fn().mockResolvedValue(undefined),
+    deleteCourse: vi.fn().mockResolvedValue(undefined),
     ...repoOverrides,
   } as unknown as AuthoringRepository;
 
@@ -271,6 +274,29 @@ describe("AuthoringService.setStatus — blocked while org-assigned", () => {
       BadRequestException,
     );
     expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("keeps a purchased course published so existing learners are not stranded", async () => {
+    const { service, repo } = makeService({
+      courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 1, enrollments: 1, certificates: 0, reviews: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0 }),
+    });
+    await expect(service.setStatus(admin, "course_1", { status: "DRAFT" })).rejects.toThrow("Archive it");
+    expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("archives a published course without changing its publication status", async () => {
+    const { service, repo } = makeService();
+    await service.archive(admin, "course_1", "No longer for sale");
+    expect(repo.setCourseArchivedAt).toHaveBeenCalledWith("course_1", expect.any(Date));
+    expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("rejects permanent deletion when an order or completed enrollment exists", async () => {
+    const { service, repo } = makeService({
+      courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 1, enrollments: 1, certificates: 1, reviews: 0, comments: 0, coupons: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0, revisions: 0 }),
+    });
+    await expect(service.remove(admin, "course_1", "Retire course")).rejects.toThrow("Archive it instead");
+    expect(repo.deleteCourse).not.toHaveBeenCalled();
   });
 
   it("blocks unpublishing a PRIVATE course that's still assigned to an org", async () => {

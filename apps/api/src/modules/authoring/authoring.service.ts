@@ -23,7 +23,7 @@ import {
   type UpdateQuizInput,
   type UpdateQuizQuestionInput,
 } from "@grslearning/shared";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AuthoringRepository } from "./authoring.repository";
@@ -770,7 +770,9 @@ export class AuthoringService {
     await this.repo.setCourseStatusWithInstructorBump(
       id,
       input.status,
-      input.status === "PUBLISHED" ? new Date() : undefined,
+      input.status === "PUBLISHED" || (course.status === "PUBLISHED" && !prior?.publishedAt)
+        ? new Date()
+        : undefined,
       isFirstPublish,
       prior?.instructorId,
     );
@@ -778,6 +780,38 @@ export class AuthoringService {
       this.notifyInstructorOfAdminChange(course, id, `changed the status to ${input.status}`);
     }
     return this.detail(id);
+  }
+
+  async archive(user: RequestUser, id: string, reason: string) {
+    const course = await this.assertCourseAccess(id, user);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Only admins can archive courses");
+    if (course.status !== "PUBLISHED")
+      throw new BadRequestException("Only published courses can be archived");
+    if (course.archivedAt) return this.detail(id);
+    await this.repo.setCourseArchivedAt(id, new Date());
+    if (this.isAdminEditingOthersCourse(user, course)) {
+      this.notifyInstructorOfAdminChange(course, id, `archived the course — reason: ${reason}`);
+    }
+    return this.detail(id);
+  }
+
+  async restoreArchived(user: RequestUser, id: string) {
+    const course = await this.assertCourseAccess(id, user);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Only admins can restore courses");
+    if (course.status !== "PUBLISHED")
+      throw new BadRequestException("Publish this course before restoring it to the catalog");
+    if (!course.archivedAt) return this.detail(id);
+    await this.repo.setCourseArchivedAt(id, null);
+    if (this.isAdminEditingOthersCourse(user, course)) {
+      this.notifyInstructorOfAdminChange(course, id, "restored the course to the catalog");
+    }
+    return this.detail(id);
+  }
+
+  async deletionEligibility(user: RequestUser, id: string) {
+    await this.assertCourseAccess(id, user);
+    const impact = await this.repo.courseDeletionImpact(id);
+    return { canDelete: Object.values(impact).every((count) => count === 0), ...impact };
   }
 
   /** Validate without changing data so the builder can fail before saving fields. */
@@ -789,10 +823,17 @@ export class AuthoringService {
 
   private async validateStatusChange(
     user: RequestUser,
-    course: { category: string; status: string; revisionOfId?: string | null },
+    course: { category: string; status: string; archivedAt?: Date | null; revisionOfId?: string | null },
     id: string,
     status: CourseStatusInput["status"],
   ) {
+    if (course.archivedAt && status !== course.status)
+      throw new BadRequestException("Restore this archived course before changing its publication status");
+    if (course.status === "PUBLISHED" && status === "DRAFT") {
+      const { orders, enrollments, certificates } = await this.repo.courseDeletionImpact(id);
+      if (orders || enrollments || certificates)
+        throw new BadRequestException("This course has orders or learners. Archive it to stop new sales while keeping existing student access.");
+    }
     if (course.revisionOfId && status === "PUBLISHED") {
       throw new BadRequestException("Approve this revision request instead of publishing the private copy");
     }
@@ -865,6 +906,9 @@ export class AuthoringService {
 
   async remove(user: RequestUser, id: string, reason: string) {
     const course = await this.assertCourseAccess(id, user);
+    const eligibility = await this.deletionEligibility(user, id);
+    if (!eligibility.canDelete)
+      throw new BadRequestException("This course has historical records or assignments. Archive it instead to preserve them.");
     const videoLessons = await this.repo.findCfVideoUidsByCourse(id);
     // An admin deleting directly (rather than through the approval flow)
     // still resolves any pending instructor deletion request for this course
@@ -874,6 +918,10 @@ export class AuthoringService {
     // too, not get marked APPROVED for a deletion that never happened.
     const pendingRequest = await this.repo.findPendingDeletionRequest(id);
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Course" WHERE "id" = ${id} FOR UPDATE`);
+      const impact = await this.repo.courseDeletionImpact(id, tx);
+      if (Object.values(impact).some((count) => count > 0))
+        throw new BadRequestException("This course gained orders, learners or other historical records. Archive it instead.");
       if (pendingRequest) {
         await this.repo.updateDeletionRequest(
           pendingRequest.id,
@@ -906,8 +954,7 @@ export class AuthoringService {
   // ── course deletion requests (instructor-initiated, admin-approved) ─────
   // Deleting a course can strand enrolled students and revenue, so an
   // instructor can only ever request it — the course itself is only removed
-  // once an admin approves. `remove()` above (admin's own direct delete)
-  // stays the one place that actually calls repo.deleteCourse.
+  // once an admin approves. Direct admin deletion uses the same history guard.
   private toDeletionRequestDto(
     row: {
       id: string;
@@ -940,31 +987,20 @@ export class AuthoringService {
     };
   }
 
-  /** Shared gate for both requesting and approving a deletion — the same
-   *  two conditions have to hold either way, so a request that passes this
-   *  is guaranteed to still pass it at approval time (short of a genuine
-   *  race, which the transaction in approveDeletionRequest still catches).
-   *
-   *  Two independent reasons a course can't be deleted, checked separately
-   *  because they call for different messages:
-   *  - Anyone still IN_PROGRESS or ABANDONED would lose access mid-course
-   *    with no way back (see toDeletionRequestDto's enrollmentCount note on
-   *    Certificate.enrollment for what a COMPLETED student still loses).
-   *  - Any real order (paid or free-with-checkout) leaves an OrderItem row
-   *    that has to survive for revenue reporting/receipts — that FK has no
-   *    onDelete override (defaults to Restrict), so this holds regardless
-   *    of whether every one of those students finished. */
+  /** Keep every learner and financial record. An admin can archive a course
+   *  with history; permanent deletion is reserved for unused courses. */
   private async assertCourseDeletable(courseId: string, courseTitle: string): Promise<void> {
-    const unfinished = await this.repo.countUnfinishedEnrollments(courseId);
-    if (unfinished > 0)
+    const impact = await this.repo.courseDeletionImpact(courseId);
+    if (impact.enrollments > 0)
       throw new BadRequestException(
-        `Can't request deletion yet — ${unfinished} student${unfinished === 1 ? " hasn't" : "s haven't"} finished "${courseTitle}". Wait until everyone enrolled has completed it (or been unenrolled) before requesting deletion.`,
+        `"${courseTitle}" has ${impact.enrollments} enrolled student${impact.enrollments === 1 ? "" : "s"}. Archive it to preserve progress and certificates.`,
       );
-    const orders = await this.repo.countOrders(courseId);
-    if (orders > 0)
+    if (impact.orders > 0)
       throw new BadRequestException(
-        `"${courseTitle}" has been purchased ${orders} time${orders === 1 ? "" : "s"} — its order records have to be kept, so it can't be deleted even though every student has finished. Unpublish it instead (set it to Draft) if you want to stop new enrollments.`,
+        `"${courseTitle}" has ${impact.orders} order item${impact.orders === 1 ? "" : "s"}. Ask an admin to archive it and keep its order history.`,
       );
+    if (Object.values(impact).some((count) => count > 0))
+      throw new BadRequestException(`"${courseTitle}" has reviews or assignments. Ask an admin to archive it instead.`);
   }
 
   async requestDeletion(
@@ -1069,6 +1105,10 @@ export class AuthoringService {
     // request must stay PENDING, not get marked APPROVED for a deletion that
     // never actually happened.
     const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Course" WHERE "id" = ${request.courseId!} FOR UPDATE`);
+      const impact = await this.repo.courseDeletionImpact(request.courseId!, tx);
+      if (Object.values(impact).some((count) => count > 0))
+        throw new BadRequestException("This course gained historical records. Archive it instead.");
       const row = await this.repo.updateDeletionRequest(
         id,
         { status: "APPROVED", reviewedAt: new Date(), reviewedBy: admin.id },

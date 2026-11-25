@@ -8,8 +8,8 @@ import { SectionEditor } from "./section-editor";
 
 type LessonTypeOption = { value: BuilderLessonType; label: string };
 
-export function CurriculumEditor({ courseId, sections, dragSection, collapsedSections, submissionIssues, onRevealLesson, lessonTypes, addSection, moveSection, setDragSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson }: {
-  courseId?: string; sections: BSection[]; dragSection: number | null; collapsedSections: Set<string>; submissionIssues: { sectionId: string; lessonId: string; sectionTitle: string; lessonTitle: string; reason: string }[]; onRevealLesson: (sectionId: string, lessonId: string) => void; lessonTypes: LessonTypeOption[]; addSection: (insertAt?: number) => void; moveSection: (to: number) => void; setDragSection: (value: number | null) => void; patchSection: (id: string, patch: Partial<BSection>) => void; removeSection: (id: string) => void; addLesson: (sectionId: string) => void; patchLesson: (sectionId: string, lessonId: string, patch: Partial<BLesson>) => void; setLessonType: (sectionId: string, lessonId: string, type: BuilderLessonType) => void; removeLesson: (sectionId: string, lessonId: string) => void;
+export function CurriculumEditor({ courseId, sections, dragSection, dragLesson, collapsedSections, submissionIssues, onRevealLesson, lessonTypes, addSection, moveSection, moveLesson, setDragSection, setDragLesson, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson }: {
+  courseId?: string; sections: BSection[]; dragSection: number | null; dragLesson: { sectionId: string; index: number } | null; collapsedSections: Set<string>; submissionIssues: { sectionId: string; lessonId: string; sectionTitle: string; lessonTitle: string; reason: string }[]; onRevealLesson: (sectionId: string, lessonId: string) => void; lessonTypes: LessonTypeOption[]; addSection: (insertAt?: number) => void; moveSection: (to: number) => void; moveLesson: (sectionId: string, from: number, to: number) => void; setDragSection: (value: number | null) => void; setDragLesson: (value: { sectionId: string; index: number } | null) => void; patchSection: (id: string, patch: Partial<BSection>) => void; removeSection: (id: string) => void; addLesson: (sectionId: string) => void; patchLesson: (sectionId: string, lessonId: string, patch: Partial<BLesson>) => void; setLessonType: (sectionId: string, lessonId: string, type: BuilderLessonType) => void; removeLesson: (sectionId: string, lessonId: string) => void;
 }) {
   return (
     <Card className="min-w-0 max-w-full">
@@ -41,11 +41,14 @@ export function CurriculumEditor({ courseId, sections, dragSection, collapsedSec
               section={s}
               index={si}
               dragSection={dragSection}
+              dragLesson={dragLesson}
               collapsed={collapsedSections.has(s.id)}
               lessonTypes={lessonTypes}
               onDragStart={() => setDragSection(si)}
               onDragEnd={() => setDragSection(null)}
               onDrop={() => moveSection(si)}
+              onMoveLesson={moveLesson}
+              setDragLesson={setDragLesson}
               onPatch={patchSection}
               onRemove={removeSection}
               onAddLesson={addLesson}

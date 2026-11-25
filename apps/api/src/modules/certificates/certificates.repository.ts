@@ -11,6 +11,29 @@ export class CertificatesRepository {
       select: {
         id: true,
         serial: true,
+        uniqueId: true,
+        learnerName: true,
+        courseNumber: true,
+        issuedAt: true,
+        enrollment: {
+          select: {
+            userId: true,
+            enrolledAt: true,
+            completedAt: true,
+            course: { select: { courseNumber: true, title: true, slug: true, isoStandard: true } },
+          },
+        },
+      },
+    });
+  }
+
+  findByUniqueId(uniqueId: string) {
+    return this.prisma.certificate.findUnique({
+      where: { uniqueId },
+      select: {
+        id: true,
+        serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         issuedAt: true,
@@ -35,6 +58,7 @@ export class CertificatesRepository {
       select: {
         id: true,
         serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         issuedAt: true,

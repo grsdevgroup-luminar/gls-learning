@@ -51,7 +51,7 @@ export function CourseBuilder({
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
     pendingCourseResourceFiles, addCourseResourceFiles, removeCourseResource,
     removePendingCourseResource, saving, savingAction,
-    dragSection, setDragSection, collapsedSections, sections, totalLessons, moveSection,
+    dragSection, setDragSection, dragLesson, setDragLesson, collapsedSections, sections, totalLessons, moveSection, moveLesson,
     submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, onBack,
@@ -127,13 +127,16 @@ export function CourseBuilder({
               courseId={courseId}
               sections={sections}
               dragSection={dragSection}
+              dragLesson={dragLesson}
               collapsedSections={collapsedSections}
               submissionIssues={submissionIssues}
               onRevealLesson={revealLesson}
               lessonTypes={lessonTypes}
 addSection={addSection}
               moveSection={moveSection}
+              moveLesson={moveLesson}
               setDragSection={setDragSection}
+              setDragLesson={setDragLesson}
               patchSection={patchSection}
               removeSection={removeSection}
               addLesson={addLesson}
@@ -182,16 +185,16 @@ addSection={addSection}
                     <div>
                       <div className="text-sm font-medium">Status</div>
                       <div className="text-xs text-muted-foreground">
-                        {published ? "Visible to students" : "Hidden — draft"}
+                        {detail?.archivedAt ? "Archived — existing learners retain access" : published ? "Visible to students" : "Hidden — draft"}
                       </div>
                     </div>
                     <Badge
                       variant="outline"
                       className={
-                        published ? "text-success" : "text-muted-foreground"
+                        detail?.archivedAt ? "text-muted-foreground" : published ? "text-success" : "text-muted-foreground"
                       }
                     >
-                      {published ? "Published" : "Draft"}
+                      {detail?.archivedAt ? "Archived" : published ? "Published" : "Draft"}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between">
@@ -200,6 +203,7 @@ addSection={addSection}
                       id="pub"
                       checked={published}
                       onCheckedChange={setPublished}
+                      disabled={!!detail?.archivedAt}
                     />
                   </div>
                   <div className="border-t pt-4">

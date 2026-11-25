@@ -868,6 +868,12 @@ export const authoringApi = {
     }),
   deleteCourse: (id: string, reason: string) =>
     apiFetch<{ ok: true }>(`/courses/${id}`, { method: "DELETE", body: { reason } }),
+  courseDeletionEligibility: (id: string) =>
+    apiFetch<{ canDelete: boolean; orders: number; enrollments: number; certificates: number; reviews: number; comments: number; coupons: number; orgAssignments: number; partnerAssignments: number; campaigns: number; revisions: number }>(`/courses/${id}/deletion-eligibility`),
+  archiveCourse: (id: string, reason: string) =>
+    apiFetch<CourseDetailDto>(`/courses/${id}/archive`, { method: "PATCH", body: { reason } }),
+  restoreArchivedCourse: (id: string) =>
+    apiFetch<CourseDetailDto>(`/courses/${id}/restore`, { method: "PATCH" }),
   requestCourseDeletion: (id: string, reason: string) =>
     apiFetch<CourseDeletionRequestDto>(`/courses/${id}/deletion-requests`, {
       method: "POST",

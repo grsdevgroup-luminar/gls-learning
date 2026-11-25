@@ -537,6 +537,7 @@ model Course {
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   publishedAt        DateTime?
+  archivedAt         DateTime?
 
   /// Independent of org assignment — see CourseOrgAssignment. PRIVATE hides a
   /// course from the public catalog/direct-link entirely; org membership (via
@@ -566,6 +567,7 @@ model Course {
 
   @@index([revisionOfId])
   @@index([status])
+  @@index([archivedAt])
   @@index([instructorId])
   @@index([category])
   @@index([visibility])
@@ -852,12 +854,11 @@ model WrittenAnswerSubmission {
 model Certificate {
   id           String     @id @default(cuid())
   enrollmentId String     @unique
-  /// Cascades with the enrollment (and transitively the course): a course
-  /// deletion still destroys every certificate issued for it, even ones
-  /// already earned. AuthoringService only gates deletion on *unfinished*
-  /// enrollments, not this — see countUnfinishedEnrollments.
+  /// Cascades with the enrollment. AuthoringService blocks course deletion
+  /// whenever a certificate or enrollment exists; archive preserves both.
   enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   serial       String     @unique
+  uniqueId     String     @unique
   learnerName  String
   courseNumber String
   pdfUrl       String?
