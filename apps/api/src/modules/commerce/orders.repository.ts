@@ -18,14 +18,14 @@ export class OrdersRepository {
   // a paid org seat (see FEATURE_FLOWS.md §6.5), never a storefront purchase.
   findPublishedCoursesByIds(ids: string[]) {
     return this.prisma.course.findMany({
-      where: { id: { in: ids }, status: "PUBLISHED", visibility: "PUBLIC" },
+      where: { id: { in: ids }, status: "PUBLISHED", archivedAt: null, visibility: "PUBLIC" },
       select: { id: true, title: true, basePriceCents: true },
     });
   }
 
   findPublishedCourseOwnersByIds(ids: string[]) {
     return this.prisma.course.findMany({
-      where: { id: { in: ids }, status: "PUBLISHED", visibility: "PUBLIC" },
+      where: { id: { in: ids }, status: "PUBLISHED", archivedAt: null, visibility: "PUBLIC" },
       select: { id: true, instructorId: true },
     });
   }

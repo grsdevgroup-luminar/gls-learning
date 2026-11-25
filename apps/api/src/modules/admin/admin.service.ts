@@ -367,12 +367,23 @@ export class AdminService {
   async courses(query: AdminCourseQuery) {
     const q = query.q?.trim();
     const where: Prisma.CourseWhereInput = {
-      // Instructor drafts are private working copies. They become visible to
-      // Admin only after the instructor explicitly submits them for review.
+      // Hide never-submitted instructor drafts, while retaining previously
+      // published courses and legacy drafts with learner or order history.
       revisionOfId: null,
-      NOT: { status: "DRAFT", instructor: { role: { not: "ADMIN" } } },
+      NOT: {
+        status: "DRAFT",
+        publishedAt: null,
+        instructor: { role: { not: "ADMIN" } },
+        enrollments: { none: {} },
+        orderItems: { none: {} },
+      },
 
       ...(query.status ? { status: query.status } : {}),
+      ...(query.archived === "true"
+        ? { archivedAt: { not: null } }
+        : query.archived === "false" || query.status === "PUBLISHED" || query.unassignedToOrgId || query.unassignedToPartnerId
+          ? { archivedAt: null }
+          : {}),
       ...(query.visibility ? { visibility: query.visibility } : {}),
       ...(query.category ? { category: query.category } : {}),
       ...(query.unassignedToOrgId

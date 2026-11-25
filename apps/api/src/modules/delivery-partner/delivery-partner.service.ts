@@ -833,8 +833,8 @@ export class DeliveryPartnerService {
     if (!partner) throw new NotFoundException("Delivery partner not found");
     const course = await this.repo.findCourseStatus(input.courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (course.status !== "PUBLISHED") {
-      throw new BadRequestException("Publish this course before assigning it to a delivery partner");
+    if (course.status !== "PUBLISHED" || course.archivedAt) {
+      throw new BadRequestException("Publish and restore this course before assigning it to a delivery partner");
     }
     if (await this.repo.findCourseAssignment(input.courseId, partnerId)) {
       throw new BadRequestException("This course is already assigned to this partner");

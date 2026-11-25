@@ -46,6 +46,13 @@ function nonMemberOrg(id: string, status: string) {
 }
 
 describe("EnrollmentService org-suspension gating", () => {
+  it("does not create a new enrollment for an archived course", async () => {
+    const service = makeService({
+      findCourseAccess: vi.fn().mockResolvedValue({ status: "PUBLISHED", archivedAt: new Date() }),
+    });
+    await expect(service.enrollFree(userId, courseId)).rejects.toThrow("Course not found");
+  });
+
   describe("assertOrgAdminAssignedCourseAccess", () => {
     it("allows an active organization admin without requiring an enrollment", async () => {
       const service = makeService({

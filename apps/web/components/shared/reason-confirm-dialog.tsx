@@ -25,6 +25,7 @@ interface ReasonConfirmDialogProps {
   reasonPlaceholder?: string;
   confirmLabel?: string;
   pending?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: (reason: string) => void | Promise<void>;
 }
 
@@ -41,6 +42,7 @@ export function ReasonConfirmDialog({
   reasonPlaceholder = "Explain why — this is shared with the person affected.",
   confirmLabel = "Delete",
   pending = false,
+  confirmDisabled = false,
   onConfirm,
 }: ReasonConfirmDialogProps) {
   const [openState, setOpenState] = useState(false);
@@ -86,7 +88,7 @@ export function ReasonConfirmDialog({
           <Button
             variant="destructive"
             onClick={() => void confirm()}
-            disabled={pending || !reason.trim()}
+            disabled={pending || confirmDisabled || !reason.trim()}
           >
             {pending ? "Working..." : confirmLabel}
           </Button>

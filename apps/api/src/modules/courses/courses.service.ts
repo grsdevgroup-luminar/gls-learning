@@ -100,6 +100,7 @@ export class CoursesService {
           };
     const where: Prisma.CourseWhereInput = {
       status: "PUBLISHED",
+      archivedAt: null,
       ...visibilityFilter,
     };
     if (query.category) {
@@ -224,6 +225,8 @@ export class CoursesService {
     const isAlreadyEnrolled = user && !canManageCourse
       ? await this.enrollment.hasActiveEnrollment(user.id, row.id)
       : false;
+    if (row.archivedAt && !canManageCourse && !isAlreadyEnrolled)
+      throw new NotFoundException("Course not found");
     if (row.visibility === "PRIVATE" && user?.role !== "ADMIN" && !isInstructorOwner) {
       // Delivery-partner course assignment is the other path to a PRIVATE
       // course (see DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §6.3) — same as
@@ -282,7 +285,7 @@ export class CoursesService {
    * read-only content and never reads or writes enrollment progress. */
   async organizationPreview(courseId: string): Promise<CourseDetailDto> {
     const row = await this.repo.findById(courseId);
-    if (!row || row.status !== "PUBLISHED") throw new NotFoundException("Course not found");
+    if (!row || row.status !== "PUBLISHED" || row.archivedAt) throw new NotFoundException("Course not found");
     const detail = toCourseDetail(row, {
       includeArticleContent: true,
       includeLessonResources: true,

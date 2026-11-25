@@ -19,7 +19,9 @@ const certRow = {
   id: "cert_1",
   enrollmentId,
   serial: "CERT-ABC123DEF456",
+  uniqueId: "UID-ABC123DEF4567890ABC123DEF4567890",
   learnerName: "Ada Lovelace",
+  courseNumber: "C-1",
   pdfUrl: null,
   issuedAt,
 };
@@ -138,6 +140,7 @@ describe("EnrollmentService certificate persistence", () => {
     expect(result.courseCompleted).toBe(true);
     expect(result.certificate).toMatchObject({
       serial: certRow.serial,
+      uniqueId: certRow.uniqueId,
       learnerName: certRow.learnerName,
       issuedAt: issuedAt.toISOString(),
     });
@@ -149,6 +152,14 @@ describe("EnrollmentService certificate persistence", () => {
     );
     expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(1);
     expect(repo.createCertificate).toHaveBeenCalledTimes(1);
+    expect(repo.createCertificate).toHaveBeenCalledWith(
+      enrollmentId,
+      expect.stringMatching(/^CERT-[A-F0-9]{12}$/),
+      expect.stringMatching(/^UID-[A-F0-9]{32}$/),
+      certRow.learnerName,
+      "C-1",
+      {},
+    );
   });
 
   it("returns an existing certificate on P2002 enrollment race without notifying", async () => {

@@ -608,8 +608,8 @@ export class OrganizationsService {
     const org = await this.assertPlatformAdmin(user, idOrSlug);
     const course = await this.repo.findCourseStatus(input.courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (course.status !== "PUBLISHED")
-      throw new BadRequestException("Publish this course before assigning it to an organization");
+    if (course.status !== "PUBLISHED" || course.archivedAt)
+      throw new BadRequestException("Publish and restore this course before assigning it to an organization");
     if (await this.repo.findCourseInOrg(input.courseId, org.id))
       throw new BadRequestException("This course is already assigned to this organization");
     await this.repo.assignCourseToOrg(input.courseId, org.id);

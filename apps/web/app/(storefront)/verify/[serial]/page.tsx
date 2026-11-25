@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: "Check that a GRS Learning certificate of completion is genuine.",
 };
 
-/** Public — anyone holding a serial (an employer, say) can confirm it's real. */
+/** Public — new Unique IDs and legacy certificate numbers can both be verified. */
 export default async function VerifyCertificatePage({
   params,
 }: {
@@ -48,7 +48,8 @@ export default async function VerifyCertificatePage({
                     day: "numeric",
                   })}
                 />
-                <Row label="Serial" value={cert.serial} mono />
+                <Row label="Certificate Number" value={cert.serial} mono />
+                <Row label="Unique ID Number" value={cert.uniqueId} mono />
               </dl>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button render={<Link href={`/certificates/${cert.serial}/print`} />}>
@@ -67,9 +68,9 @@ export default async function VerifyCertificatePage({
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Certificate not found</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  No certificate matches serial{" "}
+                  No certificate matches identifier{" "}
                   <span className="font-mono text-foreground">{serial}</span>. Check for
-                  typos — serials look like <span className="font-mono">CERT-9F2C71A0B4D3</span>.
+                  typos and try again.
                 </p>
               </div>
               <Button variant="outline" render={<Link href="/courses" />}>

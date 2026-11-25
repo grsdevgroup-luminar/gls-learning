@@ -4,6 +4,7 @@ import type { CourseSummaryDto } from "./catalog.js";
 
 export interface CertificateDto {
   serial: string;
+  uniqueId: string;
   learnerName: string;
   courseNumber: string;
   isoStandard?: string;

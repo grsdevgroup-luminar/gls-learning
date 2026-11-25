@@ -38,7 +38,7 @@ export class MaintenanceRepository {
   metricsSnapshot() {
     return this.prisma.$transaction([
       this.prisma.user.count(),
-      this.prisma.course.count({ where: { status: "PUBLISHED" } }),
+      this.prisma.course.count({ where: { status: "PUBLISHED", archivedAt: null } }),
       this.prisma.order.count({ where: { status: "PAID" } }),
     ]);
   }

@@ -47,7 +47,7 @@ export class CertificatesController {
   }
 
   /**
-   * Public verification: an employer pasting a serial gets back who earned it,
+   * Public verification: an employer pasting a Unique ID or legacy serial gets back who earned it,
    * for what, and when — nothing else about the account. Rate-limited well
    * below the default so the endpoint can't be used to enumerate serials.
    */
@@ -55,9 +55,9 @@ export class CertificatesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get(":serial")
   @ApiOperation({
-    summary: "Verify a certificate by serial",
+    summary: "Verify a certificate by Unique ID or legacy serial",
     description:
-      "Public. Returns the learner name, course and issue date for a valid serial; 404 otherwise.",
+      "Public. Returns the learner name, course and issue date for a valid Unique ID or legacy serial; 404 otherwise.",
   })
   @ApiOkResponse({
     schema: {
@@ -65,6 +65,7 @@ export class CertificatesController {
       properties: {
         valid: { type: "boolean", example: true },
         serial: { type: "string", example: "CERT-9F2C71A0B4D3" },
+        uniqueId: { type: "string", example: "UID-9F2C71A0B4D34F0C8A71B2D612345678" },
         learnerName: { type: "string", example: "Ada Lovelace" },
         courseTitle: { type: "string", example: "Advanced TypeScript" },
         courseSlug: { type: "string", example: "advanced-typescript" },

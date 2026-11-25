@@ -179,6 +179,7 @@ export interface CourseSummaryDto {
   level: CourseLevel;
   thumbnail: string;
   status: CourseStatus;
+  archivedAt?: string | null;
   /** Independent of org assignment — PRIVATE means excluded from the public
    *  catalog/direct-link; which org(s) can access it is separate (see the
    *  admin course list's `orgAssignmentCount`, not exposed here). */

@@ -139,7 +139,7 @@ function CourseCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate font-semibold">{course.title}</span>
-          <CourseStatusBadge status={course.status} />
+          {course.archivedAt ? <Badge variant="outline" className="text-muted-foreground">Archived</Badge> : <CourseStatusBadge status={course.status} />}
         </div>
         <p className="mt-0.5 truncate text-sm text-muted-foreground">{course.subtitle}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

@@ -141,6 +141,28 @@ export class AuthoringController {
   // admin can do it directly — overrides the controller-level @Roles above.
   // An instructor can only ever request it, below.
   @Roles("ADMIN")
+  @Get("courses/:id/deletion-eligibility")
+  deletionEligibility(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.authoring.deletionEligibility(user, id);
+  }
+
+  @Roles("ADMIN")
+  @Patch("courses/:id/archive")
+  archive(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(deleteCourseSchema) body: DeleteCourseInput,
+  ) {
+    return this.authoring.archive(user, id, body.reason);
+  }
+
+  @Roles("ADMIN")
+  @Patch("courses/:id/restore")
+  restoreArchived(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.authoring.restoreArchived(user, id);
+  }
+
+  @Roles("ADMIN")
   @Delete("courses/:id")
   remove(
     @CurrentUser() user: RequestUser,

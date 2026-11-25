@@ -49,6 +49,10 @@ function generateCertificateSerial(): string {
   return `CERT-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
 }
 
+function generateCertificateUniqueId(): string {
+  return `UID-${randomUUID().replace(/-/g, "").toUpperCase()}`;
+}
+
 function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
@@ -62,6 +66,7 @@ function mapCertificate(
   if (!cert) return null;
   return {
     serial: cert.serial,
+    uniqueId: cert.uniqueId,
     learnerName: cert.learnerName,
     courseNumber: cert.courseNumber,
     pdfUrl: cert.pdfUrl ?? certificatePdfUrl(apiBase, cert.serial),
@@ -164,6 +169,7 @@ export class EnrollmentService {
     const certs = await this.repo.findCertificatesByUser(userId);
     return certs.map((c) => ({
       serial: c.serial,
+      uniqueId: c.uniqueId,
       learnerName: c.learnerName,
       courseNumber: c.courseNumber,
       pdfUrl: c.pdfUrl ?? certificatePdfUrl(this.apiBase, c.serial),
@@ -273,7 +279,7 @@ export class EnrollmentService {
     const activeAssignedOrgs = course?.orgAssignments
       .map(({ org }) => org)
       .filter((org) => org.members.some((member) => member.role === "ADMIN" && !member.removedAt)) ?? [];
-    if (!course || course.status !== "PUBLISHED" || activeAssignedOrgs.length === 0) {
+    if (!course || course.status !== "PUBLISHED" || course.archivedAt || activeAssignedOrgs.length === 0) {
       throw new ForbiddenException("This course is not assigned to your organization");
     }
     if (activeAssignedOrgs.every((org) => isOrgAccessLocked(org))) {
@@ -462,7 +468,7 @@ export class EnrollmentService {
       throw new ForbiddenException("Only student accounts can enroll in courses");
     }
     const course = await this.repo.findCourseAccess(courseId, userId);
-    if (!course || course.status !== "PUBLISHED")
+    if (!course || course.status !== "PUBLISHED" || course.archivedAt)
       throw new NotFoundException("Course not found");
     // The instructor who owns/manages a course can't self-enroll in it —
     // completing your own course would let you certify yourself, which is
@@ -637,7 +643,7 @@ export class EnrollmentService {
 
   /**
    * Certificates are issued once per enrollment and never revoked by progress
-   * changes. `serial`, `issuedAt`, and `learnerName` are immutable after creation.
+   * changes. Both public identifiers and issue details are immutable after creation.
    */
   private async manageCertificate(
     userId: string,
@@ -668,6 +674,7 @@ export class EnrollmentService {
     };
 
     let serial = generateCertificateSerial();
+    let uniqueId = generateCertificateUniqueId();
 
     for (let attempt = 0; attempt < MAX_CERTIFICATE_SERIAL_RETRIES; attempt++) {
       try {
@@ -675,6 +682,7 @@ export class EnrollmentService {
           const created = await this.repo.createCertificate(
             enrollmentId,
             serial,
+            uniqueId,
             user.name,
             course.courseNumber,
             tx,
@@ -691,6 +699,7 @@ export class EnrollmentService {
         const raced = await this.repo.findCertificateByEnrollment(enrollmentId);
         if (raced) return mapCertificate(raced, this.apiBase);
         serial = generateCertificateSerial();
+        uniqueId = generateCertificateUniqueId();
       }
     }
 

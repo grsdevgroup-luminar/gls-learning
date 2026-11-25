@@ -70,6 +70,15 @@ describe("CoursesService.bySlug — visibility & status gating", () => {
     await expect(service.bySlug("intro-to-x")).resolves.toMatchObject({ id: "course_1" });
   });
 
+  it("hides an archived course from new visitors but keeps it available to an enrolled learner", async () => {
+    const { service, enrollment } = makeService({
+      findBySlug: vi.fn().mockResolvedValue(makeCourseRow({ archivedAt: new Date() })),
+    });
+    await expect(service.bySlug("intro-to-x")).rejects.toThrow(NotFoundException);
+    vi.mocked(enrollment.hasActiveEnrollment).mockResolvedValue(true);
+    await expect(service.bySlug("intro-to-x", member)).resolves.toMatchObject({ id: "course_1" });
+  });
+
   it("returns optional page copy and safe empty defaults for older courses", async () => {
     const pageContent = {
       audience: ["Team leads"], outcomes: ["Run an audit"], competencyUnits: [],
