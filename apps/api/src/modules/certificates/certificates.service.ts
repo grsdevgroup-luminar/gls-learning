@@ -27,10 +27,31 @@ export class CertificatesService {
   }
 
   async verify(serial: string): Promise<CertificateVerificationDto> {
-    const cert = serial.startsWith("UID-")
-      ? await this.repo.findByUniqueId(serial)
-      : await this.repo.findBySerial(serial);
-    if (!cert) throw new NotFoundException("Certificate not found");
+    // Unique IDs now have no prefix; still accept previously issued UID- IDs
+    // and certificate numbers that old verification links used.
+    const cert = await this.repo.findByUniqueId(serial) ?? await this.repo.findBySerial(serial);
+    if (!cert) {
+      const legacy = await this.repo.findLegacyByUniqueId(serial.trim());
+      if (!legacy) throw new NotFoundException("Certificate not found");
+      return {
+        valid: true,
+        legacy: true,
+        serial: legacy.serial,
+        uniqueId: legacy.uniqueId,
+        learnerName: legacy.learnerName,
+        courseTitle: `Lead Auditor — ${legacy.standard}`,
+        courseSlug: "",
+        courseNumber: legacy.courseNumber,
+        courseStartDate: legacy.courseStartDate.toISOString(),
+        courseEndDate: legacy.courseEndDate.toISOString(),
+        issuedAt: legacy.issuedAt.toISOString(),
+        isoStandard: legacy.standard,
+        verificationUrl: certificateVerifyUrl(
+          this.config.get("FRONTEND_URL", { infer: true }),
+          legacy.uniqueId,
+        ),
+      };
+    }
     const verificationUrl = certificateVerifyUrl(
       this.config.get("FRONTEND_URL", { infer: true }),
       cert.uniqueId,

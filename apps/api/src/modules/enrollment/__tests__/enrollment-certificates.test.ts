@@ -155,7 +155,7 @@ describe("EnrollmentService certificate persistence", () => {
     expect(repo.createCertificate).toHaveBeenCalledWith(
       enrollmentId,
       expect.stringMatching(/^CERT-[A-F0-9]{12}$/),
-      expect.stringMatching(/^UID-[A-F0-9]{32}$/),
+      expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{12}$/),
       certRow.learnerName,
       "C-1",
       {},

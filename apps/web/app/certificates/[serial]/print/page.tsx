@@ -21,15 +21,15 @@ export default async function CertificatePrintPage({
     `/certificates/${encodeURIComponent(serial)}`,
   );
 
-  if (!cert) {
+  if (!cert || cert.legacy) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-center">
-        <h1 className="text-xl font-bold">Certificate not found</h1>
+        <h1 className="text-xl font-bold">Printable certificate unavailable</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          No certificate matches this serial.
+          {cert?.legacy ? "This certificate can be verified online, but its original PDF is not stored here." : "No certificate matches this serial."}
         </p>
-        <Button className="mt-6" variant="outline" render={<Link href="/courses" />}>
-          Browse courses
+        <Button className="mt-6" variant="outline" render={<Link href="/verify" />}>
+          Verify a certificate
         </Button>
       </main>
     );

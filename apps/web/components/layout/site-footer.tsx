@@ -25,6 +25,7 @@ const cols = [
   {
     title: 'Support',
     links: [
+      ['Verify a certificate', '/verify'],
       ['Help center', '#'],
       ['Contact', '#'],
       ['Terms & privacy', '#'],
