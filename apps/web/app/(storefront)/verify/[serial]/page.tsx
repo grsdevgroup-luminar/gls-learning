@@ -34,30 +34,41 @@ export default async function VerifyCertificatePage({
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Certificate verified</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  This certificate was issued by GRS Learning.
+                  {cert.legacy ? "This certificate was issued by the previous GRS site." : "This certificate was issued by GRS Learning."}
                 </p>
               </div>
               <dl className="grid gap-3 rounded-xl border border-border bg-muted/30 p-5 text-left text-sm">
                 <Row label="Awarded to" value={cert.learnerName} />
                 <Row label="Course" value={cert.courseTitle} />
+                {cert.legacy && (
+                  <>
+                    <Row label="Course number" value={cert.courseNumber} />
+                    <Row label="Course dates" value={`${cert.courseStartDate.slice(0, 10)} to ${cert.courseEndDate.slice(0, 10)}`} />
+                  </>
+                )}
                 <Row
                   label="Issued"
                   value={new Date(cert.issuedAt).toLocaleDateString("en-US", {
                     year: "numeric",
                     month: "long",
                     day: "numeric",
+                    timeZone: "UTC",
                   })}
                 />
                 <Row label="Certificate Number" value={cert.serial} mono />
                 <Row label="Unique ID Number" value={cert.uniqueId} mono />
               </dl>
               <div className="flex flex-wrap justify-center gap-2">
-                <Button render={<Link href={`/certificates/${cert.serial}/print`} />}>
-                  <Download className="mr-1.5 h-4 w-4" /> View PDF
-                </Button>
-                <Button variant="outline" render={<Link href={`/courses/${cert.courseSlug}`} />}>
-                  View the course
-                </Button>
+                {!cert.legacy && (
+                  <>
+                    <Button render={<Link href={`/certificates/${cert.serial}/print`} />}>
+                      <Download className="mr-1.5 h-4 w-4" /> View PDF
+                    </Button>
+                    <Button variant="outline" render={<Link href={`/courses/${cert.courseSlug}`} />}>
+                      View the course
+                    </Button>
+                  </>
+                )}
               </div>
             </>
           ) : (
@@ -73,8 +84,8 @@ export default async function VerifyCertificatePage({
                   typos and try again.
                 </p>
               </div>
-              <Button variant="outline" render={<Link href="/courses" />}>
-                Browse courses
+              <Button variant="outline" render={<Link href="/verify" />}>
+                Try another ID
               </Button>
             </>
           )}

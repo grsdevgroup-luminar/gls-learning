@@ -5,6 +5,12 @@ import { PrismaService } from "../../prisma/prisma.service";
 export class CertificatesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  findLegacyByUniqueId(uniqueId: string) {
+    return this.prisma.legacyCertificate.findFirst({
+      where: { uniqueId: { equals: uniqueId, mode: "insensitive" } },
+    });
+  }
+
   findBySerial(serial: string) {
     return this.prisma.certificate.findUnique({
       where: { serial },

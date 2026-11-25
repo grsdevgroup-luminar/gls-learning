@@ -69,6 +69,7 @@ export interface ToggleLessonResultDto {
 /** Result of `GET /certificates/:serial` — the public verification lookup. */
 export interface CertificateVerificationDto {
   valid: true;
+  legacy?: true;
   serial: string;
   learnerName: string;
   courseTitle: string;

@@ -865,6 +865,22 @@ model Certificate {
   issuedAt     DateTime   @default(now())
 }
 
+/// Certificates issued by the previous site have no enrollment on this platform.
+model LegacyCertificate {
+  id                String   @id @default(cuid())
+  serial            String   @unique
+  uniqueId          String   @unique
+  learnerName       String
+  standard          String
+  courseNumber      String
+  courseStartDate   DateTime @db.Date
+  courseEndDate     DateTime @db.Date
+  issuedAt          DateTime @db.Date
+  source            String   @default("previous_site")
+  importedById      String
+  importedAt        DateTime @default(now())
+}
+
 // ─── Engagement ───────────────────────────────────────────────────────────────
 
 model Review {

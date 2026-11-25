@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   completionPct,
   isLessonSequentiallyAccessible,
@@ -50,7 +50,15 @@ function generateCertificateSerial(): string {
 }
 
 function generateCertificateUniqueId(): string {
-  return `UID-${randomUUID().replace(/-/g, "").toUpperCase()}`;
+  // Exactly 12 characters / 60 random bits. Older UID-prefixed IDs stay valid.
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let value = BigInt(`0x${randomBytes(8).toString("hex")}`) >> 4n;
+  let suffix = "";
+  for (let i = 0; i < 12; i++) {
+    suffix = alphabet[Number(value & 31n)] + suffix;
+    value >>= 5n;
+  }
+  return suffix;
 }
 
 function isUniqueViolation(e: unknown): boolean {

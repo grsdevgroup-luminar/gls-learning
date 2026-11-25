@@ -17,7 +17,8 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:backfill-uploads": "tsx prisma/scripts/backfill-uploads.ts",
     "prisma:studio": "prisma studio",
-    "admin:create": "tsx prisma/scripts/create-admin.ts"
+    "admin:create": "tsx prisma/scripts/create-admin.ts",
+    "legacy-certificates:import": "tsx prisma/scripts/import-legacy-certificates.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

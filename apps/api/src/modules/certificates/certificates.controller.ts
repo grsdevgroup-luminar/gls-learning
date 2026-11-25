@@ -65,7 +65,7 @@ export class CertificatesController {
       properties: {
         valid: { type: "boolean", example: true },
         serial: { type: "string", example: "CERT-9F2C71A0B4D3" },
-        uniqueId: { type: "string", example: "UID-9F2C71A0B4D34F0C8A71B2D612345678" },
+        uniqueId: { type: "string", example: "0A7K3M9Q2R5T" },
         learnerName: { type: "string", example: "Ada Lovelace" },
         courseTitle: { type: "string", example: "Advanced TypeScript" },
         courseSlug: { type: "string", example: "advanced-typescript" },
