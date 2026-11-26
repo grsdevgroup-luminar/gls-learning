@@ -8,7 +8,7 @@ import {
   type Paginated,
   LEARNING_CATEGORIES,
   compactCourseSearchQuery,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import { toCourseDetail, toCourseSummary } from "./course.mapper";
 import { CoursesRepository } from "./courses.repository";
 import type { RequestUser } from "../../common/decorators/decorators";
@@ -100,6 +100,7 @@ export class CoursesService {
           };
     const where: Prisma.CourseWhereInput = {
       status: "PUBLISHED",
+      archivedAt: null,
       ...visibilityFilter,
     };
     if (query.category) {
@@ -213,33 +214,33 @@ export class CoursesService {
       await this.enrollment.assertOrgAdminCourseNotSuspended(user.id, row.id);
     }
     const isInstructorOwner = !!user && user.id === row.instructor.id;
+    const canManageCourse = user?.role === "ADMIN" || isInstructorOwner;
+    const orgIds = row.orgAssignments.map((assignment) => assignment.orgId);
+    const isOrgMember = user
+      ? await this.enrollment.isOrgMemberOfAny(orgIds, user.id)
+      : false;
+    const isPartnerMember = user && !canManageCourse
+      ? await this.enrollment.isPartnerMemberOfCourse(row.id, user.id)
+      : false;
+    const isAlreadyEnrolled = user && !canManageCourse
+      ? await this.enrollment.hasActiveEnrollment(user.id, row.id)
+      : false;
+    if (row.archivedAt && !canManageCourse && !isAlreadyEnrolled)
+      throw new NotFoundException("Course not found");
     if (row.visibility === "PRIVATE" && user?.role !== "ADMIN" && !isInstructorOwner) {
-      const orgIds = row.orgAssignments.map((a) => a.orgId);
-      const isOrgMember = user ? await this.enrollment.isOrgMemberOfAny(orgIds, user.id) : false;
       // Delivery-partner course assignment is the other path to a PRIVATE
       // course (see DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §6.3) — same as
       // enrollFree/assertLessonAccessible already check.
-      const isPartnerMember = user
-        ? await this.enrollment.isPartnerMemberOfCourse(row.id, user.id)
-        : false;
       // Existing learners retain course-page access after an admin makes the
       // course private. This does not grant new enrollments or catalog access.
-      const isAlreadyEnrolled = user
-        ? await this.enrollment.hasActiveEnrollment(user.id, row.id)
-        : false;
       if (!isOrgMember && !isPartnerMember && !isAlreadyEnrolled)
         throw new NotFoundException("Course not found");
     }
-    const canEnrollForOrganization = user
-      ? await this.enrollment.isOrgMemberOfAny(
-          row.orgAssignments.map((assignment) => assignment.orgId),
-          user.id,
-        )
-      : false;
-    const canManageCourse = user?.role === "ADMIN" || isInstructorOwner;
+    const canEnrollForOrganization = isOrgMember;
     const detail = toCourseDetail(row, {
       canEnrollForOrganization,
       includeLessonResources: canManageCourse,
+      includeCourseResources: canManageCourse || isAlreadyEnrolled,
     });
     // Public catalog callers do not receive attachment or resource-link URLs.
     return signCourseResourceUrls(detail, this.storage);
@@ -272,6 +273,7 @@ export class CoursesService {
     const detail = toCourseDetail(row, {
       includeLessonResources: true,
       accessibleLessonIds,
+      includeCourseResources: true,
     });
     // Uploaded resources persist an object key; the URL served to the browser
     // must be a fresh short-lived signed URL, not the one captured at upload.
@@ -283,10 +285,11 @@ export class CoursesService {
    * read-only content and never reads or writes enrollment progress. */
   async organizationPreview(courseId: string): Promise<CourseDetailDto> {
     const row = await this.repo.findById(courseId);
-    if (!row || row.status !== "PUBLISHED") throw new NotFoundException("Course not found");
+    if (!row || row.status !== "PUBLISHED" || row.archivedAt) throw new NotFoundException("Course not found");
     const detail = toCourseDetail(row, {
       includeArticleContent: true,
       includeLessonResources: true,
+      includeCourseResources: true,
     });
     return signCourseResourceUrls(detail, this.storage);
   }

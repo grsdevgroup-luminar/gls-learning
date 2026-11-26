@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  coursePageContentSchema,
   parseLessonResources,
   type CourseDeletionRequestDto,
   type CourseRevisionRequestDto,
@@ -21,8 +22,8 @@ import {
   type UpdateCourseInput,
   type UpdateQuizInput,
   type UpdateQuizQuestionInput,
-} from "@skillstream/shared";
-import type { Prisma } from "@prisma/client";
+} from "@grslearning/shared";
+import { Prisma } from "@prisma/client";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AuthoringRepository } from "./authoring.repository";
@@ -39,6 +40,10 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { randomUUID } from "node:crypto";
 
 type CourseAccess = Awaited<ReturnType<AuthoringRepository["findCourseInstructor"]>>;
+// `instructorId` is selected by findCourseInstructor and is present at
+// runtime. Keep it explicit here so the service remains type-safe when the
+// generated Prisma client is one schema generation behind.
+type CourseAccessWithOwner = CourseAccess & { instructorId: string };
 
 /** Maps the fields the course-details form actually submits (see
  *  CourseBuilder's `handleSave`) to the label used in the instructor's
@@ -53,6 +58,9 @@ const COURSE_FIELD_LABELS: Record<string, string> = {
   thumbnail: "thumbnail",
   basePriceCents: "price",
   visibility: "visibility",
+  whatYouLearn: "learning points",
+  requirements: "prerequisites",
+  pageContent: "course page content",
 };
 
 function slugify(s: string): string {
@@ -128,7 +136,10 @@ export class AuthoringService {
       if (!(key in input)) continue;
       const next = (input as Record<string, unknown>)[key];
       const before = (prior as unknown as Record<string, unknown>)[key];
-      if (JSON.stringify(next) !== JSON.stringify(before)) changed.push(label);
+      if (key === "pageContent") {
+        const normalize = (value: unknown) => coursePageContentSchema.parse(value ?? {});
+        if (JSON.stringify(normalize(next)) !== JSON.stringify(normalize(before))) changed.push(label);
+      } else if (JSON.stringify(next) !== JSON.stringify(before)) changed.push(label);
     }
     return changed;
   }
@@ -204,6 +215,7 @@ export class AuthoringService {
         toCourseDetail(row, {
           includeArticleContent: true,
           includeLessonResources: true,
+          includeCourseResources: true,
         }),
       )
       // Owner builder needs working download links to preview attachments,
@@ -235,7 +247,10 @@ export class AuthoringService {
               orderBy: { order: "asc" },
               include: {
                 quiz: {
-                  include: { questions: { orderBy: { order: "asc" }, include: { options: { orderBy: { order: "asc" } } } } },
+                  include: {
+                    questions: { orderBy: { order: "asc" }, include: { options: { orderBy: { order: "asc" } }, group: true } },
+                    groups: { orderBy: { order: "asc" }, include: { questions: { orderBy: { order: "asc" }, include: { options: { orderBy: { order: "asc" } } } } } },
+                  },
                 },
               },
             },
@@ -265,6 +280,7 @@ export class AuthoringService {
           visibility: source.visibility,
           whatYouLearn: source.whatYouLearn,
           requirements: source.requirements,
+          pageContent: source.pageContent as Prisma.InputJsonValue,
           revisionOfId: source.id,
         },
       });
@@ -296,6 +312,13 @@ export class AuthoringService {
                         passScore: lesson.quiz.passScore,
                         questions: {
                           create: lesson.quiz.questions.map((question) => ({
+                            scenario: question.scenario,
+                            questionType: question.questionType,
+                            marks: question.marks,
+                            wordLimitMin: question.wordLimitMin,
+                            wordLimitMax: question.wordLimitMax,
+                            modelAnswer: question.modelAnswer,
+                            gradingRubric: question.gradingRubric,
                             prompt: question.prompt,
                             explanation: question.explanation,
                             order: question.order,
@@ -424,6 +447,7 @@ export class AuthoringService {
                         questions: {
                           include: { options: true },
                         },
+                        groups: true,
                       },
                     },
                   },
@@ -469,6 +493,7 @@ export class AuthoringService {
           language: request.revisionCourse.language,
           whatYouLearn: request.revisionCourse.whatYouLearn,
           requirements: request.revisionCourse.requirements,
+          pageContent: request.revisionCourse.pageContent as Prisma.InputJsonValue,
         },
       });
 
@@ -549,10 +574,34 @@ export class AuthoringService {
               },
             });
             await tx.quizQuestion.deleteMany({ where: { quizId: quiz.id } });
+            const groupIds = new Map<string, string>();
+            for (const group of revisionLesson.quiz.groups) {
+              const createdGroup = await tx.quizGroup.create({
+                data: {
+                  quizId: quiz.id,
+                  label: group.label,
+                  title: group.title,
+                  scenario: group.scenario,
+                  marks: group.marks,
+                  order: group.order,
+                },
+              });
+              groupIds.set(group.id, createdGroup.id);
+            }
             for (const question of revisionLesson.quiz.questions) {
               await tx.quizQuestion.create({
                 data: {
                   quizId: quiz.id,
+                  ...(question.groupId && groupIds.has(question.groupId)
+                    ? { groupId: groupIds.get(question.groupId) }
+                    : {}),
+                  scenario: question.scenario,
+                  questionType: question.questionType,
+                  marks: question.marks,
+                  wordLimitMin: question.wordLimitMin,
+                  wordLimitMax: question.wordLimitMax,
+                  modelAnswer: question.modelAnswer,
+                  gradingRubric: question.gradingRubric,
                   prompt: question.prompt,
                   explanation: question.explanation,
                   order: question.order,
@@ -667,6 +716,7 @@ export class AuthoringService {
       originalPriceCents: input.originalPriceCents ?? null,
       whatYouLearn: input.whatYouLearn,
       requirements: input.requirements,
+      pageContent: input.pageContent ?? {},
       instructor: { connect: { id: user.id } },
       status: "DRAFT",
     });
@@ -683,7 +733,7 @@ export class AuthoringService {
       // public catalog unilaterally.
       if (user.role !== "ADMIN")
         throw new ForbiddenException(
-          "Course visibility is managed by SkillStream — contact support",
+          "Course visibility is managed by GRS Learning — contact support",
         );
       if (input.visibility === "PRIVATE" && course.status !== "PUBLISHED")
         throw new BadRequestException("Publish this course before making it private");
@@ -720,7 +770,9 @@ export class AuthoringService {
     await this.repo.setCourseStatusWithInstructorBump(
       id,
       input.status,
-      input.status === "PUBLISHED" ? new Date() : undefined,
+      input.status === "PUBLISHED" || (course.status === "PUBLISHED" && !prior?.publishedAt)
+        ? new Date()
+        : undefined,
       isFirstPublish,
       prior?.instructorId,
     );
@@ -728,6 +780,38 @@ export class AuthoringService {
       this.notifyInstructorOfAdminChange(course, id, `changed the status to ${input.status}`);
     }
     return this.detail(id);
+  }
+
+  async archive(user: RequestUser, id: string, reason: string) {
+    const course = await this.assertCourseAccess(id, user);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Only admins can archive courses");
+    if (course.status !== "PUBLISHED")
+      throw new BadRequestException("Only published courses can be archived");
+    if (course.archivedAt) return this.detail(id);
+    await this.repo.setCourseArchivedAt(id, new Date());
+    if (this.isAdminEditingOthersCourse(user, course)) {
+      this.notifyInstructorOfAdminChange(course, id, `archived the course — reason: ${reason}`);
+    }
+    return this.detail(id);
+  }
+
+  async restoreArchived(user: RequestUser, id: string) {
+    const course = await this.assertCourseAccess(id, user);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Only admins can restore courses");
+    if (course.status !== "PUBLISHED")
+      throw new BadRequestException("Publish this course before restoring it to the catalog");
+    if (!course.archivedAt) return this.detail(id);
+    await this.repo.setCourseArchivedAt(id, null);
+    if (this.isAdminEditingOthersCourse(user, course)) {
+      this.notifyInstructorOfAdminChange(course, id, "restored the course to the catalog");
+    }
+    return this.detail(id);
+  }
+
+  async deletionEligibility(user: RequestUser, id: string) {
+    await this.assertCourseAccess(id, user);
+    const impact = await this.repo.courseDeletionImpact(id);
+    return { canDelete: Object.values(impact).every((count) => count === 0), ...impact };
   }
 
   /** Validate without changing data so the builder can fail before saving fields. */
@@ -739,18 +823,33 @@ export class AuthoringService {
 
   private async validateStatusChange(
     user: RequestUser,
-    course: { category: string; status: string; revisionOfId?: string | null },
+    course: { category: string; status: string; archivedAt?: Date | null; revisionOfId?: string | null },
     id: string,
     status: CourseStatusInput["status"],
   ) {
+    if (course.archivedAt && status !== course.status)
+      throw new BadRequestException("Restore this archived course before changing its publication status");
+    if (course.status === "PUBLISHED" && status === "DRAFT") {
+      const { orders, enrollments, certificates } = await this.repo.courseDeletionImpact(id);
+      if (orders || enrollments || certificates)
+        throw new BadRequestException("This course has orders or learners. Archive it to stop new sales while keeping existing student access.");
+    }
     if (course.revisionOfId && status === "PUBLISHED") {
       throw new BadRequestException("Approve this revision request instead of publishing the private copy");
     }
 
-    // Drafts are visible to admins for monitoring, but only the instructor
-    // can submit one for review. This prevents an admin UI action or a direct
-    // API request from bypassing the instructor review gate.
-    if (user.role === "ADMIN" && course.status === "DRAFT" && status !== "DRAFT") {
+    // Drafts owned by an instructor must go through instructor review before
+    // an admin can approve them. An admin-created course is owned by that
+    // admin, so the admin must be able to publish it directly.
+    const isAdminOwnedCourse =
+      user.role === "ADMIN" &&
+      (course as CourseAccessWithOwner).instructorId === user.id;
+    if (
+      user.role === "ADMIN" &&
+      !isAdminOwnedCourse &&
+      course.status === "DRAFT" &&
+      status !== "DRAFT"
+    ) {
       throw new BadRequestException(
         "The instructor must submit this course for review before admin approval",
       );
@@ -758,7 +857,12 @@ export class AuthoringService {
 
     // Publishing is only valid after the instructor has submitted the course
     // for review. Re-publishing an already published course remains allowed.
-    if (status === "PUBLISHED" && course.status !== "REVIEW" && course.status !== "PUBLISHED") {
+    if (
+      status === "PUBLISHED" &&
+      !isAdminOwnedCourse &&
+      course.status !== "REVIEW" &&
+      course.status !== "PUBLISHED"
+    ) {
       throw new BadRequestException(
         "The instructor must submit this course for review before it can be published",
       );
@@ -777,15 +881,17 @@ export class AuthoringService {
           return !lesson.quiz?.questions.some(
             (question) =>
               question.prompt.trim().length > 0 &&
-              question.options.filter((option) => option.text.trim()).length >= 2 &&
-              question.options.some((option) => option.text.trim() && option.isCorrect),
+              (question.questionType === "WRITTEN" || (
+                question.options.filter((option) => option.text.trim()).length >= 2 &&
+                question.options.some((option) => option.text.trim() && option.isCorrect)
+              )),
           );
         }
         return !(lesson.articleContent?.trim() || hasResource);
       });
       if (incomplete.length > 0)
         throw new BadRequestException(
-          `Complete all lessons before submitting. ${incomplete.length} lesson${incomplete.length === 1 ? "" : "s"} still needs content.`,
+          `Complete all lessons before submitting. ${incomplete.length} lesson${incomplete.length === 1 ? "" : "s"} still needs content. First: ${incomplete[0].section?.title ?? "Section"} → ${incomplete[0].title || "Untitled lesson"} (${incomplete[0].type === "VIDEO" ? "upload a video" : incomplete[0].type === "QUIZ" ? "add a valid quiz question" : "add article content or a resource"}).`,
         );
     }
     if (
@@ -800,6 +906,9 @@ export class AuthoringService {
 
   async remove(user: RequestUser, id: string, reason: string) {
     const course = await this.assertCourseAccess(id, user);
+    const eligibility = await this.deletionEligibility(user, id);
+    if (!eligibility.canDelete)
+      throw new BadRequestException("This course has historical records or assignments. Archive it instead to preserve them.");
     const videoLessons = await this.repo.findCfVideoUidsByCourse(id);
     // An admin deleting directly (rather than through the approval flow)
     // still resolves any pending instructor deletion request for this course
@@ -809,6 +918,10 @@ export class AuthoringService {
     // too, not get marked APPROVED for a deletion that never happened.
     const pendingRequest = await this.repo.findPendingDeletionRequest(id);
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Course" WHERE "id" = ${id} FOR UPDATE`);
+      const impact = await this.repo.courseDeletionImpact(id, tx);
+      if (Object.values(impact).some((count) => count > 0))
+        throw new BadRequestException("This course gained orders, learners or other historical records. Archive it instead.");
       if (pendingRequest) {
         await this.repo.updateDeletionRequest(
           pendingRequest.id,
@@ -841,8 +954,7 @@ export class AuthoringService {
   // ── course deletion requests (instructor-initiated, admin-approved) ─────
   // Deleting a course can strand enrolled students and revenue, so an
   // instructor can only ever request it — the course itself is only removed
-  // once an admin approves. `remove()` above (admin's own direct delete)
-  // stays the one place that actually calls repo.deleteCourse.
+  // once an admin approves. Direct admin deletion uses the same history guard.
   private toDeletionRequestDto(
     row: {
       id: string;
@@ -875,31 +987,20 @@ export class AuthoringService {
     };
   }
 
-  /** Shared gate for both requesting and approving a deletion — the same
-   *  two conditions have to hold either way, so a request that passes this
-   *  is guaranteed to still pass it at approval time (short of a genuine
-   *  race, which the transaction in approveDeletionRequest still catches).
-   *
-   *  Two independent reasons a course can't be deleted, checked separately
-   *  because they call for different messages:
-   *  - Anyone still IN_PROGRESS or ABANDONED would lose access mid-course
-   *    with no way back (see toDeletionRequestDto's enrollmentCount note on
-   *    Certificate.enrollment for what a COMPLETED student still loses).
-   *  - Any real order (paid or free-with-checkout) leaves an OrderItem row
-   *    that has to survive for revenue reporting/receipts — that FK has no
-   *    onDelete override (defaults to Restrict), so this holds regardless
-   *    of whether every one of those students finished. */
+  /** Keep every learner and financial record. An admin can archive a course
+   *  with history; permanent deletion is reserved for unused courses. */
   private async assertCourseDeletable(courseId: string, courseTitle: string): Promise<void> {
-    const unfinished = await this.repo.countUnfinishedEnrollments(courseId);
-    if (unfinished > 0)
+    const impact = await this.repo.courseDeletionImpact(courseId);
+    if (impact.enrollments > 0)
       throw new BadRequestException(
-        `Can't request deletion yet — ${unfinished} student${unfinished === 1 ? " hasn't" : "s haven't"} finished "${courseTitle}". Wait until everyone enrolled has completed it (or been unenrolled) before requesting deletion.`,
+        `"${courseTitle}" has ${impact.enrollments} enrolled student${impact.enrollments === 1 ? "" : "s"}. Archive it to preserve progress and certificates.`,
       );
-    const orders = await this.repo.countOrders(courseId);
-    if (orders > 0)
+    if (impact.orders > 0)
       throw new BadRequestException(
-        `"${courseTitle}" has been purchased ${orders} time${orders === 1 ? "" : "s"} — its order records have to be kept, so it can't be deleted even though every student has finished. Unpublish it instead (set it to Draft) if you want to stop new enrollments.`,
+        `"${courseTitle}" has ${impact.orders} order item${impact.orders === 1 ? "" : "s"}. Ask an admin to archive it and keep its order history.`,
       );
+    if (Object.values(impact).some((count) => count > 0))
+      throw new BadRequestException(`"${courseTitle}" has reviews or assignments. Ask an admin to archive it instead.`);
   }
 
   async requestDeletion(
@@ -1004,6 +1105,10 @@ export class AuthoringService {
     // request must stay PENDING, not get marked APPROVED for a deletion that
     // never actually happened.
     const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Course" WHERE "id" = ${request.courseId!} FOR UPDATE`);
+      const impact = await this.repo.courseDeletionImpact(request.courseId!, tx);
+      if (Object.values(impact).some((count) => count > 0))
+        throw new BadRequestException("This course gained historical records. Archive it instead.");
       const row = await this.repo.updateDeletionRequest(
         id,
         { status: "APPROVED", reviewedAt: new Date(), reviewedBy: admin.id },
@@ -1316,7 +1421,13 @@ export class AuthoringService {
   }
 
   private quizDetail(quizId: string) {
-    return this.repo.findQuizDetailOrThrow(quizId);
+    return this.repo.findQuizDetailOrThrow(quizId).then((quiz) => ({
+      ...quiz,
+      questions: quiz.questions.map((question) => ({
+        ...question,
+        multipleAnswers: question.options.filter((option) => option.isCorrect).length > 1,
+      })),
+    }));
   }
 
   /** Owner-gated quiz content (with answers) for the course builder. */
@@ -1356,8 +1467,25 @@ export class AuthoringService {
   async addQuestion(user: RequestUser, quizId: string, input: CreateQuizQuestionInput) {
     const { course, courseId } = await this.assertQuizAccess(quizId, user, true);
     const count = await this.repo.countQuestions(quizId);
+    const group = input.groupLabel
+      ? await this.repo.upsertQuizGroup(quizId, {
+          label: input.groupLabel,
+          title: input.groupTitle || null,
+          scenario: input.groupScenario || null,
+          marks: input.groupMarks ?? null,
+          order: input.groupOrder ?? 0,
+        })
+      : null;
     await this.repo.createQuestion({
       quiz: { connect: { id: quizId } },
+      ...(group ? { group: { connect: { id: group.id } } } : {}),
+      questionType: input.questionType,
+      marks: input.marks,
+      wordLimitMin: input.wordLimitMin ?? null,
+      wordLimitMax: input.wordLimitMax ?? null,
+      modelAnswer: input.modelAnswer ?? null,
+      gradingRubric: input.gradingRubric ?? null,
+      scenario: input.scenario ?? null,
       prompt: input.prompt,
       explanation: input.explanation ?? null,
       order: input.order ?? count,
@@ -1388,6 +1516,13 @@ export class AuthoringService {
     await this.repo.updateQuestionWithOptions(
       questionId,
       {
+        scenario: input.scenario ?? undefined,
+        questionType: input.questionType,
+        marks: input.marks,
+        wordLimitMin: input.wordLimitMin ?? undefined,
+        wordLimitMax: input.wordLimitMax ?? undefined,
+        modelAnswer: input.modelAnswer ?? undefined,
+        gradingRubric: input.gradingRubric ?? undefined,
         prompt: input.prompt,
         explanation: input.explanation ?? undefined,
         order: input.order,
@@ -1421,6 +1556,15 @@ export class AuthoringService {
     await this.repo.reorderQuestions(ids);
     if (this.isAdminEditingOthersCourse(user, course)) {
       this.notifyInstructorOfAdminChange(course, courseId, "reordered quiz questions");
+    }
+    return this.quizDetail(quizId);
+  }
+
+  async clearQuizGroups(user: RequestUser, quizId: string) {
+    const { course, courseId } = await this.assertQuizAccess(quizId, user, true);
+    await this.repo.clearQuizGroups(quizId);
+    if (this.isAdminEditingOthersCourse(user, course)) {
+      this.notifyInstructorOfAdminChange(course, courseId, "reset quiz sections");
     }
     return this.quizDetail(quizId);
   }

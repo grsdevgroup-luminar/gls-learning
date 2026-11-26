@@ -84,6 +84,7 @@ export interface AdminCourseStatsDto {
  *  DeliveryPartnerService.assignCourse). */
 export const adminCourseQuerySchema = searchQuerySchema.extend({
   status: z.nativeEnum(CourseStatus).optional(),
+  archived: z.enum(["true", "false"]).optional(),
   visibility: z.nativeEnum(CourseVisibility).optional(),
   category: z.string().optional(),
   unassignedToOrgId: z.string().optional(),
@@ -381,6 +382,7 @@ export type EmailTemplateCategory =
   | "organizations"
   | "delivery_partner"
   | "commerce"
+  | "learning"
   | "applications"
   | "payouts"
   | "admin_alerts";

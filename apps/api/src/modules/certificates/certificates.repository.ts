@@ -5,12 +5,41 @@ import { PrismaService } from "../../prisma/prisma.service";
 export class CertificatesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  findLegacyByUniqueId(uniqueId: string) {
+    return this.prisma.legacyCertificate.findFirst({
+      where: { uniqueId: { equals: uniqueId, mode: "insensitive" } },
+    });
+  }
+
   findBySerial(serial: string) {
     return this.prisma.certificate.findUnique({
       where: { serial },
       select: {
         id: true,
         serial: true,
+        uniqueId: true,
+        learnerName: true,
+        courseNumber: true,
+        issuedAt: true,
+        enrollment: {
+          select: {
+            userId: true,
+            enrolledAt: true,
+            completedAt: true,
+            course: { select: { courseNumber: true, title: true, slug: true, isoStandard: true } },
+          },
+        },
+      },
+    });
+  }
+
+  findByUniqueId(uniqueId: string) {
+    return this.prisma.certificate.findUnique({
+      where: { uniqueId },
+      select: {
+        id: true,
+        serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         issuedAt: true,
@@ -35,6 +64,7 @@ export class CertificatesRepository {
       select: {
         id: true,
         serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         issuedAt: true,

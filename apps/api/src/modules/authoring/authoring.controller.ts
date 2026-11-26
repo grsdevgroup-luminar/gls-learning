@@ -38,7 +38,7 @@ import {
   type UpdateCourseInput,
   type UpdateQuizInput,
   type UpdateQuizQuestionInput,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/decorators";
 import { ZodBody, ZodQuery } from "../../common/utils/swagger";
 import { AuthoringService } from "./authoring.service";
@@ -140,6 +140,28 @@ export class AuthoringController {
   // Deleting a course can affect enrolled students and revenue, so only an
   // admin can do it directly — overrides the controller-level @Roles above.
   // An instructor can only ever request it, below.
+  @Roles("ADMIN")
+  @Get("courses/:id/deletion-eligibility")
+  deletionEligibility(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.authoring.deletionEligibility(user, id);
+  }
+
+  @Roles("ADMIN")
+  @Patch("courses/:id/archive")
+  archive(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(deleteCourseSchema) body: DeleteCourseInput,
+  ) {
+    return this.authoring.archive(user, id, body.reason);
+  }
+
+  @Roles("ADMIN")
+  @Patch("courses/:id/restore")
+  restoreArchived(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.authoring.restoreArchived(user, id);
+  }
+
   @Roles("ADMIN")
   @Delete("courses/:id")
   remove(
@@ -292,6 +314,14 @@ export class AuthoringController {
     @ZodBody(createQuizQuestionSchema) body: CreateQuizQuestionInput,
   ) {
     return this.authoring.addQuestion(user, quizId, body);
+  }
+
+  @Delete("quizzes/:quizId/groups")
+  clearQuizGroups(
+    @CurrentUser() user: RequestUser,
+    @Param("quizId") quizId: string,
+  ) {
+    return this.authoring.clearQuizGroups(user, quizId);
   }
 
   @Patch("quiz-questions/:questionId")

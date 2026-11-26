@@ -25,6 +25,7 @@ function makeCourseRow(overrides: Record<string, unknown> = {}) {
     status: "PUBLISHED",
     visibility: "PUBLIC",
     orgAssignments: [] as { orgId: string }[],
+    courseResources: [],
     bestseller: false,
     language: "en",
     basePriceCents: 0,
@@ -55,7 +56,7 @@ function makeService(repoOverrides: Partial<CoursesRepository> = {}) {
     completedLessonIds: vi.fn().mockResolvedValue([]),
   } as unknown as EnrollmentService;
   const categoriesRepo = {} as CategoriesService;
-  const storage = {} as StorageDriver;
+  const storage = { getUrl: vi.fn().mockResolvedValue("https://files.example/notes.pdf") } as unknown as StorageDriver;
 
   const service = new CoursesService(repo, enrollment, categoriesRepo, storage);
   return { service, repo, enrollment };
@@ -67,6 +68,29 @@ describe("CoursesService.bySlug — visibility & status gating", () => {
   it("returns a PUBLIC/PUBLISHED course to an anonymous caller", async () => {
     const { service } = makeService({ findBySlug: vi.fn().mockResolvedValue(makeCourseRow()) });
     await expect(service.bySlug("intro-to-x")).resolves.toMatchObject({ id: "course_1" });
+  });
+
+  it("hides an archived course from new visitors but keeps it available to an enrolled learner", async () => {
+    const { service, enrollment } = makeService({
+      findBySlug: vi.fn().mockResolvedValue(makeCourseRow({ archivedAt: new Date() })),
+    });
+    await expect(service.bySlug("intro-to-x")).rejects.toThrow(NotFoundException);
+    vi.mocked(enrollment.hasActiveEnrollment).mockResolvedValue(true);
+    await expect(service.bySlug("intro-to-x", member)).resolves.toMatchObject({ id: "course_1" });
+  });
+
+  it("returns optional page copy and safe empty defaults for older courses", async () => {
+    const pageContent = {
+      audience: ["Team leads"], outcomes: ["Run an audit"], competencyUnits: [],
+      assessment: "One quiz", certificate: "", faqs: [{ question: "Who is it for?", answer: "Team leads." }],
+    };
+    const { service } = makeService({ findBySlug: vi.fn().mockResolvedValue(makeCourseRow({ pageContent })) });
+    await expect(service.bySlug("intro-to-x")).resolves.toMatchObject({ pageContent });
+
+    const older = makeService({ findBySlug: vi.fn().mockResolvedValue(makeCourseRow()) });
+    await expect(older.service.bySlug("intro-to-x")).resolves.toMatchObject({
+      pageContent: { audience: [], outcomes: [], competencyUnits: [], assessment: "", certificate: "", faqs: [] },
+    });
   });
 
   it("checks suspended-organization access for an org admin opening an assigned public course", async () => {
@@ -171,6 +195,24 @@ describe("CoursesService.bySlug — visibility & status gating", () => {
     await expect(service.bySlug("intro-to-x", member)).resolves.toMatchObject({
       canEnrollForOrganization: true,
     });
+  });
+
+  it("hides course downloads until enrollment, including for assigned organization members", async () => {
+    const resource = { id: "resource_1", name: "notes.pdf", storageKey: "courses/notes.pdf", mimeType: "application/pdf", sizeLabel: "1 KB", order: 0 };
+    const { service, enrollment } = makeService({
+      findBySlug: vi.fn().mockResolvedValue(makeCourseRow({
+        orgAssignments: [{ orgId: "org_1" }],
+        courseResources: [resource],
+      })),
+    });
+    vi.mocked(enrollment.isOrgMemberOfAny).mockResolvedValue(true);
+
+    const beforeEnrollment = await service.bySlug("intro-to-x", member);
+    expect(beforeEnrollment.courseResources).toBeUndefined();
+
+    vi.mocked(enrollment.hasActiveEnrollment).mockResolvedValue(true);
+    const afterEnrollment = await service.bySlug("intro-to-x", member);
+    expect(afterEnrollment.courseResources).toMatchObject([{ id: "resource_1", url: "https://files.example/notes.pdf" }]);
   });
 
   it("returns a PRIVATE course assigned to multiple orgs to a member of any one of them", async () => {

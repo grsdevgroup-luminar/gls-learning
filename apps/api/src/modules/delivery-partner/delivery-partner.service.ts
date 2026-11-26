@@ -16,7 +16,7 @@ import {
   parsePartnerDocuments,
   partnerCampaignDiscountCents,
   validatePartnerCampaign,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import type {
   AdminDeliveryPartnerApplicationQuery,
   AdminDeliveryPartnerQuery,
@@ -43,7 +43,7 @@ import type {
   UpdatePartnerCampaignInput,
   UpdatePartnerCourseAssignmentInput,
   UpdatePartnerInput,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { toCourseSummary } from "../courses/course.mapper";
 import { AuditService } from "../../common/audit/audit.service";
@@ -580,7 +580,7 @@ export class DeliveryPartnerService {
         userId: studentUserId,
         event: "DELIVERY_PARTNER_MEMBER_RESTORED",
         title: "Access restored",
-        body: `A SkillStream admin restored your access to ${assignment.course.title}.`,
+        body: `A GRS Learning admin restored your access to ${assignment.course.title}.`,
         href: "/dashboard",
       })
       .catch(() => undefined);
@@ -833,8 +833,8 @@ export class DeliveryPartnerService {
     if (!partner) throw new NotFoundException("Delivery partner not found");
     const course = await this.repo.findCourseStatus(input.courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (course.status !== "PUBLISHED") {
-      throw new BadRequestException("Publish this course before assigning it to a delivery partner");
+    if (course.status !== "PUBLISHED" || course.archivedAt) {
+      throw new BadRequestException("Publish and restore this course before assigning it to a delivery partner");
     }
     if (await this.repo.findCourseAssignment(input.courseId, partnerId)) {
       throw new BadRequestException("This course is already assigned to this partner");

@@ -19,7 +19,9 @@ const certRow = {
   id: "cert_1",
   enrollmentId,
   serial: "CERT-ABC123DEF456",
+  uniqueId: "UID-ABC123DEF4567890ABC123DEF4567890",
   learnerName: "Ada Lovelace",
+  courseNumber: "C-1",
   pdfUrl: null,
   issuedAt,
 };
@@ -61,6 +63,7 @@ function makeService(overrides: {
       .mockResolvedValue({ section: { courseId } }),
     findLessonAccessContext: vi.fn(),
     findCompletedLessonIds: vi.fn(),
+    findPassedQuizLessons: vi.fn().mockResolvedValue([]),
     findLessonProgress: vi.fn(),
     uncompleteLessonProgress: vi.fn().mockResolvedValue(undefined),
     upsertLessonProgress: vi.fn().mockResolvedValue(undefined),
@@ -106,12 +109,17 @@ function makeService(overrides: {
 }
 
 function mockSequentialAccess(repo: EnrollmentRepository, completedBefore: string[]) {
+  const completed = new Set(completedBefore);
   vi.mocked(repo.findLessonAccessContext).mockImplementation(async (lessonId) =>
     lessonAccessContext([lesson1, lesson2], lessonId),
   );
-  vi.mocked(repo.findCompletedLessonIds).mockResolvedValue(
-    completedBefore.map((lessonId) => ({ lessonId })),
-  );
+  vi.mocked(repo.findCompletedLessonIds).mockImplementation((async () =>
+    [...completed].map((lessonId) => ({ lessonId, lesson: { type: "ARTICLE" } }))
+  ) as never);
+  vi.mocked(repo.upsertLessonProgress).mockImplementation((async (_enrollmentId: string, lessonId: string) => {
+    completed.add(lessonId);
+    return undefined as never;
+  }) as never);
 }
 
 describe("EnrollmentService certificate persistence", () => {
@@ -132,6 +140,7 @@ describe("EnrollmentService certificate persistence", () => {
     expect(result.courseCompleted).toBe(true);
     expect(result.certificate).toMatchObject({
       serial: certRow.serial,
+      uniqueId: certRow.uniqueId,
       learnerName: certRow.learnerName,
       issuedAt: issuedAt.toISOString(),
     });
@@ -143,6 +152,14 @@ describe("EnrollmentService certificate persistence", () => {
     );
     expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(1);
     expect(repo.createCertificate).toHaveBeenCalledTimes(1);
+    expect(repo.createCertificate).toHaveBeenCalledWith(
+      enrollmentId,
+      expect.stringMatching(/^CERT-[A-F0-9]{12}$/),
+      expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{12}$/),
+      certRow.learnerName,
+      "C-1",
+      {},
+    );
   });
 
   it("returns an existing certificate on P2002 enrollment race without notifying", async () => {

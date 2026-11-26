@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import type { CertificateVerificationDto } from '@skillstream/shared';
+import type { CertificateVerificationDto } from '@grslearning/shared';
 import { serverApiOptional } from '@/lib/api/server';
 import { certificateVerificationUrl } from '@/lib/certificate-config';
 import { Button } from '@/components/ui/button';
@@ -21,15 +21,15 @@ export default async function CertificatePrintPage({
     `/certificates/${encodeURIComponent(serial)}`,
   );
 
-  if (!cert) {
+  if (!cert || cert.legacy) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-center">
-        <h1 className="text-xl font-bold">Certificate not found</h1>
+        <h1 className="text-xl font-bold">Printable certificate unavailable</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          No certificate matches this serial.
+          {cert?.legacy ? "This certificate can be verified online, but its original PDF is not stored here." : "No certificate matches this serial."}
         </p>
-        <Button className="mt-6" variant="outline" render={<Link href="/courses" />}>
-          Browse courses
+        <Button className="mt-6" variant="outline" render={<Link href="/verify" />}>
+          Verify a certificate
         </Button>
       </main>
     );
@@ -77,12 +77,12 @@ export default async function CertificatePrintPage({
             studentName: cert.learnerName,
             courseName: cert.courseTitle,
             certificateNumber: cert.serial,
-            uniqueId: cert.serial,
+            uniqueId: cert.uniqueId,
             courseNumber: cert.courseNumber,
             courseStartDate: formatDate(cert.courseStartDate),
             courseEndDate: formatDate(cert.courseEndDate),
             issueDate: formatDate(cert.issuedAt),
-            verificationUrl: certificateVerificationUrl(cert.serial),
+            verificationUrl: certificateVerificationUrl(cert.uniqueId),
             isoStandard: cert.isoStandard,
           }}
         />

@@ -369,7 +369,7 @@ export class DeliveryPartnerRepository {
   findCourseStatus(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { status: true },
+      select: { status: true, archivedAt: true },
     });
   }
 
@@ -377,7 +377,7 @@ export class DeliveryPartnerRepository {
    *  exist and be PUBLISHED, independent of partner course-assignment. */
   countPublishedCourses(courseIds: string[]) {
     return this.prisma.course.count({
-      where: { id: { in: courseIds }, status: "PUBLISHED" },
+      where: { id: { in: courseIds }, status: "PUBLISHED", archivedAt: null },
     });
   }
 
@@ -593,7 +593,7 @@ export class DeliveryPartnerRepository {
    *  sync. */
   findMemberCoursesForUser(userId: string) {
     return this.prisma.deliveryPartnerMember.findMany({
-      where: { userId, removedAt: null },
+      where: { userId, removedAt: null, courseAssignment: { course: { archivedAt: null } } },
       include: {
         courseAssignment: {
           include: {

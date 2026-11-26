@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatUsd, compactNumber, relativeDate } from "@/lib/format";
-import { Plus, Users, Pencil, Eye, Sparkles, Trash2, Clock } from "lucide-react";
+import { Plus, Users, Pencil, Eye, Sparkles, Trash2, Clock, ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
 
 export default function InstructorCourses() {
@@ -139,7 +139,7 @@ function CourseCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate font-semibold">{course.title}</span>
-          <CourseStatusBadge status={course.status} />
+          {course.archivedAt ? <Badge variant="outline" className="text-muted-foreground">Archived</Badge> : <CourseStatusBadge status={course.status} />}
         </div>
         <p className="mt-0.5 truncate text-sm text-muted-foreground">{course.subtitle}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -158,6 +158,9 @@ function CourseCard({
             <Eye /> View
           </Button>
         )}
+        <Button variant="outline" size="sm" render={<Link href={`/instructor/courses/${course.id}/quiz-submissions`} />}>
+          <ClipboardCheck /> Quiz/Final Exam submissions
+        </Button>
         <Button variant="outline" size="sm" render={<Link href={`/instructor/courses/${course.id}/edit`} />}>
           <Pencil /> Edit
         </Button>

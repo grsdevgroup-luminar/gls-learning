@@ -28,6 +28,7 @@ import {
 
 interface CertificateDto {
   serial: string;
+  uniqueId: string;
   learnerName: string;
   courseNumber: string;
   isoStandard: string;
@@ -83,7 +84,7 @@ export default function CertificatesPage() {
   const earned = certs ?? [];
 
   const verificationUrl = (cert: CertificateDto) =>
-    certificateVerificationUrl(cert.serial);
+    certificateVerificationUrl(cert.uniqueId);
 
   const copyVerificationLink = async (cert: CertificateDto) => {
     const url = verificationUrl(cert);
@@ -140,7 +141,7 @@ export default function CertificatesPage() {
     try {
       await downloadFile(
         `/certificates/me/${encodeURIComponent(cert.serial)}/pdf`,
-        `skillstream-certificate-${cert.serial}.pdf`,
+        `grslearning-certificate-${cert.serial}.pdf`,
       );
 
     } catch (error) {
@@ -347,13 +348,13 @@ function templateData(cert: CertificateDto) {
     studentName: cert.learnerName,
     courseName: cert.courseTitle,
     certificateNumber: cert.serial,
-    uniqueId: cert.serial,
+    uniqueId: cert.uniqueId,
     courseNumber: cert.courseNumber,
     isoStandard: cert.isoStandard,
     courseStartDate: formatDate(cert.courseStartDate),
     courseEndDate: formatDate(cert.courseEndDate),
     issueDate: formatDate(cert.issuedAt),
-    verificationUrl: certificateVerificationUrl(cert.serial),
+    verificationUrl: certificateVerificationUrl(cert.uniqueId),
   };
 }
 

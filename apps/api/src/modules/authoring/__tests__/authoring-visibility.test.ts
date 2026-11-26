@@ -60,11 +60,15 @@ function makeService(repoOverrides: Partial<AuthoringRepository> = {}) {
       updatedAt: new Date("2026-01-01T00:00:00.000Z"),
       instructor: { id: "instr_1", name: "Ada", avatar: null, instructorProfile: null },
       sections: [],
+      courseResources: [],
     }),
     findCoursePriorStatus: vi
       .fn()
       .mockResolvedValue({ publishedAt: new Date(), instructorId: "instr_1" }),
     setCourseStatusWithInstructorBump: vi.fn().mockResolvedValue(undefined),
+    courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 0, enrollments: 0, certificates: 0, reviews: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0 }),
+    setCourseArchivedAt: vi.fn().mockResolvedValue(undefined),
+    deleteCourse: vi.fn().mockResolvedValue(undefined),
     ...repoOverrides,
   } as unknown as AuthoringRepository;
 
@@ -85,6 +89,17 @@ function makeService(repoOverrides: Partial<AuthoringRepository> = {}) {
 
 describe("AuthoringService.update — visibility gating", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("passes optional course page content through an authoring update", async () => {
+    const { service, repo } = makeService();
+    vi.mocked(repo.findCourseInstructor).mockResolvedValue(makeCourseInstructorRow({ status: "DRAFT" }) as never);
+    const pageContent = {
+      audience: ["Auditors"], outcomes: [], competencyUnits: [],
+      assessment: "One quiz", certificate: "", faqs: [],
+    };
+    await service.update(instructor, "course_1", { pageContent });
+    expect(repo.updateCourse).toHaveBeenCalledWith("course_1", expect.objectContaining({ pageContent }));
+  });
 
   it("rejects a non-admin instructor trying to set visibility", async () => {
     const { service, repo } = makeService();
@@ -138,6 +153,28 @@ describe("AuthoringService.update — visibility gating", () => {
     );
     expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
   });
+  it("identifies the incomplete section and lesson when publishing fails", async () => {
+    const { service, repo } = makeService({
+      findLessonsForPublishValidation: vi.fn().mockResolvedValue([
+        { title: "Variables", section: { title: "Python basics" }, type: "VIDEO", articleContent: null, cfVideoUid: null, resources: [], quiz: null },
+      ]),
+    });
+
+    await expect(service.setStatus(admin, "course_1", { status: "PUBLISHED" })).rejects.toThrow(
+      "Python basics → Variables (upload a video)",
+    );
+    expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+  it("accepts a written quiz question without MCQ options", async () => {
+    const { service, repo } = makeService({
+      findLessonsForPublishValidation: vi.fn().mockResolvedValue([
+        { title: "Final exam", section: { title: "Assessment" }, type: "QUIZ", articleContent: null, cfVideoUid: null, resources: [], quiz: { questions: [{ questionType: "WRITTEN", prompt: "Explain the process", options: [] }] } },
+      ]),
+    });
+
+    await service.setStatus(admin, "course_1", { status: "PUBLISHED" });
+    expect(repo.setCourseStatusWithInstructorBump).toHaveBeenCalled();
+  });
   it("blocks an admin from publishing a DRAFT course", async () => {
     const { service, repo } = makeService({
       findCourseInstructor: vi.fn().mockResolvedValue(makeCourseInstructorRow({ status: "DRAFT" })),
@@ -158,6 +195,18 @@ describe("AuthoringService.update — visibility gating", () => {
       "The instructor must submit this course for review",
     );
     expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("allows an admin to publish a DRAFT course they created", async () => {
+    const { service, repo } = makeService({
+      findCourseInstructor: vi.fn().mockResolvedValue(
+        makeCourseInstructorRow({ instructorId: "admin_1", status: "DRAFT" }),
+      ),
+      findCoursePriorStatus: vi.fn().mockResolvedValue({ publishedAt: null, instructorId: "admin_1" }),
+    });
+
+    await service.setStatus(admin, "course_1", { status: "PUBLISHED" });
+    expect(repo.setCourseStatusWithInstructorBump).toHaveBeenCalled();
   });
 
   it("allows an admin to publish a course already submitted for review", async () => {
@@ -225,6 +274,29 @@ describe("AuthoringService.setStatus — blocked while org-assigned", () => {
       BadRequestException,
     );
     expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("keeps a purchased course published so existing learners are not stranded", async () => {
+    const { service, repo } = makeService({
+      courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 1, enrollments: 1, certificates: 0, reviews: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0 }),
+    });
+    await expect(service.setStatus(admin, "course_1", { status: "DRAFT" })).rejects.toThrow("Archive it");
+    expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("archives a published course without changing its publication status", async () => {
+    const { service, repo } = makeService();
+    await service.archive(admin, "course_1", "No longer for sale");
+    expect(repo.setCourseArchivedAt).toHaveBeenCalledWith("course_1", expect.any(Date));
+    expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
+  });
+
+  it("rejects permanent deletion when an order or completed enrollment exists", async () => {
+    const { service, repo } = makeService({
+      courseDeletionImpact: vi.fn().mockResolvedValue({ orders: 1, enrollments: 1, certificates: 1, reviews: 0, comments: 0, coupons: 0, orgAssignments: 0, partnerAssignments: 0, campaigns: 0, revisions: 0 }),
+    });
+    await expect(service.remove(admin, "course_1", "Retire course")).rejects.toThrow("Archive it instead");
+    expect(repo.deleteCourse).not.toHaveBeenCalled();
   });
 
   it("blocks unpublishing a PRIVATE course that's still assigned to an org", async () => {

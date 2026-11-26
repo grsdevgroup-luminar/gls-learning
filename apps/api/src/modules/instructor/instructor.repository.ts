@@ -176,7 +176,7 @@ export class InstructorRepository {
 
   findPublishedCourseStatsByInstructorIds(instructorIds: string[]) {
     return this.prisma.course.findMany({
-      where: { instructorId: { in: instructorIds }, status: "PUBLISHED" },
+      where: { instructorId: { in: instructorIds }, status: "PUBLISHED", archivedAt: null },
       select: {
         instructorId: true,
         studentCount: true,
@@ -303,6 +303,7 @@ export class InstructorRepository {
     const courseWhere = {
       instructorId,
       status: "PUBLISHED" as const,
+      archivedAt: null,
       ...(publicOnly ? { visibility: "PUBLIC" as const } : {}),
     };
     const [courses, learners] = await Promise.all([

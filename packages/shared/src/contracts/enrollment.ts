@@ -4,6 +4,7 @@ import type { CourseSummaryDto } from "./catalog.js";
 
 export interface CertificateDto {
   serial: string;
+  uniqueId: string;
   learnerName: string;
   courseNumber: string;
   isoStandard?: string;
@@ -68,6 +69,7 @@ export interface ToggleLessonResultDto {
 /** Result of `GET /certificates/:serial` — the public verification lookup. */
 export interface CertificateVerificationDto {
   valid: true;
+  legacy?: true;
   serial: string;
   learnerName: string;
   courseTitle: string;

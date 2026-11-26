@@ -9,12 +9,24 @@ import { Providers } from './providers';
 // editorial voice while staying close to Geist's geometry for the body.
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://gls-learning-prod-client-production.up.railway.app'),
   title: {
     default: 'GRS Learning — Learn anything, anywhere',
     template: '%s | GRS Learning',
   },
   description:
     'A modern course platform: world-class courses, protected video, progress tracking, and region-fair pricing.',
+  openGraph: {
+    type: 'website',
+    siteName: 'GRS Learning',
+    title: 'GRS Learning — Learn anything, anywhere',
+    description: 'A modern course platform: world-class courses, protected video, progress tracking, and region-fair pricing.',
+    images: [{ url: '/GRS-Learning.png', width: 1536, height: 1024, alt: 'GRS Learning logo' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    images: ['/GRS-Learning.png'],
+  },
 };
 
 export default function RootLayout({
