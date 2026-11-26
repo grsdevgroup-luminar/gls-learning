@@ -372,7 +372,7 @@ function SectionGrid({
           </Button>
         }
       />
-      <Stagger className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4" gap={0.07}>
+      <Stagger className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4" amount={0.01} gap={0.07}>
         {courses?.map((c) => (
           <StaggerItem key={c.id} className="h-full">
             <CourseCard course={c} />
