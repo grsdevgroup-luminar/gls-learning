@@ -157,7 +157,11 @@
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   color: transparent;
+  /* own layer so the clip survives the parent's reveal animation in WebKit */
+  display: inline-block;
+  padding-bottom: 0.08em;
   animation: flow 12s ease-in-out infinite alternate;
 }
 
@@ -201,7 +205,8 @@
 /* ---- Keyframes ---- */
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  /* filter must end as `none`: a lingering filter breaks background-clip:text in Safari */
+  to { opacity: 1; transform: none; filter: none; }
 }
 @keyframes breathe {
   0%, 100% { opacity: 0.45; transform: scale(0.92); }

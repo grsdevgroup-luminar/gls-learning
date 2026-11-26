@@ -11,6 +11,7 @@ import { JwtStrategy } from "./jwt.strategy";
 import { TokenService } from "./token.service";
 import { AuthRepository } from "./auth.repository";
 import { AvatarFilePipe } from "./pipes/avatar-file.pipe";
+import { EnvAdminBootstrap } from "./env-admin.bootstrap";
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { AvatarFilePipe } from "./pipes/avatar-file.pipe";
     JwtStrategy,
     AuthRepository,
     AvatarFilePipe,
+    EnvAdminBootstrap,
   ],
   exports: [AuthService, TokenService],
 })
