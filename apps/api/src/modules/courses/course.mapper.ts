@@ -1,17 +1,18 @@
 import { Prisma } from "@prisma/client";
-import { parseLessonResources } from "@skillstream/shared";
+import { coursePageContentSchema, parseLessonResources } from "@grslearning/shared";
 import type {
   CourseDetailDto,
   CourseSummaryDto,
   InstructorSummaryDto,
   SectionDto,
   LessonPptxDto,
-} from "@skillstream/shared";
+  CourseResourceDto,
+} from "@grslearning/shared";
 
 // Prisma payload shapes (with the relations the mappers require).
 const summaryInclude = {
   instructor: { include: { instructorProfile: true } },
-  sections: { where: { archivedAt: null }, include: { lessons: { where: { archivedAt: null }, select: { type: true, durationSec: true } } } },
+  sections: { where: { archivedAt: null }, orderBy: { order: "asc" }, include: { lessons: { where: { archivedAt: null }, orderBy: { order: "asc" }, select: { id: true, type: true, durationSec: true } } } },
 } satisfies Prisma.CourseInclude;
 
 export type CourseSummaryRow = Prisma.CourseGetPayload<{
@@ -24,6 +25,7 @@ const detailInclude = {
   // "is this caller a member of any org this PRIVATE course is assigned to"
   // check. Never mapped into CourseDetailDto (admin-only concern).
   orgAssignments: { select: { orgId: true } },
+  courseResources: { orderBy: { order: "asc" } },
   sections: {
     where: { archivedAt: null },
     orderBy: { order: "asc" },
@@ -84,6 +86,7 @@ export function toCourseSummary(row: CourseSummaryRow): CourseSummaryDto {
     level: row.level,
     thumbnail: row.thumbnail,
     status: row.status,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     visibility: row.visibility,
     bestseller: row.bestseller,
     language: row.language,
@@ -106,6 +109,7 @@ export function toCourseDetail(
   opts?: {
     includeArticleContent?: boolean;
     includeLessonResources?: boolean;
+    includeCourseResources?: boolean;
     accessibleLessonIds?: ReadonlySet<string>;
     canEnrollForOrganization?: boolean;
   },
@@ -150,6 +154,17 @@ export function toCourseDetail(
       };
     }),
   }));
+  const courseResources = opts?.includeCourseResources
+    ? row.courseResources.map((resource) => ({
+        id: resource.id,
+        name: resource.name,
+        url: resource.storageKey,
+        mimeType: resource.mimeType,
+        sizeLabel: resource.sizeLabel,
+        order: resource.order,
+        storageKey: resource.storageKey,
+      } satisfies CourseResourceDto))
+    : undefined;
 
   return {
     id: row.id,
@@ -162,6 +177,7 @@ export function toCourseDetail(
     level: row.level,
     thumbnail: row.thumbnail,
     status: row.status,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     visibility: row.visibility,
     bestseller: row.bestseller,
     language: row.language,
@@ -181,7 +197,9 @@ export function toCourseDetail(
     description: row.description,
     whatYouLearn: row.whatYouLearn,
     requirements: row.requirements,
+    pageContent: coursePageContentSchema.parse(row.pageContent ?? {}),
     updatedAt: row.updatedAt.toISOString(),
     sections,
+    ...(courseResources ? { courseResources } : {}),
   };
 }

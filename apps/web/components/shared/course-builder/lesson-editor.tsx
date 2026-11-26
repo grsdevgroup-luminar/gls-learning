@@ -12,17 +12,50 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Eye, FileText, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, FileText, GripVertical, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 type LessonTypeOption = { value: BuilderLessonType; label: string };
 
-export function LessonEditor({ courseId, sectionId, lesson, lessonTypes, patchLesson, setLessonType, removeLesson }: { courseId?: string; sectionId: string; lesson: BLesson; lessonTypes: LessonTypeOption[]; patchLesson: (sectionId: string, lessonId: string, patch: Partial<BLesson>) => void; setLessonType: (sectionId: string, lessonId: string, type: BuilderLessonType) => void; removeLesson: (sectionId: string, lessonId: string) => void; }) {
+export function LessonEditor({ courseId, sectionId, lesson, lessonTypes, patchLesson, setLessonType, removeLesson, issue, canMoveUp, canMoveDown, dragging, canDrop, dropTarget, onMoveUp, onMoveDown, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop }: { courseId?: string; sectionId: string; lesson: BLesson; lessonTypes: LessonTypeOption[]; patchLesson: (sectionId: string, lessonId: string, patch: Partial<BLesson>) => void; setLessonType: (sectionId: string, lessonId: string, type: BuilderLessonType) => void; removeLesson: (sectionId: string, lessonId: string) => void; issue?: string; canMoveUp: boolean; canMoveDown: boolean; dragging: boolean; canDrop: boolean; dropTarget: boolean; onMoveUp: () => void; onMoveDown: () => void; onDragStart: () => void; onDragEnd: () => void; onDragOver: () => void; onDragLeave: () => void; onDrop: () => void; }) {
   return (                          <div
                             key={lesson.id}
-                            className="min-w-0 max-w-full rounded-lg border bg-card p-3"
+                            id={`course-lesson-${lesson.id}`}
+                            className={cn("min-w-0 max-w-full scroll-mt-24 rounded-lg border bg-card p-3", issue && "border-destructive/70 ring-1 ring-destructive/30", dragging && "opacity-50", dropTarget && "ring-2 ring-primary")}
+                            onDragOver={(e) => {
+                              if (!canDrop) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDragOver();
+                            }}
+                            onDragLeave={(e) => {
+                              if (!e.currentTarget.contains(e.relatedTarget as Node)) onDragLeave();
+                            }}
+                            onDrop={(e) => {
+                              if (!canDrop) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDrop();
+                            }}
                           >
                             <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                              <div className="flex min-w-0 flex-1 items-center gap-1">
+                                <span
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.stopPropagation();
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData("text/plain", lesson.id);
+                                    onDragStart();
+                                  }}
+                                  onDragEnd={(e) => { e.stopPropagation(); onDragEnd(); }}
+                                  title="Drag to reorder lesson"
+                                  aria-label="Drag to reorder lesson"
+                                  className="shrink-0 cursor-grab active:cursor-grabbing"
+                                >
+                                  <GripVertical className="h-4 w-4 text-muted-foreground" />
+                                </span>
                               <Input
                                 value={lesson.title}
                                 onChange={(e) =>
@@ -33,6 +66,7 @@ export function LessonEditor({ courseId, sectionId, lesson, lessonTypes, patchLe
                                 className="h-8 min-w-0 flex-1"
                                 placeholder="Lesson title"
                               />
+                              </div>
                               <Select
                                 value={lesson.type}
                                 onValueChange={(v) =>
@@ -67,6 +101,9 @@ export function LessonEditor({ courseId, sectionId, lesson, lessonTypes, patchLe
                                   }
                                 />
                               </label>
+                              <div className="flex shrink-0 items-center self-end sm:self-auto">
+                                <Button type="button" size="icon-sm" variant="ghost" onClick={onMoveUp} disabled={!canMoveUp} aria-label={`Move ${lesson.title || "lesson"} up`} title="Move lesson up"><ArrowUp className="h-4 w-4" /></Button>
+                                <Button type="button" size="icon-sm" variant="ghost" onClick={onMoveDown} disabled={!canMoveDown} aria-label={`Move ${lesson.title || "lesson"} down`} title="Move lesson down"><ArrowDown className="h-4 w-4" /></Button>
                               <ConfirmDialog
                                 trigger={
                                   <Button
@@ -83,7 +120,9 @@ export function LessonEditor({ courseId, sectionId, lesson, lessonTypes, patchLe
                                 confirmLabel="Remove"
                                 onConfirm={() => removeLesson(sectionId, lesson.id)}
                               />
+                              </div>
                             </div>
+                            {issue && <p className="mt-2 text-xs font-medium text-destructive" role="alert">Needs content: {issue}</p>}
                             <div className="mt-2">
                               {lesson.type === "quiz" ? (
                                 <QuizEditor

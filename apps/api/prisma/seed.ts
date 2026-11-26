@@ -1,6 +1,6 @@
 /** Seeds the admin account, pricing, and automation rules. */
 import { PrismaClient } from "@prisma/client";
-import * as argon2 from "argon2";
+import { envAdminFrom, syncEnvAdmin } from "../src/modules/auth/env-admin";
 
 import { automationRules as mockRules } from "./seed-data/automation";
 
@@ -15,18 +15,9 @@ const REMINDER_TRIGGER: Record<string, any> = {
 };
 
 async function main() {
-  // ── Admin ──
-  await prisma.user.upsert({
-    where: { email: "admin@grslearning.dev" },
-    update: {},
-    create: {
-      email: "admin@skillstream.dev",
-      name: "Platform Admin",
-      passwordHash: await argon2.hash("admin12345", { type: argon2.argon2id }),
-      role: "ADMIN",
-      emailVerified: true,
-    },
-  });
+  // ── Admin (from ADMIN_EMAIL / ADMIN_PASSWORD; skipped when unset) ──
+  const admin = envAdminFrom(process.env);
+  console.log(admin ? await syncEnvAdmin(prisma, admin) : "ADMIN_EMAIL/ADMIN_PASSWORD not set; skipping admin");
 
   // ── Pricing tiers / regions / overrides ──
   const pricingTiers = [

@@ -5,12 +5,13 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BookOpen, Download, FileText, HelpCircle, PlayCircle, Presentation } from "lucide-react";
-import type { LessonPublicDto } from "@skillstream/shared";
+import type { LessonPublicDto } from "@grslearning/shared";
 import { api, orgApi } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/session";
 import { ProtectedPlayer } from "@/components/player/protected-player";
 import { Button } from "@/components/ui/button";
 import { PptxViewer } from "../../../../learn/[slug]/_components/pptx-viewer";
+import { CourseResourceList } from "@/components/shared/course-resource-list";
 
 type LessonItem = LessonPublicDto & { sectionTitle: string };
 
@@ -122,6 +123,7 @@ export function OrgCourseViewer() {
                   ))}
                 </section>
               )}
+              <CourseResourceList resources={course.courseResources ?? []} />
             </>
           )}
         </main>
@@ -166,9 +168,9 @@ function ReadOnlyQuiz({ lessonId }: { lessonId: string }) {
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <p className="text-sm text-muted-foreground">Read-only preview · {data.passScore}% pass score</p>
-      {data.questions.map((question, index) => (
+      {data.questions.map((question) => (
         <section key={question.id} className="space-y-2">
-          <h3 className="font-medium">{index + 1}. {question.prompt}</h3>
+          <h3 className="font-medium">{question.prompt}</h3>
           <ul className="space-y-1 pl-4 text-sm text-muted-foreground">
             {question.options.map((option) => <li key={option.id} className="list-disc">{option.text}</li>)}
           </ul>

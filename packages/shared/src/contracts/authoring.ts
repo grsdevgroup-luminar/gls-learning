@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { passwordSchema } from "./auth.js";
-import { learningCategorySchema } from "./catalog.js";
+import { coursePageContentSchema, learningCategorySchema } from "./catalog.js";
 import { searchQuerySchema } from "./common.js";
 import { isValidPhone } from "../phone.js";
 import { CourseVisibility } from "../enums.js";
 
 export const MAX_COURSE_DESCRIPTION_LENGTH = 2000;
+export const COURSE_BULLET_LIMITS = { items: 50, characters: 500 } as const;
 import { countryCodeSchema } from "./auth.js";
 
 const levelEnum = z.enum([
@@ -52,8 +53,9 @@ export const createCourseSchema = z.object({
     .int()
     .positive("Course price must be greater than zero."),
   originalPriceCents: z.number().int().min(0).nullable().optional(),
-  whatYouLearn: z.array(z.string()).default([]),
-  requirements: z.array(z.string()).default([]),
+  whatYouLearn: z.array(z.string().trim().min(1).max(COURSE_BULLET_LIMITS.characters)).max(COURSE_BULLET_LIMITS.items).default([]),
+  requirements: z.array(z.string().trim().min(1).max(COURSE_BULLET_LIMITS.characters)).max(COURSE_BULLET_LIMITS.items).default([]),
+  pageContent: coursePageContentSchema.optional(),
   /** Platform-admin only — AuthoringService rejects this from anyone else.
    *  Independent of org assignment: PRIVATE hides a course from the public
    *  catalog entirely; which org(s) can then access it is a separate,
@@ -176,7 +178,7 @@ export type ReorderInput = z.infer<typeof reorderSchema>;
 // ── Quiz authoring ───────────────────────────────────────────────────────────
 
 export const quizOptionInputSchema = z.object({
-  text: z.string().min(1).max(300),
+  text: z.string().min(1).max(500),
   isCorrect: z.boolean(),
   order: z.number().int().min(0).optional(),
 });
@@ -193,20 +195,46 @@ export const updateQuizSchema = z.object({
 export type UpdateQuizInput = z.infer<typeof updateQuizSchema>;
 
 export const createQuizQuestionSchema = z.object({
+  questionType: z.enum(["MCQ", "WRITTEN"]).default("MCQ"),
+  marks: z.number().int().min(1).max(10000).default(1),
+  wordLimitMin: z.number().int().min(0).max(20000).optional(),
+  wordLimitMax: z.number().int().min(1).max(20000).optional(),
+  modelAnswer: z.string().max(10000).optional(),
+  gradingRubric: z.string().max(10000).optional(),
   scenario: z.string().max(4000).optional(),
+  groupLabel: z.string().trim().min(1).max(80).optional(),
+  groupTitle: z.string().trim().max(200).optional(),
+  groupScenario: z.string().max(4000).optional(),
+  groupMarks: z.number().int().min(0).max(10000).optional(),
+  groupOrder: z.number().int().min(0).optional(),
   prompt: z.string().min(1).max(1000),
   explanation: z.string().max(2000).optional(),
   order: z.number().int().min(0).optional(),
-  options: z.array(quizOptionInputSchema).min(2).max(8),
+  options: z.array(quizOptionInputSchema).max(8),
+}).superRefine((value, ctx) => {
+  if (value.questionType === "MCQ" && value.options.length < 2) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["options"], message: "MCQ questions require at least two options" });
+  }
 });
 export type CreateQuizQuestionInput = z.infer<typeof createQuizQuestionSchema>;
 
 export const updateQuizQuestionSchema = z.object({
+  questionType: z.enum(["MCQ", "WRITTEN"]).optional(),
+  marks: z.number().int().min(1).max(10000).optional(),
+  wordLimitMin: z.number().int().min(0).max(20000).nullable().optional(),
+  wordLimitMax: z.number().int().min(1).max(20000).nullable().optional(),
+  modelAnswer: z.string().max(10000).nullable().optional(),
+  gradingRubric: z.string().max(10000).nullable().optional(),
   scenario: z.string().max(4000).nullable().optional(),
+  groupLabel: z.string().trim().min(1).max(80).nullable().optional(),
+  groupTitle: z.string().trim().max(200).nullable().optional(),
+  groupScenario: z.string().max(4000).nullable().optional(),
+  groupMarks: z.number().int().min(0).max(10000).nullable().optional(),
+  groupOrder: z.number().int().min(0).optional(),
   prompt: z.string().min(1).max(1000).optional(),
   explanation: z.string().max(2000).nullable().optional(),
   order: z.number().int().min(0).optional(),
-  options: z.array(quizOptionInputSchema).min(2).max(8).optional(),
+  options: z.array(quizOptionInputSchema).max(8).optional(),
 });
 export type UpdateQuizQuestionInput = z.infer<typeof updateQuizQuestionSchema>;
 

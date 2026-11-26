@@ -1,0 +1,23 @@
+/**
+ * Creates or updates the platform admin from env, without booting the API.
+ * The API also does this on every boot, so this is only needed for one-offs.
+ *
+ *   ADMIN_EMAIL=you@grslearning.dev ADMIN_PASSWORD='...' pnpm --filter @grslearning/api admin:create
+ */
+import { PrismaClient } from "@prisma/client";
+import { envAdminFrom, syncEnvAdmin } from "../../src/modules/auth/env-admin";
+
+const prisma = new PrismaClient();
+
+async function main() {
+  const admin = envAdminFrom(process.env);
+  if (!admin) throw new Error("ADMIN_EMAIL and ADMIN_PASSWORD are required");
+  console.log(await syncEnvAdmin(prisma, admin));
+}
+
+main()
+  .catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

@@ -1,5 +1,5 @@
-// SkillStream production data model.
-// Money is stored as integer cents (USD). Enums mirror @skillstream/shared.
+// GRS Learning production data model.
+// Money is stored as integer cents (USD). Enums mirror @grslearning/shared.
 
 generator client {
   provider      = "prisma-client-js"
@@ -93,6 +93,17 @@ enum PayoutStatus {
   APPROVED
   PAID
   REJECTED
+}
+
+enum QuizQuestionType {
+  MCQ
+  WRITTEN
+}
+
+enum QuizAttemptReviewStatus {
+  AUTO_GRADED
+  PENDING_REVIEW
+  GRADED
 }
 
 enum CourseLevel {
@@ -215,6 +226,8 @@ enum NotificationEvent {
   ORDER_REFUNDED
   CREDIT_GRANTED
   CERTIFICATE_ISSUED
+  QUIZ_REVIEW_COMPLETED
+  QUIZ_REVIEW_REQUESTED
   INSTRUCTOR_APPLICATION_APPROVED
   INSTRUCTOR_APPLICATION_REJECTED
   DELIVERY_PARTNER_APPLICATION_APPROVED
@@ -292,6 +305,7 @@ model User {
   quizResults                QuizResult[]
   lessonNotes                LessonNote[]
   quizAttempts               QuizAttempt[]
+  gradedWrittenAnswers       WrittenAnswerSubmission[] @relation("WrittenAnswerGrader")
   reviews                    Review[]
   comments                   Comment[]
   helpfulReviewVotes         ReviewHelpful[]
@@ -512,6 +526,8 @@ model Course {
   bestseller         Boolean      @default(false)
   whatYouLearn       String[]
   requirements       String[]
+  /// Optional, course-specific public page copy. Empty fields are hidden.
+  pageContent        Json         @default("{}")
   ratingAvg          Float        @default(0)
   reviewCount        Int          @default(0)
   ratingWeightedCount Float       @default(0)
@@ -521,6 +537,7 @@ model Course {
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   publishedAt        DateTime?
+  archivedAt         DateTime?
 
   /// Independent of org assignment — see CourseOrgAssignment. PRIVATE hides a
   /// course from the public catalog/direct-link entirely; org membership (via
@@ -546,12 +563,32 @@ model Course {
   revisionOf                 Course? @relation("CourseRevisions", fields: [revisionOfId], references: [id], onDelete: Cascade)
   revisions                  Course[] @relation("CourseRevisions")
   editRequest                CourseRevisionRequest? @relation("RevisionEditRequest")
+  courseResources            CourseResource[]
 
   @@index([revisionOfId])
   @@index([status])
+  @@index([archivedAt])
   @@index([instructorId])
   @@index([category])
   @@index([visibility])
+}
+
+/// Optional course-level downloads. These are not lessons and therefore never
+/// participate in sequential lesson access or course completion validation.
+model CourseResource {
+  id         String   @id @default(cuid())
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name       String
+  storageKey String
+  mimeType   String
+  sizeBytes  BigInt
+  sizeLabel  String
+  order      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([courseId, order])
 }
 
 /// A course made available to a company account. Many-to-many: one course can
@@ -647,20 +684,48 @@ model Quiz {
   lessonId  String         @unique
   lesson    Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   passScore Int            @default(70)
+  groups    QuizGroup[]
   questions QuizQuestion[]
+}
+
+/// Optional presentation groups for structured assessments. A quiz can keep
+/// using only questions; groups are only created when an author opts in.
+model QuizGroup {
+  id        String         @id @default(cuid())
+  quizId    String
+  quiz      Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  label     String
+  title     String?
+  scenario  String?
+  marks     Int?
+  order     Int            @default(0)
+  questions QuizQuestion[]
+
+  @@unique([quizId, label])
+  @@index([quizId, order])
 }
 
 model QuizQuestion {
   id          String       @id @default(cuid())
   quizId      String
   quiz        Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  groupId     String?
+  group       QuizGroup?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  questionType QuizQuestionType @default(MCQ)
+  marks       Int          @default(1)
+  wordLimitMin Int?
+  wordLimitMax Int?
+  modelAnswer String?
+  gradingRubric String?
   scenario    String?
   prompt      String
   explanation String?
   order       Int          @default(0)
   options     QuizOption[]
+  writtenAnswers WrittenAnswerSubmission[]
 
   @@index([quizId])
+  @@index([groupId])
 }
 
 model QuizOption {
@@ -741,6 +806,7 @@ model QuizResult {
   lastScore     Int      @default(0)
   attempts      Int      @default(0)
   passed        Boolean  @default(false)
+  reviewStatus  QuizAttemptReviewStatus @default(AUTO_GRADED)
   lastAttemptAt DateTime @default(now())
 
   @@unique([userId, lessonId])
@@ -755,24 +821,64 @@ model QuizAttempt {
   lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   score     Int
   passed    Boolean
+  reviewStatus QuizAttemptReviewStatus @default(AUTO_GRADED)
+  earnedMarks Int?
+  totalMarks Int?
   createdAt DateTime @default(now())
 
+  writtenAnswers WrittenAnswerSubmission[]
+
   @@index([userId, lessonId])
+}
+
+model WrittenAnswerSubmission {
+  id          String   @id @default(cuid())
+  attemptId   String
+  attempt     QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId  String
+  question    QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answer      String
+  score       Int?
+  feedback    String?
+  gradedById  String?
+  gradedBy    User?    @relation("WrittenAnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  gradedAt    DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+  @@index([gradedById])
 }
 
 model Certificate {
   id           String     @id @default(cuid())
   enrollmentId String     @unique
-  /// Cascades with the enrollment (and transitively the course): a course
-  /// deletion still destroys every certificate issued for it, even ones
-  /// already earned. AuthoringService only gates deletion on *unfinished*
-  /// enrollments, not this — see countUnfinishedEnrollments.
+  /// Cascades with the enrollment. AuthoringService blocks course deletion
+  /// whenever a certificate or enrollment exists; archive preserves both.
   enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   serial       String     @unique
+  uniqueId     String     @unique
   learnerName  String
   courseNumber String
   pdfUrl       String?
   issuedAt     DateTime   @default(now())
+}
+
+/// Certificates issued by the previous site have no enrollment on this platform.
+model LegacyCertificate {
+  id                String   @id @default(cuid())
+  serial            String   @unique
+  uniqueId          String   @unique
+  learnerName       String
+  standard          String
+  courseNumber      String
+  courseStartDate   DateTime @db.Date
+  courseEndDate     DateTime @db.Date
+  issuedAt          DateTime @db.Date
+  source            String   @default("previous_site")
+  importedById      String
+  importedAt        DateTime @default(now())
 }
 
 // ─── Engagement ───────────────────────────────────────────────────────────────
@@ -1086,8 +1192,8 @@ model NotificationPreference {
 /// second row cannot be created, and reads upsert the defaults on first access.
 model PlatformSettings {
   id                String   @id @default("singleton")
-  platformName      String   @default("SkillStream")
-  supportEmail      String   @default("support@skillstream.dev")
+  platformName      String   @default("GRS Learning")
+  supportEmail      String   @default("support@grslearning.dev")
   /// Gateway kill-switches — enforced at checkout, not just displayed.
   stripeEnabled     Boolean  @default(true)
   paypalEnabled     Boolean  @default(true)

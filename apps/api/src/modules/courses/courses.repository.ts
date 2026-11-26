@@ -32,6 +32,7 @@ export class CoursesRepository {
       SELECT "id"
       FROM "Course"
       WHERE "status" = 'PUBLISHED'
+        AND "archivedAt" IS NULL
                 AND (
           "visibility" = 'PUBLIC'
           OR (
@@ -69,7 +70,7 @@ export class CoursesRepository {
 
   findDistinctCategories() {
     return this.prisma.course.findMany({
-      where: { status: "PUBLISHED" },
+      where: { status: "PUBLISHED", archivedAt: null },
       distinct: ["category"],
       select: { category: true },
       orderBy: { category: "asc" },
@@ -86,6 +87,7 @@ export class CoursesRepository {
     return this.prisma.course.findMany({
       where: {
         status: "PUBLISHED",
+        archivedAt: null,
         visibility: "PUBLIC",
         category: { in: categories },
         ...(keywordMatches.length > 0 ? { OR: keywordMatches } : {}),
@@ -105,6 +107,7 @@ export class CoursesRepository {
         status: { in: ["IN_PROGRESS", "COMPLETED"] },
         course: {
           status: "PUBLISHED",
+          archivedAt: null,
           visibility: "PUBLIC",
           ratingAvg: { gte: 4.3 },
           reviewCount: { gte: 10 },
@@ -119,6 +122,7 @@ export class CoursesRepository {
       where: {
         id: { in: ids },
         status: "PUBLISHED",
+        archivedAt: null,
         visibility: "PUBLIC",
       },
       include: COURSE_SUMMARY_INCLUDE,

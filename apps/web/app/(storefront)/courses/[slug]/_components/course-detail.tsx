@@ -1,7 +1,7 @@
-import type { CourseDetailDto, ReviewDto } from "@skillstream/shared";
+import type { CourseDetailDto, ReviewDto } from "@grslearning/shared";
 import { CourseComments } from "./course-comments";
 import { CourseHero } from "./course-hero";
-import { CourseCurriculum } from "./course-curriculum";
+import { CoursePageContent } from "./course-page-content";
 import { CoursePreviewPlayer } from "./course-preview-player";
 import { CoursePurchaseCard } from "./course-purchase-card";
 import { MobilePurchaseBar } from "./mobile-purchase-bar";
@@ -33,7 +33,7 @@ export function CourseDetail({
             <CoursePreviewPlayer lesson={previewLesson} seed={course.thumbnail} />
           )}
 
-          <CourseCurriculum course={course} />
+          <CoursePageContent course={course} />
 
           <ReviewsSection course={course} initialReviews={reviews} />
 

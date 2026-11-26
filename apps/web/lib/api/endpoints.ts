@@ -19,6 +19,7 @@ import type {
   CourseDeletionRequestDto,
   CourseRevisionRequestDto,
   CourseDetailDto,
+  CourseResourceDto,
   CourseSummaryDto,
   CreateCommentInput,
   CreateReviewInput,
@@ -58,6 +59,8 @@ import type {
   QuizAttemptResultDto,
   QuizPlayDto,
   QuizResultDto,
+  QuizSubmissionSummaryDto,
+  QuizSubmissionDetailDto,
   QuoteDto,
   RegionRow,
   ReminderLogDto,
@@ -103,7 +106,7 @@ import type {
   ActivityPeriod,
   CategoryDto,
   WatchTimeResultDto,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import { apiFetch, apiFetchMultipart } from "./client";
 
 // Re-exported so pages can import DTO types alongside the endpoint helpers.
@@ -155,7 +158,7 @@ export type {
   PayoutBreakdownDto,
   PayoutStripeStatusDto,
   StripeOnboardLinkDto,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 
 /** `GET /me/certificates` returns certificates enriched with course info
  *  (unlike the bare `CertificateDto` embedded in enrollments). */
@@ -793,11 +796,18 @@ export const pricingAdminApi = {
 
 export interface AuthoringQuizQuestionDto {
   id: string;
+  questionType: "MCQ" | "WRITTEN";
+  marks: number;
+  wordLimitMin: number | null;
+  wordLimitMax: number | null;
+  modelAnswer: string | null;
+  gradingRubric: string | null;
   scenario: string | null;
   prompt: string;
   explanation: string | null;
   order: number;
   multipleAnswers: boolean;
+  group: { id: string; label: string; title: string | null; scenario: string | null; marks: number | null; order: number } | null;
   options: { id: string; text: string; isCorrect: boolean; order: number }[];
 }
 export interface AuthoringQuizDto {
@@ -858,6 +868,12 @@ export const authoringApi = {
     }),
   deleteCourse: (id: string, reason: string) =>
     apiFetch<{ ok: true }>(`/courses/${id}`, { method: "DELETE", body: { reason } }),
+  courseDeletionEligibility: (id: string) =>
+    apiFetch<{ canDelete: boolean; orders: number; enrollments: number; certificates: number; reviews: number; comments: number; coupons: number; orgAssignments: number; partnerAssignments: number; campaigns: number; revisions: number }>(`/courses/${id}/deletion-eligibility`),
+  archiveCourse: (id: string, reason: string) =>
+    apiFetch<CourseDetailDto>(`/courses/${id}/archive`, { method: "PATCH", body: { reason } }),
+  restoreArchivedCourse: (id: string) =>
+    apiFetch<CourseDetailDto>(`/courses/${id}/restore`, { method: "PATCH" }),
   requestCourseDeletion: (id: string, reason: string) =>
     apiFetch<CourseDeletionRequestDto>(`/courses/${id}/deletion-requests`, {
       method: "POST",
@@ -905,6 +921,17 @@ export const authoringApi = {
     quizId: string,
     body: {
       scenario?: string;
+      questionType?: "MCQ" | "WRITTEN";
+      marks?: number;
+      wordLimitMin?: number;
+      wordLimitMax?: number;
+      modelAnswer?: string;
+      gradingRubric?: string;
+      groupLabel?: string;
+      groupTitle?: string;
+      groupScenario?: string;
+      groupMarks?: number;
+      groupOrder?: number;
       prompt: string;
       explanation?: string;
       order?: number;
@@ -919,6 +946,8 @@ export const authoringApi = {
     apiFetch<AuthoringQuizDto>(`/quiz-questions/${questionId}`, {
       method: "DELETE",
     }),
+  clearQuizGroups: (quizId: string) =>
+    apiFetch<AuthoringQuizDto>(`/quizzes/${quizId}/groups`, { method: "DELETE" }),
   createTusUpload: (body: CreateTusUploadInput) =>
     apiFetch<TusUploadDto>("/media/tus", { method: "POST", body }),
 
@@ -951,6 +980,19 @@ export const authoringApi = {
   deleteLessonResource: (lessonId: string, storageKey: string) =>
     apiFetch<{ ok: true }>(
       `/authoring/lessons/${lessonId}/resources?storageKey=${encodeURIComponent(storageKey)}`,
+      { method: "DELETE" },
+    ),
+  uploadCourseResource: (courseId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return apiFetchMultipart<CourseResourceDto>(
+      `/authoring/courses/${courseId}/resources`,
+      form,
+    );
+  },
+  deleteCourseResource: (courseId: string, resourceId: string) =>
+    apiFetch<{ ok: true }>(
+      `/authoring/courses/${courseId}/resources/${resourceId}`,
       { method: "DELETE" },
     ),
 };
@@ -1046,4 +1088,10 @@ export const instructorApi = {
   ) => api.instructorCourseReviews(courseId, params),
   requestCourseDeletion: authoringApi.requestCourseDeletion,
   myCourseDeletionRequests: authoringApi.myCourseDeletionRequests,
+  quizSubmissions: (courseId: string) =>
+    apiFetch<QuizSubmissionSummaryDto[]>(`/instructor/courses/${courseId}/quiz-submissions`),
+  quizSubmission: (attemptId: string) =>
+    apiFetch<QuizSubmissionDetailDto>(`/instructor/quiz-submissions/${attemptId}`),
+  gradeWrittenAnswer: (attemptId: string, answerId: string, body: { score: number; feedback?: string }) =>
+    apiFetch<QuizSubmissionDetailDto>(`/instructor/quiz-submissions/${attemptId}/answers/${answerId}`, { method: "PATCH", body }),
 };

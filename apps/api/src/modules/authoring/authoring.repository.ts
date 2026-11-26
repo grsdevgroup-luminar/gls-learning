@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import {
   parseLessonResources,
   type LessonResourceInput,
-} from "@skillstream/shared";
+} from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { COURSE_DETAIL_INCLUDE, COURSE_SUMMARY_INCLUDE } from "../courses/course.mapper";
 import type { Db } from "../../common/types";
@@ -23,6 +23,7 @@ export class AuthoringRepository {
         instructorId: true,
         category: true,
         status: true,
+        archivedAt: true,
         visibility: true,
         revisionOfId: true,
         // The rest are only read to diff against an admin's edit for the
@@ -36,7 +37,38 @@ export class AuthoringRepository {
         level: true,
         thumbnail: true,
         basePriceCents: true,
+        whatYouLearn: true,
+        requirements: true,
+        pageContent: true,
       },
+    });
+  }
+
+  countCourseResources(courseId: string) {
+    return this.prisma.courseResource.count({ where: { courseId } });
+  }
+
+  createCourseResource(data: {
+    courseId: string;
+    name: string;
+    storageKey: string;
+    mimeType: string;
+    sizeBytes: bigint;
+    sizeLabel: string;
+    order: number;
+  }) {
+    return this.prisma.courseResource.create({ data });
+  }
+
+  findCourseResource(courseId: string, resourceId: string) {
+    return this.prisma.courseResource.findFirst({
+      where: { id: resourceId, courseId },
+    });
+  }
+
+  deleteCourseResource(courseId: string, resourceId: string) {
+    return this.prisma.courseResource.delete({
+      where: { id: resourceId, courseId },
     });
   }
 
@@ -56,6 +88,7 @@ export class AuthoringRepository {
       where: { section: { courseId } },
       select: {
         title: true,
+        section: { select: { title: true } },
         type: true,
         articleContent: true,
         cfVideoUid: true,
@@ -66,6 +99,7 @@ export class AuthoringRepository {
               select: {
                 scenario: true,
                 prompt: true,
+                questionType: true,
                 options: { select: { text: true, isCorrect: true } },
               },
             },
@@ -150,6 +184,27 @@ export class AuthoringRepository {
     return this.prisma.course.update({ where: { id }, data });
   }
 
+  setCourseArchivedAt(id: string, archivedAt: Date | null) {
+    return this.prisma.course.update({ where: { id }, data: { archivedAt } });
+  }
+
+  async courseDeletionImpact(courseId: string, tx?: Db) {
+    const db = this.db(tx);
+    const [orders, enrollments, certificates, reviews, comments, coupons, orgAssignments, partnerAssignments, campaigns, revisions] = await Promise.all([
+      db.orderItem.count({ where: { courseId } }),
+      db.enrollment.count({ where: { courseId } }),
+      db.certificate.count({ where: { enrollment: { courseId } } }),
+      db.review.count({ where: { courseId } }),
+      db.comment.count({ where: { courseId } }),
+      db.coupon.count({ where: { courseId } }),
+      db.courseOrgAssignment.count({ where: { courseId } }),
+      db.deliveryPartnerCourseAssignment.count({ where: { courseId } }),
+      db.deliveryPartnerCampaignCourse.count({ where: { courseId } }),
+      db.courseRevisionRequest.count({ where: { courseId } }),
+    ]);
+    return { orders, enrollments, certificates, reviews, comments, coupons, orgAssignments, partnerAssignments, campaigns, revisions };
+  }
+
   findCoursePriorStatus(id: string) {
     return this.prisma.course.findUnique({
       where: { id },
@@ -190,24 +245,14 @@ export class AuthoringRepository {
     return this.prisma.enrollment.count({ where: { courseId } });
   }
 
-  /** Enrollments that haven't finished the course — the actual gate on
-   *  requesting/approving deletion. A COMPLETED enrollment doesn't block:
-   *  the student got what they enrolled for and won't lose progress they
-   *  haven't already banked, only (per the note on Certificate.enrollment
-   *  in schema.prisma) their certificate and ongoing review access. */
+  /** Legacy count retained for other callers; deletion now blocks every enrollment. */
   countUnfinishedEnrollments(courseId: string) {
     return this.prisma.enrollment.count({
       where: { courseId, status: { not: "COMPLETED" } },
     });
   }
 
-  /** A real purchase, regardless of whether that student finished — those
-   *  OrderItem rows are financial records (receipts, revenue reporting) that
-   *  have to survive even a course that's otherwise safe to delete.
-   *  OrderItem.course has no onDelete override (defaults to Restrict for a
-   *  required relation), so this is checked up front for the same reason
-   *  countUnfinishedEnrollments is: a clear message instead of a raw
-   *  Postgres FK-restrict error. */
+  /** Order items stay linked to their course for receipts and reports. */
   countOrders(courseId: string) {
     return this.prisma.orderItem.count({ where: { courseId } });
   }
@@ -446,7 +491,7 @@ export class AuthoringRepository {
       include: {
         questions: {
           orderBy: { order: "asc" },
-          include: { options: { orderBy: { order: "asc" } } },
+          include: { options: { orderBy: { order: "asc" } }, group: true },
         },
       },
     });
@@ -480,6 +525,21 @@ export class AuthoringRepository {
 
   countQuestions(quizId: string) {
     return this.prisma.quizQuestion.count({ where: { quizId } });
+  }
+
+  upsertQuizGroup(
+    quizId: string,
+    data: { label: string; title?: string | null; scenario?: string | null; marks?: number | null; order: number },
+  ) {
+    return this.prisma.quizGroup.upsert({
+      where: { quizId_label: { quizId, label: data.label } },
+      update: data,
+      create: { quizId, ...data },
+    });
+  }
+
+  clearQuizGroups(quizId: string) {
+    return this.prisma.quizGroup.deleteMany({ where: { quizId } });
   }
 
   createQuestion(data: Prisma.QuizQuestionCreateInput) {

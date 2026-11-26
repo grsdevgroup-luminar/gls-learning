@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { AuthUserDto, InstructorApplicationStatsDto } from "@skillstream/shared";
+import type { AuthUserDto, InstructorApplicationStatsDto } from "@grslearning/shared";
 import { PortalShell, type NavItem } from "@/components/shared/portal-shell";
 import { serverApiOptional } from "@/lib/api/server";
 import { initials } from "@/lib/format";
@@ -20,6 +20,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const items: NavItem[] = [
     { href: "/admin", label: "Overview", icon: "LayoutDashboard", exact: true, searchKeywords: ["dashboard", "home", "analytics", "summary"] },
     { href: "/admin/courses", label: "Courses", icon: "BookOpen", searchKeywords: ["course management", "course catalog", "lessons", "content"] },
+    { href: "/admin/certificates", label: "Legacy certificates", icon: "Award", searchKeywords: ["certificate verification", "old certificates", "import"] },
     {
       href: "/admin/instructors",
       label: "Instructors",

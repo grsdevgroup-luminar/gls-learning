@@ -14,7 +14,7 @@ export const ENROLLMENT_INCLUDE = {
       lessonId: true,
       completed: true,
       completedAt: true,
-      lesson: { select: { durationSec: true } },
+      lesson: { select: { durationSec: true, type: true } },
     },
   },
   certificate: true,
@@ -125,6 +125,7 @@ export class EnrollmentRepository {
         instructorId: true,
         basePriceCents: true,
         status: true,
+        archivedAt: true,
         visibility: true,
         orgAssignments: {
           select: {
@@ -216,7 +217,7 @@ export class EnrollmentRepository {
   findLessonCourseId(lessonId: string) {
     return this.prisma.lesson.findUnique({
       where: { id: lessonId },
-      select: { section: { select: { courseId: true } } },
+      select: { type: true, section: { select: { courseId: true } } },
     });
   }
 
@@ -271,7 +272,7 @@ export class EnrollmentRepository {
                   select: {
                     lessons: {
                       orderBy: { order: "asc" },
-                      select: { id: true },
+                      select: { id: true, type: true },
                     },
                   },
                 },
@@ -296,7 +297,24 @@ export class EnrollmentRepository {
   findCompletedLessonIds(enrollmentId: string) {
     return this.prisma.lessonProgress.findMany({
       where: { enrollmentId, completed: true },
-      select: { lessonId: true },
+      select: { lessonId: true, lesson: { select: { type: true } } },
+    });
+  }
+
+  /** A quiz counts as complete only after a passing result, including when a
+   *  later retake is awaiting written review. Ignore legacy manual quiz flags. */
+  findPassedQuizLessons(userId: string, courseIds: string[]) {
+    return this.prisma.quizResult.findMany({
+      where: {
+        userId,
+        passed: true,
+        lesson: {
+          type: "QUIZ",
+          archivedAt: null,
+          section: { courseId: { in: courseIds }, archivedAt: null },
+        },
+      },
+      select: { lessonId: true, lesson: { select: { section: { select: { courseId: true } } } } },
     });
   }
 
@@ -351,13 +369,14 @@ export class EnrollmentRepository {
   upsertCertificate(
     enrollmentId: string,
     serial: string,
+    uniqueId: string,
     learnerName: string,
     courseNumber: string,
   ) {
     return this.prisma.certificate.upsert({
       where: { enrollmentId },
       update: { courseNumber },
-      create: { enrollmentId, serial, learnerName, courseNumber },
+      create: { enrollmentId, serial, uniqueId, learnerName, courseNumber },
     });
   }
 
@@ -368,12 +387,13 @@ export class EnrollmentRepository {
   createCertificate(
     enrollmentId: string,
     serial: string,
+    uniqueId: string,
     learnerName: string,
     courseNumber: string,
     tx?: Db,
   ) {
     return this.db(tx).certificate.create({
-      data: { enrollmentId, serial, learnerName, courseNumber },
+      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber },
     });
   }
 
@@ -393,6 +413,7 @@ export class EnrollmentRepository {
       where: { enrollment: { userId } },
       select: {
         serial: true,
+        uniqueId: true,
         learnerName: true,
         courseNumber: true,
         pdfUrl: true,

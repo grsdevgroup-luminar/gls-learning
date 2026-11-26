@@ -3,7 +3,9 @@
 import { CourseArt, isImageThumbnail } from "@/components/shared/course-art";
 import { CourseBuilderHeader } from "./course-builder-header";
 import { CourseDetailsForm } from "./course-details-form";
+import { CoursePageForm } from "./course-page-form";
 import { CurriculumEditor } from "./curriculum-editor";
+import { CourseResources } from "./course-resources";
 import { useCourseBuilder } from "./use-course-builder";
 import { CourseStatusBadge } from "@/components/shared/course-status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -44,10 +46,13 @@ export function CourseBuilder({
   const {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, setCategory,
     isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard, level, setLevel,
-    description, setDescription, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
+    description, setDescription, whatYouLearn, setWhatYouLearn, requirements, setRequirements, pageContent, setPageContent, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
     thumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
-    descriptionTooLong, published, setPublished, visibility, setVisibility, saving, savingAction,
-    dragSection, setDragSection, collapsedSections, sections, totalLessons, moveSection,
+    descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
+    pendingCourseResourceFiles, addCourseResourceFiles, removeCourseResource,
+    removePendingCourseResource, saving, savingAction,
+    dragSection, setDragSection, dragLesson, setDragLesson, collapsedSections, sections, totalLessons, moveSection, moveLesson,
+    submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, onBack,
   } = useCourseBuilder({ courseId, mode, revisionMode });
@@ -115,21 +120,36 @@ export function CourseBuilder({
               onCustomIsoStandardChange={setCustomIsoStandard}
               onDescriptionChange={setDescription}
             />
+            <CoursePageForm value={pageContent} onChange={setPageContent}
+              whatYouLearn={whatYouLearn} onWhatYouLearnChange={setWhatYouLearn}
+              requirements={requirements} onRequirementsChange={setRequirements} />
             <CurriculumEditor
               courseId={courseId}
               sections={sections}
               dragSection={dragSection}
+              dragLesson={dragLesson}
               collapsedSections={collapsedSections}
+              submissionIssues={submissionIssues}
+              onRevealLesson={revealLesson}
               lessonTypes={lessonTypes}
 addSection={addSection}
               moveSection={moveSection}
+              moveLesson={moveLesson}
               setDragSection={setDragSection}
+              setDragLesson={setDragLesson}
               patchSection={patchSection}
               removeSection={removeSection}
               addLesson={addLesson}
               patchLesson={patchLesson}
               setLessonType={setLessonType}
               removeLesson={removeLesson}
+            />
+            <CourseResources
+              resources={courseResources}
+              pendingFiles={pendingCourseResourceFiles}
+              onAddFiles={addCourseResourceFiles}
+              onRemoveResource={removeCourseResource}
+              onRemovePending={removePendingCourseResource}
             />
           </div>
 
@@ -165,16 +185,16 @@ addSection={addSection}
                     <div>
                       <div className="text-sm font-medium">Status</div>
                       <div className="text-xs text-muted-foreground">
-                        {published ? "Visible to students" : "Hidden — draft"}
+                        {detail?.archivedAt ? "Archived — existing learners retain access" : published ? "Visible to students" : "Hidden — draft"}
                       </div>
                     </div>
                     <Badge
                       variant="outline"
                       className={
-                        published ? "text-success" : "text-muted-foreground"
+                        detail?.archivedAt ? "text-muted-foreground" : published ? "text-success" : "text-muted-foreground"
                       }
                     >
-                      {published ? "Published" : "Draft"}
+                      {detail?.archivedAt ? "Archived" : published ? "Published" : "Draft"}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between">
@@ -183,6 +203,7 @@ addSection={addSection}
                       id="pub"
                       checked={published}
                       onCheckedChange={setPublished}
+                      disabled={!!detail?.archivedAt}
                     />
                   </div>
                   <div className="border-t pt-4">
