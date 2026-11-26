@@ -125,6 +125,15 @@ const rawEnvSchema = z.object({
   PLAYWRIGHT_EXECUTABLE_PATH: z.string().optional(),
   SENTRY_DSN: z.string().optional(),
 
+  // Platform admin login. When set, the API syncs this account on every boot:
+  // creates it if missing, rotates the password if it changed (see env-admin.ts).
+  ADMIN_EMAIL: z.preprocess((v) => (v === "" ? undefined : v), z.string().trim().email().optional()),
+  ADMIN_PASSWORD: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().min(12, "ADMIN_PASSWORD must be at least 12 characters").optional(),
+  ),
+  ADMIN_NAME: z.string().optional(),
+
   // Swagger docs. In production the docs are only mounted when both are set —
   // they describe every admin route, so they fail closed rather than open.
   DOCS_USER: z.string().optional(),
@@ -205,6 +214,13 @@ export const envSchema = rawEnvSchema
     EMAIL_FROM: env.EMAIL_FROM ?? env.RESEND_FROM_EMAIL,
   }))
   .superRefine((env, ctx) => {
+    if (!env.ADMIN_EMAIL !== !env.ADMIN_PASSWORD) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [env.ADMIN_EMAIL ? "ADMIN_PASSWORD" : "ADMIN_EMAIL"],
+        message: "Set both ADMIN_EMAIL and ADMIN_PASSWORD, or neither",
+      });
+    }
     if (env.NODE_ENV === "production" && env.LOG_DESTINATION === "file") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
