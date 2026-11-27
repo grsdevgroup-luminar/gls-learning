@@ -93,15 +93,57 @@ export class AuthService {
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 
+  /**
+   * An existing account for this email can resume an application (rather
+   * than being blocked outright) only if the caller proves ownership via
+   * the account's own password, and the account hasn't taken on a different
+   * role since — the same "one user, one role" safety the delivery-partner
+   * flow enforces by restricting applications to brand-new accounts
+   * entirely (see docs/DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2.2: an
+   * unconditional `updateUserRole` on approval could otherwise silently
+   * overwrite an existing INSTRUCTOR/ORG_ADMIN/etc. identity). Both checks
+   * collapse to the exact same "Email already registered" conflict so
+   * neither leaks which one failed — a distinct message for "wrong role,
+   * right password" would itself leak that the password was correct.
+   */
+  private async resolveInstructorApplicantAccount(input: {
+    name: string;
+    email: string;
+    password: string;
+    country: string;
+    phone?: string;
+  }) {
+    try {
+      return await this.createStudentAccount(input);
+    } catch (err) {
+      if (!(err instanceof ConflictException)) throw err;
+      const email = normalizeEmail(input.email);
+      const existing = await this.users.findByEmail(email);
+      if (!existing) throw err;
+      const passwordOk = await argon2.verify(existing.passwordHash, input.password);
+      if (!passwordOk || existing.role !== "STUDENT") throw err;
+      if (await this.users.hasPendingRoleApplication(existing.id)) {
+        throw new BadRequestException("You already have a pending application");
+      }
+      return existing;
+    }
+  }
+
   async registerInstructor(input: InstructorSignupInput, meta: SessionMeta) {
-    const user = await this.createStudentAccount(input);
-    await this.instructor.createSignupApplication(
+    const user = await this.resolveInstructorApplicantAccount(input);
+    const application = await this.instructor.createSignupApplication(
       user.id,
       user.name,
       user.email,
       input,
     );
-    this.email.sendWelcome(user.email, user.name).catch(() => {});
+    // Not the generic student welcome — this account isn't "welcomed as a
+    // learner" yet, it's a pending application (mirrors registerDeliveryPartner
+    // below). The approval/rejection notification fires from approve()/reject()
+    // once an admin decides.
+    this.email
+      .sendInstructorApplicationSubmitted(user.email, user.name, application.id)
+      .catch(() => {});
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 

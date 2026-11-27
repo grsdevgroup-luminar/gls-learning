@@ -173,6 +173,17 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     ctaLabel: "View application status",
     variables: [v("first_name", "The applicant's first name", "Priya")],
   },
+  instructor_application_submitted: {
+    key: "instructor_application_submitted",
+    label: "Instructor application submitted",
+    category: "applications",
+    description: "Sent right after a visitor submits an instructor application, in place of the generic welcome email.",
+    defaultSubject: "We've received your instructor application",
+    defaultBody:
+      "Hi {{first_name}}, thanks for applying to teach on GRS Learning. We'll review your application and get back to you within 1–2 business days — you'll receive an email as soon as a decision is made.",
+    ctaLabel: "View application status",
+    variables: [v("first_name", "The applicant's first name", "Priya")],
+  },
   partner_member_invite: {
     key: "partner_member_invite",
     label: "Delivery partner member invite",

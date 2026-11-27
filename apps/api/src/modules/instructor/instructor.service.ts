@@ -170,15 +170,20 @@ export class InstructorService {
   }
 
   /** Used by the dedicated instructor-signup journey (AuthService, right
-   *  after the account is created) — a brand-new user can't already have a
-   *  pending application, so this skips straight to creating the record. */
+   *  after the account is resolved — either freshly created, or an existing
+   *  rejected applicant resuming; either way AuthService has already ruled
+   *  out a pending application) — so this skips straight to creating the
+   *  record. Returns the new row so the caller can key its "application
+   *  submitted" email to this specific attempt (see EmailService —
+   *  the same email address can legitimately submit more than once, one
+   *  rejected application at a time). */
   async createSignupApplication(
     userId: string,
     name: string,
     email: string,
     input: InstructorSignupInput,
-  ): Promise<void> {
-    await this.createApplicationRecord(userId, name, email, input);
+  ): Promise<InstructorApplication> {
+    return this.createApplicationRecord(userId, name, email, input);
   }
 
   /** Used by AuthService#me so a pending/rejected applicant's `/auth/me`
