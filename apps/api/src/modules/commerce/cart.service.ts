@@ -14,12 +14,22 @@ export class CartService {
     private readonly codeResolver: CodeResolverService,
   ) {}
 
+  /** Same purchasability test checkout already enforces
+   *  (OrdersRepository#findPublishedCoursesByIds) — a course that fails it
+   *  is dropped from the cart response rather than returned as a "ghost"
+   *  entry the storefront can't price or let the learner remove. */
+  private isPurchasable(course: { status: string; archivedAt: Date | null; visibility: string }): boolean {
+    return course.status === "PUBLISHED" && course.archivedAt === null && course.visibility === "PUBLIC";
+  }
+
   private toDto(row: CartRow): CartDto {
     return {
-      items: row.items.map((i) => ({
-        courseId: i.courseId,
-        addedAt: i.createdAt.toISOString(),
-      })),
+      items: row.items
+        .filter((i) => this.isPurchasable(i.course))
+        .map((i) => ({
+          courseId: i.courseId,
+          addedAt: i.createdAt.toISOString(),
+        })),
       code: row.couponCode ?? row.campaignCode,
       updatedAt: row.updatedAt.toISOString(),
     };

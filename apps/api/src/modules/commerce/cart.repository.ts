@@ -4,7 +4,17 @@ import { PrismaService } from "../../prisma/prisma.service";
 import type { Db } from "../../common/types";
 
 export const cartInclude = {
-  items: { orderBy: { createdAt: "asc" as const } },
+  items: {
+    orderBy: { createdAt: "asc" as const },
+    // Pulled so CartService#toDto can drop an item whose course has since
+    // been archived/unpublished/made org-private — otherwise it lingers
+    // forever as a "ghost" entry: invisible to any catalog-based lookup
+    // (so the cart page shows it as 0 items) while still counted raw by
+    // the header badge (which just reads item count, not availability).
+    include: {
+      course: { select: { status: true, archivedAt: true, visibility: true } },
+    },
+  },
 } satisfies Prisma.CartInclude;
 
 export type CartRow = Prisma.CartGetPayload<{ include: typeof cartInclude }>;
