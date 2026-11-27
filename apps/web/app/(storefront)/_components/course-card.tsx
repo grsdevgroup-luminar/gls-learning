@@ -73,7 +73,6 @@ export function CourseCard({ course }: { course: CourseSummaryDto }) {
                 basePrice={course.basePriceCents / 100}
                 originalPrice={course.originalPriceCents ? course.originalPriceCents / 100 : undefined}
                 size="md"
-                showLocal={false}
               />
               <span className="flex items-center gap-1 pb-0.5 text-xs font-semibold text-primary opacity-0 transition-all duration-300 -translate-x-1 group-hover:translate-x-0 group-hover:opacity-100">
                 View

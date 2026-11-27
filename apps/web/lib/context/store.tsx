@@ -1,7 +1,8 @@
 "use client";
 
 // Storefront/learner client state: catalog + enrollments come from the live
-// API, role from the session, region from localStorage. The cart is hybrid —
+// API, role from the session, region from profile or the visitor IP. Signed-in
+// users without a supported profile country can also pick a country. The cart is hybrid —
 // guests use localStorage, authenticated users use the /cart API — with a
 // one-shot merge on login so items added while logged-out survive sign-in.
 // Course content (sections) is loaded from the API; quiz answers stay
@@ -20,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_REGION, FALLBACK_REGION, type RegionRow } from "@/lib/pricing";
+import { DEFAULT_REGION, FALLBACK_REGION, FALLBACK_REGIONS, type RegionRow } from "@/lib/pricing";
 import { toast } from "sonner";
 import { api } from "@/lib/api/endpoints";
 import { useCatalog } from "@/lib/api/hooks";
@@ -67,6 +68,8 @@ const CART_KEY = "grslearning_cart_v2";
  *  coupon or a delivery-partner campaign code (see CodeResolverService). */
 const CART_CODE_KEY = "grslearning_cart_code_v1";
 const REGION_KEY = "grslearning_region_v2";
+/** Signed-in country choice. Guests ignore this; a profile country beats it. */
+const REGION_OVERRIDE_KEY = "grslearning_region_override_v1";
 
 const ROLE_FROM_SESSION: Record<string, Role> = {
   STUDENT: "student",
@@ -85,6 +88,8 @@ interface StoreContextValue {
   /** Every region the storefront can price in (from the API). */
   regions: RegionRow[];
   setRegionCode: (code: string) => void;
+  /** True while a logged-in profile country is the price region. The picker cannot replace it. */
+  regionLocked: boolean;
   // cart
   cart: string[];
   /**
@@ -161,6 +166,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // paths keep this state in sync.
   const [cart, setCart] = useState<string[]>([]);
   const [code, setCodeState] = useState<string | null>(null);
+  const [savedCode, setSavedCode] = useState<string | null>(null);
+  const [overrideCode, setOverrideCode] = useState<string | null>(null);
   const [regionCode, setRegionCodeState] = useState<string>(DEFAULT_REGION);
 
   // ── client caches (my reviews) ──
@@ -183,8 +190,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         setCart(readGuestCart());
         setCodeState(readGuestCode());
-        const r = localStorage.getItem(REGION_KEY);
-        if (r) setRegionCodeState(r);
+        setSavedCode(localStorage.getItem(REGION_KEY));
+        setOverrideCode(localStorage.getItem(REGION_OVERRIDE_KEY));
       } catch {
         /* ignore */
       }
@@ -192,22 +199,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }, 0);
     return () => clearTimeout(id);
   }, []);
-
-  // Region persists per-device, not per-user.
-  useEffect(() => {
-    if (mounted) localStorage.setItem(REGION_KEY, regionCode);
-  }, [regionCode, mounted]);
-
-  const setRegionCode = useCallback(
-    (code: string) => {
-      setRegionCodeState(code);
-      // Registration redirects immediately after success, so persist here as
-      // well as in the effect above. That makes its selected country available
-      // to cart and checkout on the very first page after signup.
-      if (mounted) localStorage.setItem(REGION_KEY, code);
-    },
-    [mounted],
-  );
 
   // Guest cart persists to localStorage. Skip while authenticated so the
   // server-owned cart isn't mirrored into device storage.
@@ -236,7 +227,74 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Rates only move once a day; no reason to refetch on every mount.
     staleTime: 60 * 60 * 1000,
   });
-  const regions = regionList?.length ? regionList : [FALLBACK_REGION];
+  const regions = regionList?.length ? regionList : FALLBACK_REGIONS;
+  const knownRegion = useCallback(
+    (code: string | null | undefined) =>
+      Boolean(code && regions.some((r) => r.code === code)),
+    [regions],
+  );
+  const profileCode = user?.country?.trim().toUpperCase() ?? null;
+  const regionLocked = knownRegion(profileCode);
+  const overrideKnown = Boolean(user) && knownRegion(overrideCode);
+  // Guests always use IP detection, ignoring saved device choices. Signed-in
+  // users use their profile country first, then an explicit device choice.
+  const geoEnabled = mounted && !regionLocked && !overrideKnown;
+  const geoQuery = useQuery({
+    queryKey: ["store", "geo"],
+    queryFn: () => api.geoCountry(),
+    enabled: geoEnabled,
+    staleTime: 60 * 60 * 1000,
+  });
+  const regionSettled = !geoEnabled || geoQuery.isFetched;
+  const resolvedCode = useMemo(() => {
+    if (regionLocked && profileCode) return profileCode;
+    if (overrideKnown && overrideCode) return overrideCode;
+    const geo = geoQuery.data?.country?.trim().toUpperCase() ?? null;
+    if (knownRegion(geo)) return geo as string;
+    if (!regionSettled) return DEFAULT_REGION;
+    if (user && knownRegion(savedCode)) return savedCode as string;
+    return DEFAULT_REGION;
+  }, [
+    regionLocked,
+    profileCode,
+    overrideKnown,
+    overrideCode,
+    geoQuery.data?.country,
+    knownRegion,
+    regionSettled,
+    savedCode,
+    user,
+  ]);
+  useEffect(() => {
+    if (!mounted) return;
+    setRegionCodeState(resolvedCode);
+    if (!regionSettled) return;
+    try {
+      localStorage.setItem(REGION_KEY, resolvedCode);
+    } catch {
+      /* ignore */
+    }
+  }, [mounted, regionSettled, resolvedCode]);
+
+  const setRegionCode = useCallback(
+    (code: string) => {
+      if (regionLocked) return;
+      const next = code.trim().toUpperCase();
+      setOverrideCode(next);
+      setRegionCodeState(next);
+      // Registration redirects immediately after success, so persist here as
+      // well as in the effect above. That makes its selected country available
+      // to cart and checkout on the very first page after signup.
+      try {
+        localStorage.setItem(REGION_OVERRIDE_KEY, next);
+        localStorage.setItem(REGION_KEY, next);
+      } catch {
+        /* ignore */
+      }
+    },
+    [regionLocked],
+  );
+
   // An unknown saved code (a region the admin since removed) must resolve to US,
   // matching `pricing.service.ts#resolveRegion` — falling back to regions[0]
   // would price the user as whoever sorts first while checkout charges them US.
@@ -244,16 +302,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     regions?.find((r) => r.code === regionCode) ??
     regions?.find((r) => r.code === DEFAULT_REGION) ??
     FALLBACK_REGION;
-  // Once an account is known, its profile country is the default pricing region.
-  // Guests may still choose a region manually; this prevents a stale device setting
-  // from leaving an authenticated learner on the wrong regional price.
-  useEffect(() => {
-    const profileRegionCode = user?.country?.trim().toUpperCase();
-    if (!mounted || !profileRegionCode || !regionList?.some((r) => r.code === profileRegionCode)) return;
-    // The profile country is the authoritative default after authentication.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRegionCodeState((current) => (current === profileRegionCode ? current : profileRegionCode));
-  }, [mounted, regionList, user?.country]);
 
   // ── catalog (published summaries) ──
   const { data: courseList } = useCatalog();
@@ -553,6 +601,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     region,
     regions,
     setRegionCode,
+    regionLocked,
     // cart
     cart,
     cartLoading,
