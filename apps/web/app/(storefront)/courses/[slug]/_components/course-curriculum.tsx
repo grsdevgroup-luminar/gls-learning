@@ -29,13 +29,14 @@ import { compactNumber, formatDurationSec, lessonTime, initials } from "@/lib/fo
  *  self-contained boundary and doesn't force this component to be one too. */
 export function CourseCurriculum({ course }: { course: CourseDetailDto }) {
   const instructor = course.instructor;
+  const totalLessons = courseLessonCount(course);
   return (
     <>
       <div>
-        <div className="mb-3 flex items-end justify-between">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
           <h2 className="text-xl font-bold">Course content</h2>
           <span className="text-sm text-muted-foreground">
-            {course.sections.length} sections · {courseLessonCount(course)} lessons ·{" "}
+            {course.sections.length} {course.sections.length === 1 ? "section" : "sections"} · {totalLessons} {totalLessons === 1 ? "lesson" : "lessons"} ·{" "}
             {formatDurationSec(course.durationSec)}
           </span>
         </div>
@@ -43,11 +44,11 @@ export function CourseCurriculum({ course }: { course: CourseDetailDto }) {
           <Accordion defaultValue={course.sections[0] ? [course.sections[0].id] : []}>
           {course.sections?.map((s) => (
               <AccordionItem key={s.id} value={s.id} className="px-4">
-                <AccordionTrigger>
-                  <div className="flex w-full items-center justify-between pr-3">
-                    <span className="font-medium">{s.title}</span>
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {s.lessons.length} lessons
+                <AccordionTrigger className="w-full min-w-0 items-center gap-3">
+                  <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                    <span className="min-w-0 break-words font-medium leading-snug">{s.title}</span>
+                    <span className="shrink-0 whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground">
+                      {s.lessons.length} {s.lessons.length === 1 ? "lesson" : "lessons"}
                     </span>
                   </div>
                 </AccordionTrigger>
@@ -63,7 +64,7 @@ export function CourseCurriculum({ course }: { course: CourseDetailDto }) {
                           ) : (
                             <FileText className="h-4 w-4 text-muted-foreground" />
                           )}
-                          <span className="flex-1">{l.title}</span>
+                          <span className="min-w-0 flex-1 break-words">{l.title}</span>
                           {l.preview ? (
                             <Badge variant="outline" className="h-5 text-[10px]">
                               Preview
