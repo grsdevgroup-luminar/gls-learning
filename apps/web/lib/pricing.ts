@@ -33,6 +33,8 @@ export const FALLBACK_REGION: RegionRow = {
   tierId: "t1",
 };
 
+export const FALLBACK_REGIONS: RegionRow[] = [FALLBACK_REGION];
+
 /** USD price (dollars) after the region/PPP discount. */
 export function regionalUsd(basePrice: number, region: Pick<RegionRow, "multiplier">): number {
   return toDollars(regionalPriceCents(toCents(basePrice), region));

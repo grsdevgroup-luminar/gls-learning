@@ -29,26 +29,35 @@ export class GeoIpService implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    const countryPath = this.config.get("MAXMIND_COUNTRY_DB_PATH", { infer: true });
+
     if (!this.checkoutEnabled) {
       this.logger.log("Checkout geo verification disabled (GEOIP_CHECKOUT_ENABLED=false)");
-      return;
     }
 
-    const countryPath = this.config.get("MAXMIND_COUNTRY_DB_PATH", { infer: true });
-    if (!countryPath) {
+    if (this.checkoutEnabled && !countryPath) {
       throw new Error(
         "GEOIP_CHECKOUT_ENABLED is true but MAXMIND_COUNTRY_DB_PATH is not set",
       );
     }
 
-    try {
-      this.countryReader = await Reader.open(countryPath);
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      throw new Error(
-        `Failed to open MaxMind country database at ${countryPath}: ${detail}`,
-      );
+    if (countryPath) {
+      try {
+        this.countryReader = await Reader.open(countryPath);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        if (this.checkoutEnabled) {
+          throw new Error(
+            `Failed to open MaxMind country database at ${countryPath}: ${detail}`,
+          );
+        }
+        this.logger.warn(
+          `Country database at ${countryPath} not opened — IP pricing disabled: ${detail}`,
+        );
+      }
     }
+
+    if (!this.checkoutEnabled) return;
 
     const anonymousPath = this.config.get("MAXMIND_ANONYMOUS_IP_DB_PATH", {
       infer: true,
@@ -70,6 +79,27 @@ export class GeoIpService implements OnModuleInit {
 
     this.active = true;
     this.logger.log("Checkout geo verification enabled");
+  }
+
+  /**
+   * ISO country for a public IP, for storefront price display.
+   * Null when the address is missing, local, or the country database is not loaded.
+   * Does not apply checkout allow/deny policy.
+   */
+  lookupCountry(ip: string | null): string | null {
+    const normalized = ip?.trim() ?? "";
+    if (!normalized || isPrivateOrLocalIp(normalized) || !this.countryReader) return null;
+    try {
+      const record = this.countryReader.country(normalized);
+      return record.country?.isoCode?.toUpperCase() ?? null;
+    } catch (err) {
+      if (!(err instanceof AddressNotFoundError)) {
+        this.logger.warn(
+          `Country lookup failed for ${normalized}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      return null;
+    }
   }
 
   verifyCheckout(

@@ -88,7 +88,6 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
                     : undefined
                 }
                 size="sm"
-                showLocal={false}
               />
               <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>

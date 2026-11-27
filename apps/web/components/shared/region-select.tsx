@@ -18,11 +18,19 @@ export function RegionSelect({
   className?: string;
   compact?: boolean;
 }) {
-  const { regionCode, setRegionCode, region, regions } = useStore();
+  const { regionCode, setRegionCode, region, regions, regionLocked } = useStore();
 
   return (
-    <Select value={regionCode} onValueChange={(v) => v && setRegionCode(v)}>
-      <SelectTrigger className={cn(compact ? "h-9 w-auto gap-1.5" : "w-full", className)} size="sm">
+    <Select
+      value={regionCode}
+      onValueChange={(v) => v && !regionLocked && setRegionCode(v)}
+      disabled={regionLocked}
+    >
+      <SelectTrigger
+        className={cn(compact ? "h-9 w-auto gap-1.5" : "w-full", className)}
+        size="sm"
+        disabled={regionLocked}
+      >
         {compact ? (
           <Globe className="h-4 w-4 opacity-70" />
         ) : (
