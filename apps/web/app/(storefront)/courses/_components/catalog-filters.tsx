@@ -11,7 +11,6 @@ export const LEVELS: CourseLevel[] = [
   CourseLevel.BEGINNER,
   CourseLevel.INTERMEDIATE,
   CourseLevel.ADVANCED,
-  CourseLevel.ALL_LEVELS,
 ];
 // Boundaries mirror the backend's `minPriceCents`/`maxPriceCents` filter
 // exactly (whole-cent integers) so the label matches what the server returns.
@@ -70,6 +69,10 @@ export function CatalogFilters({
       </FilterGroup>
 
       <FilterGroup title="Level">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox checked={lvl === null} onCheckedChange={() => onLvlChange(null)} />
+          All Levels
+        </label>
         {LEVELS.map((l) => (
           <label key={l} className="flex cursor-pointer items-center gap-2 text-sm">
             <Checkbox checked={lvl === l} onCheckedChange={() => onLvlChange(lvl === l ? null : l)} />

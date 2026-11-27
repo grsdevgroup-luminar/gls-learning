@@ -72,7 +72,7 @@ export default function LegacyCertificatesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+    <div className="w-full min-w-0 space-y-6 p-4 md:p-6 lg:p-8">
       <div>
         <h1 className="text-2xl font-bold">Legacy certificates</h1>
         <p className="text-sm text-muted-foreground">Add a certificate issued by the previous site. Bulk migration is handled by a separate script.</p>
