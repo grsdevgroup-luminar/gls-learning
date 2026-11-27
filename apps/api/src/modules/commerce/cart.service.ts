@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import type { CartDto, MergeCartInput } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { Db } from "../../common/types";
@@ -27,7 +28,20 @@ export class CartService {
   private async ensure(userId: string, tx?: Db): Promise<CartRow> {
     const existing = await this.repo.findByUserId(userId, tx);
     if (existing) return existing;
-    return this.repo.createEmpty(userId, tx);
+    try {
+      return await this.repo.createEmpty(userId, tx);
+    } catch (err) {
+      // Two first-time callers can both reach here having seen no row yet —
+      // e.g. the post-login cart fetch and the guest-cart merge, both firing
+      // the instant a user is authenticated. The loser hits Cart.userId's
+      // unique constraint; that's a benign race, not a real conflict, so
+      // re-read the winner's row instead of surfacing a 409 for it.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const createdByOther = await this.repo.findByUserId(userId, tx);
+        if (createdByOther) return createdByOther;
+      }
+      throw err;
+    }
   }
 
   async get(userId: string): Promise<CartDto> {
@@ -102,8 +116,13 @@ export class CartService {
    * setCode does). Idempotent — safe to call twice.
    */
   async merge(userId: string, input: MergeCartInput): Promise<CartDto> {
+    // Resolved outside the transaction below: ensure()'s race-retry re-reads
+    // the row on a P2002 (see its comment), and a failed statement inside a
+    // Postgres transaction poisons every later statement on that same
+    // transaction until rollback — so that re-read must run on its own
+    // connection, not on `tx`.
+    const cart = await this.ensure(userId);
     await this.prisma.$transaction(async (tx) => {
-      const cart = await this.ensure(userId, tx);
       for (const courseId of input.courseIds) {
         await this.repo.addItem(cart.id, courseId, tx);
       }
