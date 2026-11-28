@@ -13,7 +13,7 @@ import { StagedDocumentPicker, type StagedDocument } from "@/components/shared/s
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { PasswordRequirements } from "@/components/shared/password-requirements";
 
@@ -183,6 +183,7 @@ export function PartnerSignupForm() {
             </Stagger>
 
             <Button type="submit" size="lg" className="sheen w-full" disabled={submitting}>
+              {submitting && <Loader2 className="animate-spin" />}
               {submitting ? "Submitting…" : <>Create account &amp; apply <ArrowRight /></>}
             </Button>
             <p className="text-center text-xs text-muted-foreground">

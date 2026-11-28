@@ -1,5 +1,6 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CourseDetailDto } from "@grslearning/shared";
@@ -17,6 +18,7 @@ import {
   Award,
   ClipboardList,
   Smartphone,
+  Loader2,
 } from "lucide-react";
 import { courseArticleCount, courseResourceCount } from "@/lib/course-stats";
 import { formatDurationSec } from "@/lib/format";
@@ -41,6 +43,7 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
     hasPendingApplication;
   const isOrganizationAdmin = !isLoading && role === "ORG_ADMIN";
   const router = useRouter();
+  const [buying, startBuyTransition] = useTransition();
   const enroll = useEnrollFree();
   const enrolled = isEnrolled(course.id);
   const inCartNow = inCart(course.id);
@@ -55,16 +58,17 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
     toast.success("Added to cart", { description: course.title });
   }
   function buyNow() {
+    if (buying) return;
     if (inCartNow) {
       toast.info("This course is already in your cart.");
-      router.push("/cart#coupon");
+      startBuyTransition(() => router.push("/cart#coupon"));
       return;
     }
     addToCart(course.id);
     toast.success("Ready when you are", {
       description: "Ready to checkout? Review your cart.",
     });
-    router.push("/cart#coupon");
+    startBuyTransition(() => router.push("/cart#coupon"));
   }
 
   function enrollForOrganization() {
@@ -148,6 +152,7 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
             onClick={enrollForOrganization}
             disabled={enroll.isPending}
           >
+            {enroll.isPending && <Loader2 className="animate-spin" />}
             {enroll.isPending ? "Enrolling…" : "Enroll"}
           </Button>
         ) : isInstructor || isCartRestricted ? null : (
@@ -171,8 +176,9 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
                 <ShoppingCart /> Add to cart
               </Button>
             )}
-            <Button className="w-full" size="lg" onClick={buyNow}>
-              Buy now
+            <Button className="w-full" size="lg" onClick={buyNow} disabled={buying} aria-busy={buying}>
+              {buying && <Loader2 className="animate-spin" />}
+              {buying ? "Opening cart…" : "Buy now"}
             </Button>
           </div>
         )}

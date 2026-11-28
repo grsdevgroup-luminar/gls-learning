@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 
 type CertificateFields = {
   learnerName: string;
@@ -102,7 +103,7 @@ export default function LegacyCertificatesPage() {
             ))}
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Add certificate"}</Button>
+          <Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Add certificate"}</Button>
         </form>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 py-6">

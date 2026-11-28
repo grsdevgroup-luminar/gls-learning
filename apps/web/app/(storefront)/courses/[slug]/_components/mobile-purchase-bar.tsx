@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CourseDetailDto } from "@grslearning/shared";
@@ -8,7 +8,7 @@ import { useStore } from "@/lib/context/store";
 import { Price } from "@/components/shared/price";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { PlayCircle, ShoppingCart, ChevronUp } from "lucide-react";
+import { PlayCircle, ShoppingCart, ChevronUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/api/session";
 import { useEnrollFree } from "@/lib/api/hooks";
@@ -34,6 +34,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
   const router = useRouter();
   const enroll = useEnrollFree();
   const [open, setOpen] = useState(false);
+  const [buying, startBuyTransition] = useTransition();
   const enrolled = isEnrolled(course.id);
   const inCartNow = inCart(course.id);
   const canEnrollForOrganization = course.canEnrollForOrganization === true;
@@ -47,16 +48,17 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
     toast.success("Added to cart", { description: course.title });
   }
   function buyNow() {
+    if (buying) return;
     if (inCartNow) {
       toast.info("This course is already in your cart.");
-      router.push("/cart#coupon");
+      startBuyTransition(() => router.push("/cart#coupon"));
       return;
     }
     addToCart(course.id);
     toast.success("Ready when you are", {
       description: "Ready to checkout? Review your cart.",
     });
-    router.push("/cart#coupon");
+    startBuyTransition(() => router.push("/cart#coupon"));
   }
 
   function enrollForOrganization() {
@@ -105,6 +107,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
                 onClick={enrollForOrganization}
                 disabled={enroll.isPending}
               >
+                {enroll.isPending && <Loader2 className="animate-spin" />}
                 {enroll.isPending ? "Enrolling…" : "Enroll"}
               </Button>
             ) : (
@@ -117,8 +120,9 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
                 >
                   <ShoppingCart />
                 </Button>
-                <Button size="sm" onClick={buyNow}>
-                  Buy now
+                <Button size="sm" onClick={buyNow} disabled={buying} aria-busy={buying}>
+                  {buying && <Loader2 className="animate-spin" />}
+                  {buying ? "Opening…" : "Buy now"}
                 </Button>
               </>
             )}

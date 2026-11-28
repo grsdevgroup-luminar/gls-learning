@@ -53,23 +53,25 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
       <main className="certificate-template__content">
         <h1><span>Achievement</span> <strong>Certificate</strong></h1>
         <p className="certificate-template__intro">This is to certify that:</p>
-        <p className="certificate-template__student" style={{ fontSize: fittedFontSize(data.studentName, 8.12, 5.6, 32) }}>{data.studentName}</p>
+        <p className="certificate-template__student" style={{ fontSize: fittedFontSize(data.studentName, 8.12, 4, 32) }}>{data.studentName}</p>
         <p className="certificate-template__completion">has successfully completed the course assessment and examination for the:</p>
-        {hasIsoStandard ? (
-          <p className="certificate-template__iso" style={{ fontSize: fittedFontSize(data.isoStandard!, 11.3, 6.4, 22) }}>{data.isoStandard}</p>
-        ) : null}
-        <h2 style={{ fontSize: fittedFontSize(data.courseName, 11.3, 6.4, 28) }}>{data.courseName}</h2>
-        <p className="certificate-template__certification">
-          This Course is certified by <strong>Exemplar Global</strong> for Training of<br />
-          Occupational Health &amp; Safety Management Systems.
-        </p>
-        <section className="certificate-template__metadata" aria-label="Certificate details">
-          <MetadataItem label="Certificate Number" value={data.certificateNumber} />
-          <MetadataItem label="Unique ID Number" value={data.uniqueId} />
-          <MetadataItem label="Course Number" value={data.courseNumber} />
-          <MetadataItem label="Course Dates" value={courseDates} />
-          <MetadataItem label="Issue Date" value={data.issueDate} />
-        </section>
+        <div className="certificate-template__course-details">
+          {hasIsoStandard ? (
+            <p className="certificate-template__iso" style={{ fontSize: fittedFontSize(data.isoStandard!, 11.3, 4, 22) }}>{data.isoStandard}</p>
+          ) : null}
+          <h2 style={{ fontSize: fittedFontSize(data.courseName, 11.3, 4, 28) }}>{data.courseName}</h2>
+          <p className="certificate-template__certification">
+            This Course is certified by <strong>Exemplar Global</strong> for Training of<br />
+            Occupational Health &amp; Safety Management Systems.
+          </p>
+          <section className="certificate-template__metadata" aria-label="Certificate details">
+            <MetadataItem label="Certificate Number" value={data.certificateNumber} />
+            <MetadataItem label="Unique ID Number" value={data.uniqueId} />
+            <MetadataItem label="Course Number" value={data.courseNumber} />
+            <MetadataItem label="Course Dates" value={courseDates} />
+            <MetadataItem label="Issue Date" value={data.issueDate} />
+          </section>
+        </div>
         <p className="certificate-template__validity">This certificate is valid for five (5) years from the date of issue for registration as a Principal Auditor.</p>
       </main>
     </article>

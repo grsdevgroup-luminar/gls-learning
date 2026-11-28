@@ -29,12 +29,10 @@ export default async function StudentLayout({ children }: { children: React.Reac
   if (user?.deliveryPartnerStatus === "PENDING") {
     redirect("/delivery-partner");
   }
-  // Instructor applicants keep the STUDENT database role until approval, but
-  // should stay in the instructor application-status flow rather than seeing
-  // the learner dashboard (including when they enter a dashboard URL directly).
-  if (user?.instructorStatus === "PENDING") {
-    redirect("/instructor");
-  }
+  // Applicants retain their account settings while their student dashboard
+  // routes are gated by dashboard/layout.tsx.
+  const isInstructorApplicant =
+    user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED";
   // Org admins have their own portal — keep them out of the student shell
   // (proxy.ts also redirects /dashboard, but this catches /account too).
   if (user?.role === "ORG_ADMIN") {
@@ -47,7 +45,7 @@ export default async function StudentLayout({ children }: { children: React.Reac
   const hasTeamCourses = (orgs ?? []).some(
     (o) => !o.accessLocked && o.assignedCourseCount > 0,
   );
-  const items: NavItem[] = [
+  const studentItems: NavItem[] = [
     { href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard", exact: true },
     { href: "/dashboard/progress", label: "My progress", icon: "BarChart3" },
     ...(hasTeamCourses
@@ -58,10 +56,16 @@ export default async function StudentLayout({ children }: { children: React.Reac
     { href: "/dashboard/credits", label: "Store credit", icon: "Wallet" },
     { href: "/account", label: "Account", icon: "Settings" },
   ];
+  const items: NavItem[] = isInstructorApplicant
+    ? [
+        { href: "/instructor", label: "Instructor application", icon: "GraduationCap" },
+        { href: "/account", label: "Account", icon: "Settings" },
+      ]
+    : studentItems;
   return (
     <PortalShell
       items={items}
-      badge="Student"
+      badge={isInstructorApplicant ? "Applicant" : "Student"}
       showMobileJumpToTop
       user={{ name, email, initials: initials(name), avatar: user?.avatar ?? null }}
     >

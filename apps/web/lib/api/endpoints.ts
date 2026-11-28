@@ -259,6 +259,8 @@ export const api = {
   // commerce
   quote: (body: CheckoutQuoteInput) =>
     apiFetch<QuoteDto>("/checkout/quote", { method: "POST", body }),
+  checkCode: (code: string) =>
+    apiFetch<{ exists: boolean }>("/checkout/code-check", { method: "POST", body: { code } }),
   paymentGatewayAvailability: () =>
     apiFetch<PaymentGatewayAvailabilityDto>("/checkout/gateways"),
   checkoutSession: (

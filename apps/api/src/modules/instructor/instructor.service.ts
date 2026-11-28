@@ -1045,7 +1045,7 @@ export class InstructorService {
           userId: app.userId,
           event: "INSTRUCTOR_APPLICATION_REJECTED",
           title: "Instructor application update",
-          body: note,
+          body: `${note}\n\nYour account is still active. Log in with the same email and choose Re-apply in your instructor area to submit a new application.`,
           // Same destination as the approval notification (/instructor) — it
           // shows the rejection reason and a "Re-apply" action, so this stays
           // a real link instead of a dead-end informational notification.

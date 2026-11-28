@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/errors";
 import { Stagger, Magnetic } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Mail, CheckCircle2, KeyRound } from "lucide-react";
+import { ArrowLeft, Mail, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import {
   AuthCard,
   AuthHeading,
@@ -86,7 +86,7 @@ export default function ForgotPasswordPage() {
 
             <Magnetic strength={0.15} className="mt-7 flex w-full">
               <Button type="submit" className={authButton} disabled={isPending}>
-                <Mail className="h-4 w-4" />
+                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
                 {isPending ? "Sending…" : "Send reset link"}
               </Button>
             </Magnetic>

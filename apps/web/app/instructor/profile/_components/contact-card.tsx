@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { CountrySelect } from "@/components/shared/country-select";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 
 // Contact (country/phone) lives on the User record, not the instructor
 // profile, so it's saved through the same generic endpoint the student
@@ -81,6 +82,7 @@ export function ContactCard() {
             disabled={contactMutation.isPending}
             onClick={handleContactSave}
           >
+            {contactMutation.isPending && <Loader2 className="animate-spin" />}
             {contactMutation.isPending ? "Saving…" : "Save changes"}
           </Button>
         </CardContent>

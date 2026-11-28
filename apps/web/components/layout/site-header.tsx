@@ -59,6 +59,8 @@ export function SiteHeader() {
   const pendingUrlQRef = useRef<string | null>(null);
   const isAuthed = !!user;
   const isInstructor = !isLoading && role === "INSTRUCTOR";
+  const isInstructorApplicant =
+    user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED";
   const canUseCart =
     !isLoading &&
     role !== "INSTRUCTOR" &&
@@ -327,8 +329,11 @@ export function SiteHeader() {
                   </DropdownMenuItem>
                 ) : (
                   <>
-                    {user?.instructorStatus !== "PENDING" &&
-                      user?.deliveryPartnerStatus !== "PENDING" && (
+                    {isInstructorApplicant ? (
+                      <DropdownMenuItem render={<Link href="/instructor" />}>
+                        <GraduationCap /> Instructor application
+                      </DropdownMenuItem>
+                    ) : user?.deliveryPartnerStatus !== "PENDING" && (
                       <>
                         <DropdownMenuItem render={<Link href="/dashboard" />}>
                           <LayoutDashboard /> Dashboard

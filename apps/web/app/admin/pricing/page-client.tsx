@@ -28,7 +28,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { AlertTriangle, Globe2, Layers, MapPin, Plus, Info, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, Globe2, Layers, MapPin, Plus, Info, Pencil, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CountrySelect } from "@/components/shared/country-select";
 import { tenderFor } from "@/lib/countries";
@@ -293,7 +293,7 @@ function TierDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
+          <Button onClick={save} disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -479,6 +479,7 @@ function CreateRegionDialog({
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
           <Button onClick={save} disabled={saving || fxQuery.isPending}>
+            {(saving || fxQuery.isPending) && <Loader2 className="animate-spin" />}
             {saving ? "Saving…" : "Add"}
           </Button>
         </DialogFooter>
@@ -542,7 +543,7 @@ function RegionDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
+          <Button onClick={save} disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

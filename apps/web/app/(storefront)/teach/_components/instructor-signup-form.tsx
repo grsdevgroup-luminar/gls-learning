@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRegisterInstructor } from "@/lib/api/session";
@@ -15,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { ArrowRight, Briefcase, Globe2, GraduationCap, Link2, Mail, User } from "lucide-react";
+import { ArrowRight, Briefcase, Globe2, GraduationCap, Link2, Loader2, Mail, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   AuthCard,
@@ -102,6 +103,7 @@ export function InstructorSignupForm() {
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [apiError, setApiError] = useState<FormError>(null);
+  const [existingAccount, setExistingAccount] = useState(false);
   const expertiseValue = expertise || categories[0] || "";
   const isCustomExpertise = expertise === OTHER_EXPERTISE;
 
@@ -147,12 +149,17 @@ export function InstructorSignupForm() {
     setApiError(null);
     setSubmitting(true);
     try {
+      setExistingAccount(false);
       await registerInstructor.mutateAsync(result.data);
       toast.success("Application submitted! 🎉", { description: "We'll review it within 1–2 business days." });
       router.push("/instructor");
     } catch (err) {
       const message = err instanceof ApiError ? err.displayMessage : "Could not submit your application";
-      setApiError({ title: "Could not submit your application", message });
+      const alreadyRegistered = err instanceof ApiError && err.status === 409 && message === "Email already registered";
+      setExistingAccount(alreadyRegistered);
+      setApiError(alreadyRegistered
+        ? { title: "Account already exists", message: "Log in with this email to apply or reapply as an instructor." }
+        : { title: "Could not submit your application", message });
     } finally {
       setSubmitting(false);
     }
@@ -183,7 +190,7 @@ export function InstructorSignupForm() {
                   icon={Mail}
                   type="email"
                   value={email}
-                  onChange={(e) => { setEmail(e.target.value.toLowerCase()); clearError("email"); }}
+                  onChange={(e) => { setEmail(e.target.value.toLowerCase()); setExistingAccount(false); setApiError(null); clearError("email"); }}
                   placeholder="you@example.com"
                   autoComplete="email"
                   aria-invalid={!!fieldErrors.email}
@@ -271,7 +278,7 @@ export function InstructorSignupForm() {
                 value={bio}
                 onChange={(e) => { setBio(e.target.value); clearError("bio"); }}
                 placeholder="Your background, experience, and what you'd love to teach…"
-                className={authTextarea}
+                className={cn(authTextarea, "field-sizing-fixed h-40 max-h-40 overflow-y-auto resize-none")}
                 aria-invalid={!!fieldErrors.bio}
               />
             </FormField>
@@ -289,9 +296,15 @@ export function InstructorSignupForm() {
         </Stagger>
 
         <AuthError error={apiError ?? fieldErrorSummary(fieldErrors)} />
+        {existingAccount && (
+          <Link href="/login?next=/teach" className="mt-3 inline-block text-sm font-medium text-primary underline underline-offset-2">
+            Log in and continue
+          </Link>
+        )}
 
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={submitting}>
+            {submitting && <Loader2 className="animate-spin" />}
             {submitting ? "Submitting…" : <>Create account &amp; apply <ArrowRight /></>}
           </Button>
         </Magnetic>

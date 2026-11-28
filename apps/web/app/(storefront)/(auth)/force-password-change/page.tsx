@@ -11,7 +11,7 @@ import { Stagger, Magnetic } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
 import { PasswordRequirements } from "@/components/shared/password-requirements";
 import { Button } from "@/components/ui/button";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, Loader2, ShieldCheck } from "lucide-react";
 import {
   AuthCard,
   AuthHeading,
@@ -102,7 +102,7 @@ function ForcePasswordChangeForm() {
 
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={isPending}>
-            <KeyRound className="h-4 w-4" />
+            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             {isPending ? "Setting password…" : "Set password and continue"}
           </Button>
         </Magnetic>
