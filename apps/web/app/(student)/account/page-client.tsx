@@ -37,7 +37,7 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Mail, MessageSquare, Bell, Upload, Trash2 } from "lucide-react";
+import { Mail, MessageSquare, Bell, Upload, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 // Kept in sync with AVATAR_MAX_BYTES on the API — mirrored client-side so the
@@ -234,7 +234,7 @@ export default function AccountPage() {
                     disabled={uploadAvatar.isPending}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <Upload className="h-4 w-4" />
+                    {uploadAvatar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                     {uploadAvatar.isPending
                       ? "Uploading…"
                       : avatar
@@ -249,7 +249,7 @@ export default function AccountPage() {
                       disabled={deleteAvatar.isPending}
                       onClick={() => deleteAvatar.mutate()}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      {deleteAvatar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                       {deleteAvatar.isPending ? "Removing…" : "Remove"}
                     </Button>
                   )}
@@ -293,6 +293,7 @@ export default function AccountPage() {
                 disabled={profileMutation.isPending}
                 onClick={handleProfileSubmit}
               >
+                {profileMutation.isPending && <Loader2 className="animate-spin" />}
                 {profileMutation.isPending ? "Saving…" : "Save changes"}
               </Button>
             </Magnetic>

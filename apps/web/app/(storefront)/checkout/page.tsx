@@ -309,10 +309,10 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
+    <div className="mx-auto w-full min-w-0 max-w-6xl px-3 py-8 sm:px-4 sm:py-10">
       {/* Header: back link + step indicator */}
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="mb-8 flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <Link
             href={isResumeCheckout ? "/courses" : "/cart"}
             className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -326,20 +326,20 @@ export default function CheckoutPage() {
         <Steps />
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
         {/* Left: billing + payment */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Reveal y={20}>
-            <Card variant="elevated">
-              <CardContent className="space-y-4 pt-6">
+            <Card variant="elevated" className="min-w-0">
+              <CardContent className="min-w-0 space-y-4 pt-6">
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-3">
                     <span className="icon-tile grid size-9 place-items-center" style={{ ["--tile" as string]: "var(--tint-sky)" }}>
                       <Globe2 className="size-4" />
                     </span>
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="font-semibold leading-tight">Billing region</h2>
-                      <p className="text-xs text-muted-foreground">{region.country} · {region.currency}</p>
+                      <p className="break-words text-xs text-muted-foreground">{region.country} · {region.currency}</p>
                     </div>
                   </div>
                 </div>
@@ -354,13 +354,13 @@ export default function CheckoutPage() {
           </Reveal>
 
           <Reveal y={20} delay={0.06}>
-            <Card variant="elevated">
-              <CardContent className="space-y-4 pt-6">
+            <Card variant="elevated" className="min-w-0">
+              <CardContent className="min-w-0 space-y-4 pt-6">
                 <div className="flex items-center gap-3">
                   <span className="icon-tile grid size-9 place-items-center" style={{ ["--tile" as string]: "var(--tint-violet)" }}>
                     <CreditCard className="size-4" />
                   </span>
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="font-semibold leading-tight">Payment method</h2>
                     <p className="text-xs text-muted-foreground">
                       {isResumeCheckout
@@ -371,14 +371,14 @@ export default function CheckoutPage() {
                 </div>
 
                 {enabledMethods.length > 0 ? (
-                  <div className={`grid gap-3 ${enabledMethods.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                  <div className={`grid min-w-0 gap-3 ${enabledMethods.length > 1 ? "sm:grid-cols-2" : ""}`}>
                   {enabledMethods.map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => !isResumeCheckout && setMethod(m.id)}
                       disabled={isResumeCheckout && method !== m.id}
-                      className={`relative flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all duration-200 ${
+                      className={`relative flex min-w-0 items-center gap-3 rounded-xl border p-3.5 pr-9 text-left transition-all duration-200 ${
                         selectedMethod === m.id
                           ? "border-primary bg-primary/5 ring-1 ring-primary"
                           : "border-border hover:-translate-y-0.5 hover:border-primary/30 hover:bg-muted/50"
@@ -390,9 +390,9 @@ export default function CheckoutPage() {
                       >
                         <m.icon className="size-4" />
                       </span>
-                      <div>
-                        <div className="text-sm font-medium">{m.label}</div>
-                        <div className="text-xs text-muted-foreground">{m.sub}</div>
+                      <div className="min-w-0">
+                        <div className="break-words text-sm font-medium">{m.label}</div>
+                        <div className="break-words text-xs text-muted-foreground">{m.sub}</div>
                       </div>
                       {selectedMethod === m.id && (
                         <span className="absolute right-3 top-3 grid size-5 animate-in place-items-center rounded-full bg-primary text-primary-foreground zoom-in-50 duration-200">
@@ -438,10 +438,10 @@ export default function CheckoutPage() {
         </div>
 
         {/* Right: order summary */}
-        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
           <Reveal y={20} delay={0.1}>
-            <Card variant="elevated" className="overflow-visible">
-              <CardContent className="space-y-4 pt-6">
+            <Card variant="elevated" className="min-w-0 overflow-visible">
+              <CardContent className="min-w-0 space-y-4 pt-6">
                 <div className="flex items-center justify-between">
                   <h2 className="font-semibold">Order summary</h2>
                   <Badge variant="secondary">
@@ -452,12 +452,12 @@ export default function CheckoutPage() {
                 <div className="space-y-3">
                   {isResumeCheckout
                     ? resumeOrder!.items.map((line) => (
-                        <div key={line.id} className="flex items-center gap-3">
-                          <CourseArt seed={line.courseId} title={line.title} className="h-12 w-16 shrink-0 rounded-md" iconSize={18} />
+                        <div key={line.id} className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-2 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-3">
+                          <CourseArt seed={line.courseId} title={line.title} className="h-12 w-12 rounded-md sm:w-16" iconSize={18} />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-medium">{line.title}</div>
+                            <div className="line-clamp-2 break-words text-sm font-medium">{line.title}</div>
                           </div>
-                          <div className="text-sm font-semibold">{formatUsd(line.priceCents / 100)}</div>
+                          <div className="col-span-2 justify-self-end text-sm font-semibold sm:col-auto">{formatUsd(line.priceCents / 100)}</div>
                         </div>
                       ))
                     : items?.map((c) => {
@@ -467,15 +467,15 @@ export default function CheckoutPage() {
                       quote.appliedCode.scope === "SPECIFIC" &&
                       !quote.appliedCode.eligibleCourseIds.includes(c.id);
                     return (
-                      <div key={c.id} className="flex items-center gap-3">
-                        <CourseArt seed={c.thumbnail} title={c.title} className="h-12 w-16 shrink-0 rounded-md" iconSize={18} />
+                      <div key={c.id} className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-2 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-3">
+                        <CourseArt seed={c.thumbnail} title={c.title} className="h-12 w-12 rounded-md sm:w-16" iconSize={18} />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium">{c.title}</div>
+                          <div className="line-clamp-2 break-words text-sm font-medium">{c.title}</div>
                           {ineligible && (
                             <div className="text-xs text-muted-foreground">Not eligible for this code</div>
                           )}
                         </div>
-                        <div className="text-right text-sm font-semibold">
+                        <div className="col-span-2 justify-self-end text-right text-sm font-semibold sm:col-auto">
                           <div>{money(lineUsd(c.id))}</div>
                           {showLocal && (
                             <div className="text-[11px] font-normal text-muted-foreground">
@@ -496,9 +496,9 @@ export default function CheckoutPage() {
                       onChange={(e) => setApplyCredit(e.target.checked)}
                       className="mt-0.5 h-4 w-4 accent-primary"
                     />
-                    <span className="flex flex-1 items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5">
-                        <Wallet className="h-4 w-4 text-primary" />
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Wallet className="h-4 w-4 shrink-0 text-primary" />
                         Apply my store credit
                       </span>
                       <span className="font-medium">
@@ -508,23 +508,23 @@ export default function CheckoutPage() {
                   </label>
                 )}
                 <div className="space-y-1.5 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{money(subtotal)}</span></div>
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2"><span className="text-muted-foreground">Subtotal</span><span className="text-right">{money(subtotal)}</span></div>
                   {discount > 0 && (
-                    <div className="flex justify-between text-success">
-                      <span className="flex items-center gap-1">
-                        <Badge variant="secondary" className="text-success">{code}</Badge>
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 text-success">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <Badge variant="secondary" className="max-w-full min-w-0 text-success"><span className="truncate">{code}</span></Badge>
                       </span>
-                      <span>-{money(discount)}</span>
+                      <span className="text-right">-{money(discount)}</span>
                     </div>
                   )}
                   {creditApplied > 0 && (
-                    <div className="flex justify-between text-success">
-                      <span className="flex items-center gap-1"><Wallet className="h-3.5 w-3.5" /> Store credit</span>
-                      <span>-{money(creditApplied)}</span>
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 text-success">
+                      <span className="flex min-w-0 items-center gap-1"><Wallet className="h-3.5 w-3.5 shrink-0" /> Store credit</span>
+                      <span className="text-right">-{money(creditApplied)}</span>
                     </div>
                   )}
                   <Separator className="my-2" />
-                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{money(total)}</span></div>
+                  <div className="flex min-w-0 flex-wrap justify-between gap-2 text-lg font-bold"><span>Total</span><span>{money(total)}</span></div>
                   {showLocal && (
                     <div className="text-right text-xs text-muted-foreground">
                       Charged {formatUsd(total)}
@@ -561,11 +561,11 @@ function Steps() {
     { label: "Confirmation", done: false },
   ];
   return (
-    <div className="flex items-center gap-1.5 text-xs font-medium">
+    <div className="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto text-[11px] font-medium sm:gap-1.5 sm:text-xs">
       {steps.map((s, i) => (
-        <span key={s.label} className="flex items-center gap-1.5">
+        <span key={s.label} className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
           <span
-            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${
+            className={`flex items-center gap-1 rounded-full px-1.5 py-1 sm:gap-1.5 sm:px-2.5 ${
               s.active
                 ? "bg-primary text-primary-foreground"
                 : s.done

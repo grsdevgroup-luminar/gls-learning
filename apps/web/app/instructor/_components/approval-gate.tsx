@@ -39,7 +39,12 @@ export function ApprovalGate({ children }: { children: React.ReactNode }) {
         icon={XCircle}
         title="Application not approved"
         body="Thanks for applying. After review we're unable to onboard you as an instructor right now. You're welcome to strengthen your sample and re-apply in the future."
-        action={<Button render={<Link href="/teach" />} variant="outline">Re-apply</Button>}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button render={<Link href="/teach" />}>Reapply to teach</Button>
+            <Button render={<Link href="/account" />} variant="outline">Account settings</Button>
+          </div>
+        }
       />
     );
   }

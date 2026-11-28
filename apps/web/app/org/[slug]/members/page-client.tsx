@@ -20,7 +20,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
 import { StudentProfileDialog } from "@/components/shared/student-profile-dialog";
-import { UserPlus, Trash2, Search, Users, MailPlus, X, Eye } from "lucide-react";
+import { UserPlus, Trash2, Search, Users, MailPlus, X, Eye, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 
@@ -127,6 +127,7 @@ export default function OrgMembers() {
                   onClick={() => inviteMutation.mutate()}
                   disabled={!email.trim() || inviteMutation.isPending}
                 >
+                  {inviteMutation.isPending && <Loader2 className="animate-spin" />}
                   {inviteMutation.isPending ? "Sending…" : "Send invite"}
                 </Button>
               </div>

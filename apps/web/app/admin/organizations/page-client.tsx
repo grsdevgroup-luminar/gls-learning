@@ -16,7 +16,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
-import { Building2, Users, BookOpen, Plus, Search } from "lucide-react";
+import { Building2, Users, BookOpen, Plus, Search, Loader2 } from "lucide-react";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -157,6 +157,7 @@ export default function AdminOrganizations() {
                     });
                   }}
                 >
+                  {createMutation.isPending && <Loader2 className="animate-spin" />}
                   {createMutation.isPending ? "Creating…" : "Create"}
                 </Button>
               </div>

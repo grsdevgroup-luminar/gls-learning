@@ -46,6 +46,11 @@ export class CheckoutService {
     private readonly codeResolver: CodeResolverService,
   ) {}
 
+  async checkCode(code: string): Promise<{ exists: boolean }> {
+    const type = await this.codeResolver.resolveType(code.trim().toUpperCase());
+    return { exists: type !== "unknown" };
+  }
+
   private async buildLines(
     courseIds: string[],
     regionCode?: string,

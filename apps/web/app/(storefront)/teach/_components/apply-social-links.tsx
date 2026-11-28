@@ -1,70 +1,50 @@
-import { Stagger } from "@/components/shared/motion";
+import { Link2 } from "lucide-react";
 import { FormField } from "@/components/shared/form-field";
-import { Input } from "@/components/ui/input";
+import { AuthInput, FormSection } from "@/components/shared/auth-ui";
 
 export type SocialLinkField = "linkedinUrl" | "twitterUrl" | "youtubeUrl" | "facebookUrl" | "otherUrl";
 
+const fields: { key: SocialLinkField; label: string; placeholder: string; wide?: boolean }[] = [
+  { key: "linkedinUrl", label: "LinkedIn", placeholder: "https://linkedin.com/in/username" },
+  { key: "twitterUrl", label: "Twitter / X", placeholder: "https://x.com/username" },
+  { key: "youtubeUrl", label: "YouTube", placeholder: "https://youtube.com/@username" },
+  { key: "facebookUrl", label: "Facebook", placeholder: "https://facebook.com/username" },
+  { key: "otherUrl", label: "Another link of your choice", placeholder: "https://yourwebsite.com", wide: true },
+];
+
+/** Must render inside a <Stagger> (its FormFields are stagger items). */
 export function ApplySocialLinks({
+  step,
   values,
   errors,
   onChange,
 }: {
+  step: number;
   values: Record<SocialLinkField, string>;
   errors: Partial<Record<SocialLinkField, string>>;
   onChange: (field: SocialLinkField, value: string) => void;
 }) {
   return (
-    <div className="space-y-4 border-t border-border pt-6">
-      <div>
-        <h3 className="text-sm font-semibold">Social &amp; portfolio links</h3>
-        <p className="text-xs text-muted-foreground">Optional — help learners and reviewers find you elsewhere.</p>
+    <FormSection
+      step={step}
+      title="Social & portfolio links"
+      hint="Optional — help learners and reviewers find you elsewhere."
+    >
+      <div className="grid gap-5 sm:grid-cols-2">
+        {fields.map(({ key, label, placeholder, wide }) => (
+          <FormField key={key} label={label} error={errors[key]} className={wide ? "sm:col-span-2" : undefined}>
+            <AuthInput
+              icon={Link2}
+              type="url"
+              inputMode="url"
+              value={values[key]}
+              onChange={(e) => onChange(key, e.target.value)}
+              placeholder={placeholder}
+              aria-invalid={!!errors[key]}
+            />
+          </FormField>
+        ))}
       </div>
-      <Stagger className="space-y-4" gap={0.05}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="LinkedIn" error={errors.linkedinUrl}>
-            <Input
-              value={values.linkedinUrl}
-              onChange={(e) => onChange("linkedinUrl", e.target.value)}
-              placeholder="https://linkedin.com/in/username"
-              aria-invalid={!!errors.linkedinUrl}
-            />
-          </FormField>
-          <FormField label="Twitter / X" error={errors.twitterUrl}>
-            <Input
-              value={values.twitterUrl}
-              onChange={(e) => onChange("twitterUrl", e.target.value)}
-              placeholder="https://x.com/username"
-              aria-invalid={!!errors.twitterUrl}
-            />
-          </FormField>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="YouTube" error={errors.youtubeUrl}>
-            <Input
-              value={values.youtubeUrl}
-              onChange={(e) => onChange("youtubeUrl", e.target.value)}
-              placeholder="https://youtube.com/@username"
-              aria-invalid={!!errors.youtubeUrl}
-            />
-          </FormField>
-          <FormField label="Facebook" error={errors.facebookUrl}>
-            <Input
-              value={values.facebookUrl}
-              onChange={(e) => onChange("facebookUrl", e.target.value)}
-              placeholder="https://facebook.com/username"
-              aria-invalid={!!errors.facebookUrl}
-            />
-          </FormField>
-        </div>
-        <FormField label="Another link of your choice" hint="optional" error={errors.otherUrl}>
-          <Input
-            value={values.otherUrl}
-            onChange={(e) => onChange("otherUrl", e.target.value)}
-            placeholder="https://yourwebsite.com"
-            aria-invalid={!!errors.otherUrl}
-          />
-        </FormField>
-      </Stagger>
-    </div>
+    </FormSection>
   );
 }

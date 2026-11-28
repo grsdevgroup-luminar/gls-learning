@@ -12,15 +12,18 @@ import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import { flagFor } from "@/lib/countries";
 import { COUNTRIES } from "@grslearning/shared";
+import { cn } from "@/lib/utils";
 
 /** Searchable country picker used by any form that collects an ISO
  *  alpha-2 country code (signup, instructor signup). */
 export function CountryField({
   value,
   onChange,
+  className,
 }: {
   value: string;
   onChange: (code: string) => void;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -39,7 +42,7 @@ export function CountryField({
           <Button
             type="button"
             variant="outline"
-            className="w-full justify-between font-normal"
+            className={cn("w-full justify-between font-normal", className)}
           />
         }
       >

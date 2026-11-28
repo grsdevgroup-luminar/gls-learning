@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { useSession } from "@/lib/api/session";
 
 const PANEL_CLASS =
   "flex w-80 flex-col overflow-hidden rounded-xl border border-border/70 bg-popover p-0 shadow-2xl shadow-black/10 ring-1 ring-black/[0.04] sm:w-96 dark:shadow-black/50 dark:ring-white/5";
@@ -201,6 +202,7 @@ function PanelFooter({ href }: { href: string }) {
 
 export function NotificationBell({ size = "icon" }: { size?: "icon" | "icon-sm" } = {}) {
   const pathname = usePathname();
+  const { user } = useSession();
   const { data: unread } = useUnreadNotificationCount();
   const { data: page, isLoading } = useNotifications({ page: 1, pageSize: 8 });
   const markRead = useMarkNotificationRead();
@@ -244,7 +246,11 @@ export function NotificationBell({ size = "icon" }: { size?: "icon" | "icon-sm" 
             </div>
           )}
         </ScrollArea>
-        <PanelFooter href={notificationsHref(pathname)} />
+        <PanelFooter href={
+          user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED"
+            ? "/instructor/notifications"
+            : notificationsHref(pathname)
+        } />
       </DropdownMenuContent>
     </DropdownMenu>
   );

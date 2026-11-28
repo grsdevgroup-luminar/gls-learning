@@ -6,7 +6,7 @@ import { Reveal } from "@/components/shared/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { initials } from "@/lib/format";
-import { Upload, Trash2 } from "lucide-react";
+import { Upload, Trash2, Loader2 } from "lucide-react";
 
 // Kept in sync with AVATAR_MAX_BYTES on the API.
 export const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -62,7 +62,7 @@ export function PhotoCard({
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload className="h-4 w-4" />
+                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 {uploading ? "Uploading…" : avatar ? "Change photo" : "Upload photo"}
               </Button>
               {avatar && (

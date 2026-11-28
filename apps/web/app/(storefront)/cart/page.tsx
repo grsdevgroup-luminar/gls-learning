@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { Trash2, Tag, ShoppingCart, ArrowRight, Check, Wallet } from "lucide-react";
+import { Trash2, Tag, ShoppingCart, ArrowRight, Check, Wallet, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function CartPage() {
@@ -28,7 +28,9 @@ export default function CartPage() {
   const searchParams = useSearchParams();
   const [codeInput, setCodeInput] = useState("");
   const [applying, setApplying] = useState(false);
+  const applyingRef = useRef(false);
   const [applyCredit, setApplyCredit] = useState(false);
+  const [openingCheckout, startCheckoutTransition] = useTransition();
 
   // Show the "Payment canceled" toast at most once per page load, and strip
   // `?canceled=` from the URL synchronously so a browser refresh doesn't
@@ -108,12 +110,24 @@ export default function CartPage() {
   ) ?? 0;
 
   async function apply() {
-    if (!codeInput.trim() || cart.length === 0) return;
+    if (applyingRef.current || !codeInput.trim() || cart.length === 0) return;
+    const candidate = codeInput.trim().toUpperCase();
+    if (candidate.length > 40) {
+      toast.error("Codes can contain at most 40 characters.");
+      return;
+    }
+    applyingRef.current = true;
     setApplying(true);
+    const feedbackId = toast.loading("Checking code…");
     try {
+      const { exists } = await api.checkCode(candidate);
+      if (!exists) {
+        toast.error("Code not found. Check the spelling and try again.", { id: feedbackId });
+        return;
+      }
       const res = await api.quote({
         courseIds: cart,
-        code: codeInput.trim().toUpperCase(),
+        code: candidate,
         regionCode,
         applyCredit,
       });
@@ -122,14 +136,16 @@ export default function CartPage() {
         setCodeInput("");
         const label = res.appliedCode.type === "CAMPAIGN" ? "Referral code" : "Coupon";
         toast.success(`${label} applied: ${res.appliedCode.code}`, {
+          id: feedbackId,
           description: res.appliedCode.message,
         });
       } else {
-        toast.error(res.appliedCode?.message ?? "This code can't be applied");
+        toast.error(res.appliedCode?.message ?? "This code can't be applied", { id: feedbackId });
       }
     } catch (err) {
-      toast.error(getApiErrorMessage(err));
+      toast.error(getApiErrorMessage(err), { id: feedbackId });
     } finally {
+      applyingRef.current = false;
       setApplying(false);
     }
   }
@@ -152,12 +168,12 @@ export default function CartPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10">
+    <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-8 sm:px-4 sm:py-10">
       <h1 className="mb-1 text-3xl font-bold tracking-tight">Shopping cart</h1>
       <p className="mb-8 text-muted-foreground">{items.length} course{items.length !== 1 && "s"} in your cart</p>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-4">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
+        <div className="min-w-0 space-y-4">
           {items?.map((c) => {
             const price = lineUsd(c.id);
             const original = c.originalPriceCents ? c.originalPriceCents / 100 : undefined;
@@ -167,15 +183,15 @@ export default function CartPage() {
               quote.appliedCode.scope === "SPECIFIC" &&
               !quote.appliedCode.eligibleCourseIds.includes(c.id);
             return (
-              <Card key={c.id} className="p-0">
-                <CardContent className="flex gap-4 p-4">
-                  <CourseArt seed={c.thumbnail} title={c.title} className="h-20 w-32 shrink-0 rounded-lg" iconSize={28} />
-                  <div className="flex flex-1 flex-col">
-                    <Link href={`/courses/${c.slug}`} className="font-semibold leading-snug hover:text-primary">
+              <Card key={c.id} className="min-w-0 p-0">
+                <CardContent className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-3 p-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:gap-4 sm:p-4">
+                  <CourseArt seed={c.thumbnail} title={c.title} className="h-18 w-18 rounded-lg sm:h-20 sm:w-32" iconSize={28} />
+                  <div className="flex min-w-0 flex-col">
+                    <Link href={`/courses/${c.slug}`} className="break-words font-semibold leading-snug hover:text-primary">
                       {c.title}
                     </Link>
-                    <p className="text-xs text-muted-foreground">{c.instructor.name}</p>
-                    <div className="mt-1 flex items-center gap-2 text-xs">
+                    <p className="break-words text-xs text-muted-foreground">{c.instructor.name}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                       <Stars rating={c.ratingAvg} size={12} showValue />
                       {c.bestseller && <BestsellerBadge />}
                     </div>
@@ -186,12 +202,12 @@ export default function CartPage() {
                     )}
                     <button
                       onClick={() => { removeFromCart(c.id); toast("Removed from cart"); }}
-                      className="mt-auto inline-flex w-fit items-center gap-1 text-xs text-destructive hover:underline"
+                      className="mt-2 inline-flex w-fit items-center gap-1 text-xs text-destructive hover:underline"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> Remove
                     </button>
                   </div>
-                  <div className="text-right">
+                  <div className="col-span-2 flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 border-t border-border pt-2 text-right sm:col-auto sm:block sm:border-0 sm:pt-0">
                     <div className="font-bold">
                       {mounted && region.code !== "US" ? formatLocal(price, region) : formatUsd(price)}
                     </div>
@@ -211,9 +227,9 @@ export default function CartPage() {
         </div>
 
         {/* Summary */}
-        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-          <Card>
-            <CardContent className="space-y-4 pt-6">
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
+          <Card className="min-w-0">
+            <CardContent className="min-w-0 space-y-4 pt-6">
               <p className="rounded-md bg-muted/60 p-2 text-xs text-muted-foreground">
                 {region.multiplier < 1
                   ? `Regional pricing applied — ${Math.round((1 - region.multiplier) * 100)}% off for ${region.country}.`
@@ -224,35 +240,35 @@ export default function CartPage() {
 
               <div id="coupon" className="scroll-mt-24 space-y-2">
               {code ? (
-                <div className="flex items-center justify-between rounded-md border border-success/30 bg-success/10 p-2.5 text-sm">
-                  <span className="flex items-center gap-1.5 font-medium text-success">
-                    <Check className="h-4 w-4" /> {code}
+                <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 p-2.5 text-sm">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-success">
+                    <Check className="h-4 w-4 shrink-0" /> <span className="truncate">{code}</span>
                   </span>
-                  <button onClick={() => setCode(null)} className="text-xs text-muted-foreground hover:text-foreground">
+                  <button onClick={() => setCode(null)} className="shrink-0 text-xs text-muted-foreground hover:text-foreground">
                     Remove
                   </button>
                 </div>
               ) : (
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
+                <div className="flex min-w-0 gap-2">
+                  <div className="relative min-w-0 flex-1">
                     <Tag className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={codeInput}
                       onChange={(e) => setCodeInput(e.target.value)}
                       placeholder="Discount or referral code"
-                      className="pl-8 uppercase"
-                      onKeyDown={(e) => e.key === "Enter" && apply()}
+                      className="w-full min-w-0 pl-8 uppercase"
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void apply(); } }}
                     />
                   </div>
-                  <Button variant="outline" onClick={apply} disabled={applying}>
-                    {applying ? "Checking…" : "Apply"}
+                  <Button variant="outline" className="shrink-0" onClick={apply} disabled={applying}>
+                    {applying ? <><Loader2 className="animate-spin" /> Checking…</> : "Apply"}
                   </Button>
                 </div>
               )}
               {/* The suggestion is whatever the admin has featured right now —
                   it used to be two hardcoded codes that may not exist. */}
               {featured && !code && (
-                <p className="text-xs text-muted-foreground">
+                <p className="break-all text-xs text-muted-foreground">
                   Try{" "}
                   <button
                     onClick={() => setCodeInput(featured.code)}
@@ -275,9 +291,9 @@ export default function CartPage() {
                     onChange={(e) => setApplyCredit(e.target.checked)}
                     className="mt-0.5 h-4 w-4 accent-primary"
                   />
-                  <span className="flex flex-1 items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5">
-                      <Wallet className="h-4 w-4 text-primary" />
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Wallet className="h-4 w-4 shrink-0 text-primary" />
                       Use store credit
                     </span>
                     <span className="font-medium">
@@ -313,7 +329,7 @@ export default function CartPage() {
                   />
                 )}
                 <Separator className="my-2" />
-                <div className="flex items-center justify-between text-lg font-bold">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-lg font-bold">
                   <span>Total</span>
                   <span>{mounted && region.code !== "US" ? formatLocal(total, region) : formatUsd(total)}</span>
                 </div>
@@ -322,8 +338,8 @@ export default function CartPage() {
                 )}
               </div>
 
-              <Button className="w-full" size="lg" onClick={() => router.push("/checkout")}>
-                Checkout <ArrowRight />
+              <Button className="w-full" size="lg" disabled={openingCheckout} aria-busy={openingCheckout} onClick={() => startCheckoutTransition(() => router.push("/checkout"))}>
+                {openingCheckout ? <><Loader2 className="animate-spin" /> Opening checkout…</> : <>Checkout <ArrowRight /></>}
               </Button>
             </CardContent>
           </Card>
@@ -335,9 +351,9 @@ export default function CartPage() {
 
 function Row({ label, value, muted, strike, success }: { label: string; value: string; muted?: boolean; strike?: boolean; success?: boolean }) {
   return (
-    <div className={`flex items-center justify-between ${muted ? "text-muted-foreground" : ""} ${success ? "text-success" : ""}`}>
-      <span>{label}</span>
-      <span className={strike ? "line-through" : ""}>{value}</span>
+    <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 ${muted ? "text-muted-foreground" : ""} ${success ? "text-success" : ""}`}>
+      <span className="min-w-0 break-words">{label}</span>
+      <span className={`text-right ${strike ? "line-through" : ""}`}>{value}</span>
     </div>
   );
 }
