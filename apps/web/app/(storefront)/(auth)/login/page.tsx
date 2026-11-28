@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { loginSchema } from "@grslearning/shared";
 import { destinationFor } from "@/lib/auth/destination";
@@ -27,6 +27,10 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  // Separate from validationError (client-side schema issues): shown the same
+  // way but persists until the next submit/edit instead of a toast's ~4s
+  // auto-dismiss, so it stays visible long enough to register on mobile.
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,6 +40,7 @@ function LoginForm() {
       return;
     }
     setValidationError(null);
+    setLoginError(null);
     try {
       await login.mutateAsync(result.data);
       const me = await authApi.me();
@@ -57,7 +62,7 @@ function LoginForm() {
       window.location.href = destinationFor(me, params.get("next"));
     } catch (err) {
       const message = err instanceof ApiError ? err.displayMessage : "Login failed";
-      toast.error("Could not sign in", { description: message });
+      setLoginError(message);
     }
   }
 
@@ -93,10 +98,12 @@ function LoginForm() {
                     autoCorrect="off"
                     spellCheck={false}
                     required
+                    aria-invalid={!!loginError}
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value.toLowerCase());
                       setValidationError(null);
+                      setLoginError(null);
                     }}
                   />
                 </FormField>
@@ -108,10 +115,12 @@ function LoginForm() {
                       placeholder="Your password"
                       autoComplete="current-password"
                       required
+                      aria-invalid={!!loginError}
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
                         setValidationError(null);
+                        setLoginError(null);
                       }}
                       className="pr-10"
                     />
@@ -141,6 +150,16 @@ function LoginForm() {
               {validationError && (
                 <p role="alert" className="mt-3 text-sm text-destructive">
                   {validationError}
+                </p>
+              )}
+
+              {loginError && (
+                <p
+                  role="alert"
+                  className="mt-3 flex items-center gap-1.5 text-sm font-medium text-destructive"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {loginError}
                 </p>
               )}
 

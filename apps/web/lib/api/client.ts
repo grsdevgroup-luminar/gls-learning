@@ -60,6 +60,16 @@ function isAuthPath(path: string): boolean {
   );
 }
 
+/**
+ * A 401 from these paths means invalid credentials (or an otherwise rejected
+ * public auth action), never an expired session — attempting a refresh first
+ * only adds a wasted round trip before the real error can be shown, which is
+ * especially noticeable on slower mobile connections.
+ */
+function isCredentialAuthPath(path: string): boolean {
+  return path.startsWith("/auth/login") || path.startsWith("/auth/register");
+}
+
 function parseResponseBody(text: string, res: Response): unknown {
   if (!text) return null;
   try {
@@ -101,7 +111,8 @@ export async function apiFetch<T>(
     res.status === 401 &&
     typeof window !== "undefined" &&
     !cookieHeader &&
-    !path.startsWith("/auth/refresh")
+    !path.startsWith("/auth/refresh") &&
+    !isCredentialAuthPath(path)
   ) {
     if (await refreshSession()) {
       res = await send();
@@ -160,7 +171,8 @@ export async function apiFetchMultipart<T>(
   if (
     res.status === 401 &&
     typeof window !== "undefined" &&
-    !path.startsWith("/auth/refresh")
+    !path.startsWith("/auth/refresh") &&
+    !isCredentialAuthPath(path)
   ) {
     if (await refreshSession()) {
       res = await send();
