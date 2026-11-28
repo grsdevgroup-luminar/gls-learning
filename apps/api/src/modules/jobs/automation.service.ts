@@ -97,6 +97,8 @@ export class AutomationService {
       for (const target of targets) {
         if (await this.inCooldown(rule, target.userId, now)) continue;
         for (const channel of rule.channels) {
+          // SMS reminders are paused until a supported SMS delivery flow is enabled.
+          if (channel !== "EMAIL") continue;
           const data: ReminderJobData = {
             userId: target.userId,
             channel,
@@ -114,7 +116,7 @@ export class AutomationService {
           });
           enqueued += 1;
         }
-        sentForRule += 1;
+        if (rule.channels.includes("EMAIL")) sentForRule += 1;
       }
 
       if (sentForRule > 0)
