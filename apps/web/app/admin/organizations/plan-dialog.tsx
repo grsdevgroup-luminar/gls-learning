@@ -14,7 +14,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Settings2 } from "lucide-react";
+import { Loader2, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 
 type SuspensionMode = NonNullable<OrganizationDto["suspensionMode"]>;
@@ -133,6 +133,7 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button onClick={() => save.mutate()} disabled={save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" />}
               {save.isPending ? "Saving…" : "Save"}
             </Button>
           </div>

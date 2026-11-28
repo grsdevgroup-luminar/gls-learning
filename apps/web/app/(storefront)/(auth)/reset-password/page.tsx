@@ -156,7 +156,7 @@ function ResetPasswordForm() {
 
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={isPending}>
-            <KeyRound className="h-4 w-4" />
+            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             {isPending ? "Updating…" : "Update password"}
           </Button>
         </Magnetic>

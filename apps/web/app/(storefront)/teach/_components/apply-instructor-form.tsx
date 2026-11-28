@@ -16,7 +16,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  ArrowRight, Briefcase, CloudUpload, FileText, GraduationCap, Link2, Mail, Trash2, Upload, User,
+  ArrowRight, Briefcase, CloudUpload, FileText, GraduationCap, Link2, Loader2, Mail, Trash2, Upload, User,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -67,7 +67,7 @@ function buildPayload(fields: {
   };
 }
 
-export function ApplyInstructorForm() {
+export function ApplyInstructorForm({ isReapplication = false, rejectionReason }: { isReapplication?: boolean; rejectionReason?: string | null }) {
   const { user } = useSession();
   const router = useRouter();
   const { data: categories = [] } = useCategories();
@@ -278,7 +278,7 @@ export function ApplyInstructorForm() {
                 value={bio}
                 onChange={(e) => { setBio(e.target.value); clearError("bio"); }}
                 placeholder="Your background, experience, and what you'd love to teach…"
-                className={authTextarea}
+                className={cn(authTextarea, "field-sizing-fixed h-40 max-h-40 overflow-y-auto resize-none")}
                 aria-invalid={!!fieldErrors.bio}
               />
             </FormField>
@@ -343,6 +343,7 @@ export function ApplyInstructorForm() {
 
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={submitting}>
+            {submitting && <Loader2 className="animate-spin" />}
             {submitting ? "Submitting…" : <>Submit application <ArrowRight /></>}
           </Button>
         </Magnetic>

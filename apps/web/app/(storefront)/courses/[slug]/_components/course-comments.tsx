@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { MessageSquare, Reply as ReplyIcon } from "lucide-react";
+import { Loader2, MessageSquare, Reply as ReplyIcon } from "lucide-react";
 import { useCourseComments, usePostComment } from "@/lib/api/hooks";
 import { useSession } from "@/lib/api/session";
 import { getApiErrorMessage } from "@/lib/api/errors";
@@ -92,6 +92,7 @@ export function CourseComments({ courseId }: { courseId: string }) {
               onClick={submit}
               disabled={!body.trim() || post.isPending}
             >
+              {post.isPending && <Loader2 className="animate-spin" />}
               {post.isPending ? "Posting…" : "Post comment"}
             </Button>
           </div>
@@ -151,6 +152,7 @@ export function CourseComments({ courseId }: { courseId: string }) {
                     <div className="flex justify-end gap-2">
                       <Button type="button" variant="ghost" size="sm" onClick={() => setReplyingTo(null)}>Cancel</Button>
                       <Button type="button" size="sm" disabled={!replyBody.trim() || post.isPending} onClick={() => submitReply(c.id)}>
+                        {post.isPending && <Loader2 className="animate-spin" />}
                         {post.isPending ? "Replying…" : "Post reply"}
                       </Button>
                     </div>

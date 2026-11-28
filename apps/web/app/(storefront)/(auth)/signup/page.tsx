@@ -11,7 +11,7 @@ import { FormField } from '@/components/shared/form-field';
 import { CountryField } from '@/components/shared/country-field';
 import { Button } from '@/components/ui/button';
 import { CoursePreferencesModal } from '@/components/shared/course-preferences-modal';
-import { Globe2, Mail, User } from 'lucide-react';
+import { Globe2, Loader2, Mail, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   AuthCard,
@@ -160,6 +160,7 @@ function SignupForm() {
         <AuthError error={validationError} />
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={register.isPending}>
+            {register.isPending && <Loader2 className="animate-spin" />}
             {register.isPending ? 'Creating…' : 'Create account'}
           </Button>
         </Magnetic>

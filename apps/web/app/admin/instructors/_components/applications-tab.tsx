@@ -190,8 +190,8 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
             </DialogTitle>
           </DialogHeader>
           <div className="mt-2 w-full space-y-4">
-            <div className="space-y-1">
-              <label htmlFor="instructor-rejection-reason" className="text-sm font-medium">Rejection reason</label>
+            <div className="space-y-2">
+              <label htmlFor="instructor-rejection-reason" className="block text-sm font-medium">Rejection reason</label>
               <Textarea
                 id="instructor-rejection-reason"
                 value={rejectReason}

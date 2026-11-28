@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api/errors";
 import { Stagger, Magnetic } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
-import { LogIn, Mail } from "lucide-react";
+import { Loader2, LogIn, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   AuthCard,
@@ -121,7 +121,7 @@ function LoginForm() {
 
         <Magnetic strength={0.15} className="mt-7 flex w-full">
           <Button type="submit" className={authButton} disabled={login.isPending}>
-            <LogIn className="h-4 w-4" />
+            {login.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
             {login.isPending ? "Signing in…" : "Sign in"}
           </Button>
         </Magnetic>

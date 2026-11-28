@@ -72,7 +72,7 @@ export default function TeachPage() {
     }
     // Signed in already (as a student, or reapplying after a rejection) —
     // apply using the existing account instead of creating a new one.
-    if (user) return <ApplyInstructorForm />;
+    if (user) return <ApplyInstructorForm isReapplication={profile?.status === "REJECTED"} rejectionReason={profile?.status === "REJECTED" ? profile.note : null} />;
     // Logged out: the dedicated instructor journey — account + application
     // in one step, no detour through student signup.
     return <InstructorSignupForm />;

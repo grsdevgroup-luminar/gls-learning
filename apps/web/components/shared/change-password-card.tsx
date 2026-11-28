@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { Eye, EyeOff, Loader2, LockKeyhole } from "lucide-react";
 import { toast } from "sonner";
 
 export function ChangePasswordCard() {
@@ -130,6 +130,7 @@ export function ChangePasswordCard() {
           onClick={handlePasswordSave}
           disabled={passwordMutation.isPending}
         >
+          {passwordMutation.isPending && <Loader2 className="animate-spin" />}
           {passwordMutation.isPending ? "Updating…" : "Update password"}
         </Button>
       </CardContent>

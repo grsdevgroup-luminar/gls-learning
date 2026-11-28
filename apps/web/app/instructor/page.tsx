@@ -98,10 +98,9 @@ export default function InstructorOverview() {
                 <p className="mt-1 leading-relaxed">{profile.note}</p>
               </div>
             )}
-            <div className="mt-6 flex flex-col items-center gap-3">
-              <Button render={<Link href="/teach" />} variant="outline">
-                Re-apply
-              </Button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Button render={<Link href="/teach" />}>Reapply to teach</Button>
+              <Button render={<Link href="/account" />} variant="outline">Account settings</Button>
             </div>
             <div className="mt-8 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5 text-success" /> Quality-reviewed

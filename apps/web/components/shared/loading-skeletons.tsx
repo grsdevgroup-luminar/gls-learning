@@ -73,11 +73,11 @@ export function AuthFormSkeleton() {
 
 export function CheckoutSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
+    <div className="mx-auto w-full min-w-0 max-w-6xl px-3 py-8 sm:px-4 sm:py-10">
       <PageHeaderSkeleton />
-      <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_380px]">
-        <div className="space-y-6"><Skeleton className="h-40 w-full rounded-xl" /><Skeleton className="h-80 w-full rounded-xl" /><Skeleton className="h-16 w-full rounded-xl" /></div>
-        <Skeleton className="h-[28rem] w-full rounded-xl" />
+      <div className="mt-8 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+        <div className="min-w-0 space-y-6"><Skeleton className="h-40 w-full rounded-xl" /><Skeleton className="h-80 w-full rounded-xl" /><Skeleton className="h-16 w-full rounded-xl" /></div>
+        <Skeleton className="h-[28rem] w-full min-w-0 rounded-xl" />
       </div>
     </div>
   );

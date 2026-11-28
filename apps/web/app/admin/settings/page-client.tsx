@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { CreditCard, Building2, Users2, Bell, Check } from 'lucide-react';
+import { CreditCard, Building2, Users2, Bell, Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FormSkeleton, PageHeaderSkeleton } from '@/components/shared/loading-skeletons';
 import { ChangePasswordCard } from '@/components/shared/change-password-card';
@@ -131,6 +131,7 @@ export default function AdminSettings() {
             onClick={() => save(general, 'Settings saved')}
             disabled={update.isPending}
           >
+            {update.isPending && <Loader2 className="animate-spin" />}
             {update.isPending ? 'Saving…' : 'Save'}
           </Button>
         </CardContent>
