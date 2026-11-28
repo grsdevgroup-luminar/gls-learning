@@ -44,7 +44,7 @@ describe("automation cooldowns", () => {
   } satisfies AutomationRule);
 
   function setup(rules: AutomationRule[]) {
-    const jobs: Array<{ ruleId: string }> = [];
+    const jobs: Array<{ ruleId: string; channel: string }> = [];
     const repo = {
       findActiveRules: async () => rules,
       findPendingOrders: async () => [{
@@ -55,7 +55,7 @@ describe("automation cooldowns", () => {
       incrementRuleSentCount: vi.fn().mockResolvedValue(undefined),
     } as unknown as AutomationRepository;
     const queue = {
-      add: async (_name: string, data: { ruleId: string }) => { jobs.push(data); },
+      add: async (_name: string, data: { ruleId: string; channel: string }) => { jobs.push(data); },
     } as unknown as Queue;
     return { service: new AutomationService(repo, queue), jobs };
   }
@@ -64,6 +64,13 @@ describe("automation cooldowns", () => {
     const { service, jobs } = setup([rule("short", 24), rule("long", 72)]);
     expect(await service.sweep(now)).toEqual({ enqueued: 1 });
     expect(jobs.map((job) => job.ruleId)).toEqual(["short"]);
+  });
+
+  it("queues only email when an older rule still includes SMS", async () => {
+    const mixed = rule("mixed", 24, { channels: ["EMAIL", "SMS"] });
+    const { service, jobs } = setup([mixed]);
+    expect(await service.sweep(now)).toEqual({ enqueued: 1 });
+    expect(jobs.map((job) => job.channel)).toEqual(["EMAIL"]);
   });
 
   it("uses an admin's changed cooldown on the next sweep against existing logs", async () => {

@@ -617,7 +617,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleLesson: (courseId, lessonId) => {
       void api
         .toggleLesson(courseId, lessonId)
-        .then(refetchEnrollments)
+        .then(async () => {
+          await Promise.all([
+            refetchEnrollments(),
+            qc.invalidateQueries({ queryKey: ["learning-course", courseId] }),
+          ]);
+        })
         .catch((err) => toast.error(getApiErrorMessage(err)));
     },
     isLessonDone: (courseId, lessonId) =>

@@ -70,6 +70,8 @@ export const useLearningCourse = (courseId: string | undefined, enabled = true) 
     queryKey: ["learning-course", courseId],
     queryFn: () => api.learningCourse(courseId as string),
     enabled: enabled && !!courseId,
+    // Lesson access and signed slide URLs can change while this page is cached.
+    refetchOnMount: "always",
   });
 
 /** Course categories from the API. Rarely change, so cache them for the session. */
@@ -147,6 +149,7 @@ export function useToggleLesson(courseId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.progress(courseId) });
       qc.invalidateQueries({ queryKey: qk.enrollments });
+      qc.invalidateQueries({ queryKey: ["learning-course", courseId] });
     },
   });
 }
@@ -169,7 +172,10 @@ export function useSubmitQuiz(lessonId: string, courseId?: string) {
     mutationFn: (body: QuizAttemptInput) => api.submitQuiz(lessonId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.quizResult(lessonId) });
-      if (courseId) qc.invalidateQueries({ queryKey: qk.progress(courseId) });
+      if (courseId) {
+        qc.invalidateQueries({ queryKey: qk.progress(courseId) });
+        qc.invalidateQueries({ queryKey: ["learning-course", courseId] });
+      }
     },
   });
 }
