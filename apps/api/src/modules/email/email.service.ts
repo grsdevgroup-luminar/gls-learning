@@ -79,6 +79,25 @@ export class EmailService {
     });
   }
 
+  /** Keyed by `applicationId`, not just `to` — unlike the other one-shot
+   *  signup emails, the same email can legitimately submit more than once
+   *  (resuming after a rejection; see AuthService#resolveInstructorApplicantAccount),
+   *  and BullMQ treats a repeated `jobId` as the same job, so keying by
+   *  recipient alone would silently drop every resubmission's email after
+   *  the first. */
+  async sendInstructorApplicationSubmitted(
+    to: string,
+    name: string,
+    applicationId: string,
+  ): Promise<void> {
+    await this.enqueue(safeJobId("instructor_application_submitted", applicationId), {
+      key: "instructor_application_submitted",
+      to,
+      vars: { first_name: firstName(name) },
+      ctaHref: `${this.frontendUrl}/teach`,
+    });
+  }
+
   async sendOrgInvite(
     to: string,
     orgName: string,

@@ -157,6 +157,8 @@ export default function CheckoutPage() {
     : (quote?.totalCents ?? Math.max(0, subtotalCents - discountCents - creditAppliedCents));
   const subtotal = subtotalCents / 100;
   const discount = discountCents / 100;
+  const showLocal = mounted && !isResumeCheckout && region.code !== "US";
+  const money = (amount: number) => (showLocal ? formatLocal(amount, region) : formatUsd(amount));
   const creditApplied = creditAppliedCents / 100;
   const total = totalCents / 100;
 
@@ -473,7 +475,14 @@ export default function CheckoutPage() {
                             <div className="text-xs text-muted-foreground">Not eligible for this code</div>
                           )}
                         </div>
-                        <div className="text-sm font-semibold">{formatUsd(lineUsd(c.id))}</div>
+                        <div className="text-right text-sm font-semibold">
+                          <div>{money(lineUsd(c.id))}</div>
+                          {showLocal && (
+                            <div className="text-[11px] font-normal text-muted-foreground">
+                              Charged {formatUsd(lineUsd(c.id))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -499,26 +508,26 @@ export default function CheckoutPage() {
                   </label>
                 )}
                 <div className="space-y-1.5 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatUsd(subtotal)}</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{money(subtotal)}</span></div>
                   {discount > 0 && (
                     <div className="flex justify-between text-success">
                       <span className="flex items-center gap-1">
                         <Badge variant="secondary" className="text-success">{code}</Badge>
                       </span>
-                      <span>-{formatUsd(discount)}</span>
+                      <span>-{money(discount)}</span>
                     </div>
                   )}
                   {creditApplied > 0 && (
                     <div className="flex justify-between text-success">
                       <span className="flex items-center gap-1"><Wallet className="h-3.5 w-3.5" /> Store credit</span>
-                      <span>-{formatUsd(creditApplied)}</span>
+                      <span>-{money(creditApplied)}</span>
                     </div>
                   )}
                   <Separator className="my-2" />
-                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatUsd(total)}</span></div>
-                  {region.code !== "US" && (
+                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{money(total)}</span></div>
+                  {showLocal && (
                     <div className="text-right text-xs text-muted-foreground">
-                      ≈ {formatLocal(total, region)} · charged in USD
+                      Charged {formatUsd(total)}
                     </div>
                   )}
                 </div>

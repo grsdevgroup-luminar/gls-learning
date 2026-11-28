@@ -218,6 +218,8 @@ export const api = {
 
   // pricing regions (public; FX rates refreshed daily by the API's fx job)
   regions: () => apiFetch<RegionRow[]>("/pricing/regions"),
+  /** ISO country for this request when it is a pricing region; null otherwise. */
+  geoCountry: () => apiFetch<{ country: string | null }>("/pricing/geo"),
 
   // enrollment / progress
   myEnrollments: () => apiFetch<EnrollmentDto[]>("/me/enrollments"),

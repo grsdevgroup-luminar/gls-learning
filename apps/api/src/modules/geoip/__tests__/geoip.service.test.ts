@@ -36,4 +36,35 @@ describe("GeoIpService", () => {
       allowed: true,
     });
   });
+
+  it("returns null from lookupCountry when no database is loaded or the address is local", () => {
+    const service = new GeoIpService(
+      configStub({
+        GEOIP_CHECKOUT_ENABLED: false,
+        NODE_ENV: "test",
+      }),
+    );
+
+    expect(service.lookupCountry("1.1.1.1")).toBeNull();
+    expect(service.lookupCountry("127.0.0.1")).toBeNull();
+    expect(service.lookupCountry(null)).toBeNull();
+  });
+
+  it("returns the ISO country from the loaded database", () => {
+    const service = new GeoIpService(
+      configStub({
+        GEOIP_CHECKOUT_ENABLED: false,
+        NODE_ENV: "test",
+      }),
+    );
+    (
+      service as unknown as {
+        countryReader: { country: () => { country?: { isoCode?: string } } };
+      }
+    ).countryReader = {
+      country: () => ({ country: { isoCode: "AU" } }),
+    };
+
+    expect(service.lookupCountry("1.1.1.1")).toBe("AU");
+  });
 });

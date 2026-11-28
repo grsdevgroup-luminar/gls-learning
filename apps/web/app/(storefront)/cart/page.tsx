@@ -192,12 +192,16 @@ export default function CartPage() {
                     </button>
                   </div>
                   <div className="text-right">
-                    <div className="font-bold">{formatUsd(price)}</div>
+                    <div className="font-bold">
+                      {mounted && region.code !== "US" ? formatLocal(price, region) : formatUsd(price)}
+                    </div>
                     {original && original > price && (
-                      <div className="text-xs text-muted-foreground line-through">{formatUsd(original)}</div>
+                      <div className="text-xs text-muted-foreground line-through">
+                        {mounted && region.code !== "US" ? formatLocal(original, region) : formatUsd(original)}
+                      </div>
                     )}
-                    {region.code !== "US" && (
-                      <div className="text-[11px] text-muted-foreground">≈ {formatLocal(price, region)}</div>
+                    {mounted && region.code !== "US" && (
+                      <div className="text-[11px] text-muted-foreground">Charged {formatUsd(price)}</div>
                     )}
                   </div>
                 </CardContent>
@@ -284,17 +288,37 @@ export default function CartPage() {
               )}
 
               <div className="space-y-1.5 text-sm">
-                <Row label="Original price" value={formatUsd(originalTotal)} muted strike />
-                <Row label="Subtotal" value={formatUsd(subtotal)} />
-                {discount > 0 && <Row label="Discount" value={`-${formatUsd(discount)}`} success />}
-                {creditApplied > 0 && <Row label="Store credit" value={`-${formatUsd(creditApplied)}`} success />}
+                <Row
+                  label="Original price"
+                  value={mounted && region.code !== "US" ? formatLocal(originalTotal, region) : formatUsd(originalTotal)}
+                  muted
+                  strike
+                />
+                <Row
+                  label="Subtotal"
+                  value={mounted && region.code !== "US" ? formatLocal(subtotal, region) : formatUsd(subtotal)}
+                />
+                {discount > 0 && (
+                  <Row
+                    label="Discount"
+                    value={`-${mounted && region.code !== "US" ? formatLocal(discount, region) : formatUsd(discount)}`}
+                    success
+                  />
+                )}
+                {creditApplied > 0 && (
+                  <Row
+                    label="Store credit"
+                    value={`-${mounted && region.code !== "US" ? formatLocal(creditApplied, region) : formatUsd(creditApplied)}`}
+                    success
+                  />
+                )}
                 <Separator className="my-2" />
                 <div className="flex items-center justify-between text-lg font-bold">
                   <span>Total</span>
-                  <span>{formatUsd(total)}</span>
+                  <span>{mounted && region.code !== "US" ? formatLocal(total, region) : formatUsd(total)}</span>
                 </div>
-                {region.code !== "US" && (
-                  <div className="text-right text-xs text-muted-foreground">≈ {formatLocal(total, region)}</div>
+                {mounted && region.code !== "US" && (
+                  <div className="text-right text-xs text-muted-foreground">Charged {formatUsd(total)}</div>
                 )}
               </div>
 

@@ -6,6 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Search } from "lucide-react";
 import { CourseLevel, MIN_COURSE_SEARCH_LENGTH } from "@grslearning/shared";
 import { levelLabel } from "@/lib/format";
+import { formatLocal, type RegionRow } from "@/lib/pricing";
+import { useStore } from "@/lib/context/store";
 
 export const LEVELS: CourseLevel[] = [
   CourseLevel.BEGINNER,
@@ -20,6 +22,17 @@ export const PRICE_BUCKETS = [
   { id: "30to70", label: "$30 – $70", minPriceCents: 3000, maxPriceCents: 7000 },
   { id: "gt70", label: "Over $70", minPriceCents: 7001, maxPriceCents: undefined },
 ] as const;
+
+function priceBucketLabel(
+  bucket: (typeof PRICE_BUCKETS)[number],
+  region: Pick<RegionRow, "code" | "symbol" | "fxRate">,
+): string {
+  if (region.code === "US") return bucket.label;
+  if (bucket.id === "lt30") return `Under ${formatLocal(30, region)}`;
+  if (bucket.id === "30to70") return `${formatLocal(30, region)} – ${formatLocal(70, region)}`;
+  if (bucket.id === "gt70") return `Over ${formatLocal(70, region)}`;
+  return bucket.label;
+}
 
 export function CatalogFilters({
   categories,
@@ -46,6 +59,7 @@ export function CatalogFilters({
   minRating: number;
   onMinRatingChange: (v: number) => void;
 }) {
+  const { region } = useStore();
   return (
     <div className="space-y-6">
       <div className="relative">
@@ -91,7 +105,7 @@ export function CatalogFilters({
               onChange={() => onPriceChange(b.id)}
               className="accent-primary"
             />
-            {b.label}
+            {priceBucketLabel(b, region)}
           </label>
         ))}
       </FilterGroup>

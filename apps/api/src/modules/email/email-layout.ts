@@ -25,6 +25,10 @@ export function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const SERIF = "Georgia,'Times New Roman',Times,serif";
+const BRAND = "#5b2bd6";
+
 export function renderEmailLayout({
   headline,
   bodyHtml,
@@ -33,30 +37,41 @@ export function renderEmailLayout({
   protectedHtml,
   footerNote,
 }: EmailLayoutInput): string {
+  // Solid bgcolor (not a gradient) so the button survives Outlook/Gmail.
   const cta =
     ctaLabel && ctaHref
-      ? `<a href="${ctaHref}" style="display:inline-block;margin-top:8px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-weight:600;font-size:15px;padding:14px 32px;border-radius:8px;text-decoration:none">${escapeHtml(ctaLabel)}</a>`
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 4px"><tr>
+          <td bgcolor="${BRAND}" style="border-radius:999px">
+            <a href="${ctaHref}" style="display:inline-block;padding:15px 34px;font-family:${FONT};font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;letter-spacing:0.01em">${escapeHtml(ctaLabel)}&nbsp;&nbsp;&rarr;</a>
+          </td></tr></table>`
       : "";
 
   return `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${headline}</title></head>
-<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#f9fafb;margin:0;padding:0">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;padding:40px 20px">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${headline}</title></head>
+<body style="margin:0;padding:0;background:#f3f1ec;font-family:${FONT};-webkit-font-smoothing:antialiased">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f3f1ec" style="background:#f3f1ec;padding:48px 16px">
     <tr><td align="center">
-      <table width="100%" style="max-width:520px;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb;overflow:hidden">
-        <tr><td style="background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:32px 40px;text-align:center">
-          <span style="color:#fff;font-size:22px;font-weight:700;letter-spacing:-0.5px">GRS Learning</span>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+        <tr><td style="padding:0 8px 24px">
+          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+            <td bgcolor="${BRAND}" width="30" height="30" align="center" style="border-radius:8px;color:#ffffff;font-family:${SERIF};font-size:17px;font-weight:700;line-height:30px">G</td>
+            <td style="padding-left:10px;font-family:${FONT};font-size:16px;font-weight:700;color:#1a1625;letter-spacing:-0.01em">GRS Learning</td>
+          </tr></table>
         </td></tr>
-        <tr><td style="padding:36px 40px">
-          <h1 style="margin:0 0 16px;font-size:22px;font-weight:700;color:#111827">${headline}</h1>
-          <div style="margin:0 0 8px;color:#374151;font-size:15px;line-height:1.6">${bodyHtml}</div>
-          ${protectedHtml ?? ""}
-          ${cta}
-          ${footerNote ? `<p style="margin:24px 0 0;color:#9ca3af;font-size:13px">${footerNote}</p>` : ""}
+        <tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:16px;border:1px solid #e7e3da;overflow:hidden">
+          <div style="height:4px;line-height:4px;font-size:0;background:${BRAND}">&nbsp;</div>
+          <div style="padding:44px 48px 40px">
+            <h1 style="margin:0 0 20px;font-family:${SERIF};font-size:28px;line-height:1.25;font-weight:400;color:#1a1625;letter-spacing:-0.01em">${headline}</h1>
+            <div style="color:#4a4658;font-size:15px;line-height:1.7">${bodyHtml}</div>
+            ${protectedHtml ?? ""}
+            ${cta}
+            ${footerNote ? `<p style="margin:32px 0 0;padding-top:20px;border-top:1px solid #efece5;color:#8a8597;font-size:13px;line-height:1.6">${footerNote}</p>` : ""}
+          </div>
         </td></tr>
-        <tr><td style="padding:20px 40px;border-top:1px solid #f3f4f6;text-align:center">
-          <p style="margin:0;color:#9ca3af;font-size:12px">© ${new Date().getFullYear()} GRS Learning. All rights reserved.</p>
+        <tr><td align="center" style="padding:28px 24px 0">
+          <p style="margin:0 0 6px;color:#8a8597;font-size:12px;line-height:1.6">You're receiving this because you have an account with GRS Learning.</p>
+          <p style="margin:0;color:#b0abb9;font-size:12px">&copy; ${new Date().getFullYear()} GRS Learning &middot; All rights reserved</p>
         </td></tr>
       </table>
     </td></tr>
@@ -68,12 +83,12 @@ export function renderEmailLayout({
 /** Structural credential box for `org_admin_credentials` — never admin-editable,
  *  since it must always reflect the real generated account. */
 export function credentialsBoxHtml(email: string, tempPassword: string): string {
-  return `<table width="100%" style="background:#f9fafb;border-radius:8px;margin:16px 0 24px">
-    <tr><td style="padding:16px 20px">
-      <p style="margin:0 0 6px;color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:0.04em">Email</p>
-      <p style="margin:0 0 14px;color:#111827;font-size:15px;font-weight:600">${escapeHtml(email)}</p>
-      <p style="margin:0 0 6px;color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:0.04em">Temporary password</p>
-      <p style="margin:0;color:#111827;font-size:16px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${escapeHtml(tempPassword)}</p>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f5ff;border:1px solid #e4dcfb;border-radius:12px;margin:24px 0 8px">
+    <tr><td style="padding:20px 24px">
+      <p style="margin:0 0 6px;color:#7a6fa0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Email</p>
+      <p style="margin:0 0 18px;color:#1a1625;font-size:15px;font-weight:600">${escapeHtml(email)}</p>
+      <p style="margin:0 0 6px;color:#7a6fa0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Temporary password</p>
+      <p style="margin:0;color:#1a1625;font-size:17px;font-weight:700;letter-spacing:0.04em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${escapeHtml(tempPassword)}</p>
     </td></tr>
   </table>`;
 }
