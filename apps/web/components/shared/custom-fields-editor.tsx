@@ -1,6 +1,8 @@
 "use client";
 
 import type { PartnerCustomField } from "@grslearning/shared";
+import { cn } from "@/lib/utils";
+import { authControl } from "@/components/shared/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, X } from "lucide-react";
@@ -29,28 +31,28 @@ export function CustomFieldsEditor({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {value.map((row, i) => (
-        <div key={i} className="flex gap-2">
+        <div key={i} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <Input
             value={row.label}
             onChange={(e) => update(i, "label", e.target.value)}
             placeholder="Field name, e.g. Company"
             maxLength={60}
-            className="flex-1"
+            className={cn(authControl, "col-span-2 min-w-0 bg-background/60 px-3.5 sm:col-span-1 dark:bg-input/20")}
           />
           <Input
             value={row.value}
             onChange={(e) => update(i, "value", e.target.value)}
             placeholder="Value"
             maxLength={500}
-            className="flex-1"
+            className={cn(authControl, "min-w-0 bg-background/60 px-3.5 dark:bg-input/20")}
           />
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="shrink-0 text-muted-foreground hover:text-destructive"
+            className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-destructive"
             aria-label="Remove field"
             onClick={() => remove(i)}
           >
@@ -59,7 +61,7 @@ export function CustomFieldsEditor({
         </div>
       ))}
       {value.length < max && (
-        <Button type="button" variant="outline" size="sm" onClick={add}>
+        <Button type="button" variant="outline" className="h-10 rounded-xl border-dashed px-4" onClick={add}>
           <Plus className="h-4 w-4" /> Add field
         </Button>
       )}
