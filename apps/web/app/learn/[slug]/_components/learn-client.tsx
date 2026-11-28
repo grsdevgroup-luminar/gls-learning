@@ -41,7 +41,7 @@ import {
 import {
   Check, PlayCircle, FileText, HelpCircle, ChevronLeft, ChevronRight,
   CheckCircle2, Circle, Download, ArrowLeft, Star, Trophy, ChevronDown,
-  Share2, MoreVertical, Sun, Moon, Link2, Save, Lock, ExternalLink,
+  Share2, MoreVertical, Sun, Moon, Link2, Save, Loader2, Lock, ExternalLink,
 } from "lucide-react";
 import { lessonTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -715,7 +715,7 @@ function LessonNotes({ lessonId, lessonTitle }: { lessonId: string; lessonTitle:
           onClick={() => save.mutate(draft)}
           disabled={isLoading || save.isPending || !dirty}
         >
-          <Save className="h-4 w-4" />
+          {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {save.isPending ? "Saving..." : "Save note"}
         </Button>
       </div>

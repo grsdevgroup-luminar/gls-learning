@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { Monitor, Smartphone, Send, RotateCcw } from "lucide-react";
+import { Monitor, Smartphone, Send, RotateCcw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 type Field = "subject" | "body" | "ctaLabel";
@@ -268,12 +268,13 @@ export function EmailTemplateEditor({
                 })
               }
             >
-              <Send className="h-3.5 w-3.5" /> Send test email to myself
+              {sendTest.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send test email to myself
             </Button>
             <Button type="button" variant="outline" onClick={requestClose}>
               Cancel
             </Button>
             <Button type="button" onClick={save} disabled={update.isPending || badTags.length > 0}>
+              {update.isPending && <Loader2 className="animate-spin" />}
               {update.isPending ? "Saving…" : "Save"}
             </Button>
           </div>

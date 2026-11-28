@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/shared/form-field";
-import { Building2, Mail, Globe, Calendar, Shield } from "lucide-react";
+import { Building2, Mail, Globe, Calendar, Shield, Loader2 } from "lucide-react";
 import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { PhotoCard } from "@/app/instructor/profile/_components/photo-card";
 
@@ -193,6 +193,7 @@ export default function OrgAccount() {
                   onClick={() => save.mutate()}
                   disabled={save.isPending || edit.name.trim().length < 2}
                 >
+                  {save.isPending && <Loader2 className="animate-spin" />}
                   {save.isPending ? "Saving…" : "Save changes"}
                 </Button>
                 <Button variant="outline" onClick={() => setEdit(null)}>

@@ -35,6 +35,7 @@ import {
   Lock,
   Globe,
   Plus,
+  Loader2,
   Play,
   PauseCircle,
 } from "lucide-react";
@@ -383,7 +384,9 @@ export default function DashboardClient() {
                           enrollGranted.variables === c.id
                         }
                       >
-                        <Plus className="h-4 w-4" />{" "}
+                        {enrollGranted.isPending && enrollGranted.variables === c.id
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <Plus className="h-4 w-4" />} {" "}
                         {enrollGranted.isPending &&
                         enrollGranted.variables === c.id
                           ? "Enrolling…"

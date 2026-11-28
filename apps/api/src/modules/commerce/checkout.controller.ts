@@ -17,6 +17,7 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import type { Request, Response } from "express";
+import { z } from "zod";
 import {
   checkoutQuoteSchema,
   checkoutSessionSchema,
@@ -90,6 +91,13 @@ export class CheckoutController {
     @CurrentUser() user: RequestUser | undefined,
   ) {
     return this.checkout.quote(body, user?.id);
+  }
+
+  /** A quick existence check before the cart computes a full price quote. */
+  @Public()
+  @Post("checkout/code-check")
+  checkCode(@ZodBody(z.object({ code: z.string().trim().min(1).max(40) })) body: { code: string }) {
+    return this.checkout.checkCode(body.code);
   }
 
   @Roles(UserRole.STUDENT, UserRole.ADMIN)

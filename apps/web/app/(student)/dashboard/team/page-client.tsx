@@ -16,6 +16,7 @@ import {
   BookOpen,
   Play,
   Plus,
+  Loader2,
   Lock,
   Globe,
   PauseCircle,
@@ -200,7 +201,7 @@ function OrgCourseList({
                       onClick={() => onEnroll(c.id)}
                       disabled={enrolling === c.id}
                     >
-                      <Plus className="h-4 w-4" />{" "}
+                      {enrolling === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} {" "}
                       {enrolling === c.id ? "Enrolling…" : "Enroll"}
                     </Button>
                   )}
