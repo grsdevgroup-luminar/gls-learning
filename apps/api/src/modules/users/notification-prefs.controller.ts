@@ -16,9 +16,9 @@ export class NotificationPrefsController {
 
   @Get()
   @ApiOperation({
-    summary: "Which reminder emails/SMS the caller has opted into",
+    summary: "Which email reminders the caller has opted into",
     description:
-      "Always fully populated: triggers the user has never touched come back at their defaults (email on, SMS off).",
+      "Always fully populated: triggers the user has never touched come back at their defaults (email on). SMS preferences remain stored for compatibility but SMS reminders are paused.",
   })
   getPreferences(@CurrentUser() user: RequestUser) {
     return this.users.notificationPrefs(user.id);

@@ -37,7 +37,8 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Mail, MessageSquare, Bell, Upload, Trash2, Loader2 } from "lucide-react";
+import { Mail, Bell, Upload, Trash2, Loader2 } from "lucide-react";
+// import { MessageSquare } from "lucide-react"; // SMS reminders are paused.
 import { toast } from "sonner";
 
 // Kept in sync with AVATAR_MAX_BYTES on the API — mirrored client-side so the
@@ -68,7 +69,7 @@ export default function AccountPage() {
   }
 
   // Notification prefs — server-side; they gate real reminder delivery.
-  const { data: prefs = DEFAULT_NOTIFICATION_PREFS } = useQuery({
+  const { data: prefs = DEFAULT_NOTIFICATION_PREFS, isLoading: prefsLoading } = useQuery({
     queryKey: ["me", "notification-preferences"],
     queryFn: api.notificationPrefs,
   });
@@ -81,11 +82,16 @@ export default function AccountPage() {
       toast.error(err.message ?? "Failed to save preferences"),
   });
 
-  function toggle(trigger: ReminderTrigger, channel: "email" | "sms") {
+  function toggleEmail(trigger: ReminderTrigger) {
     prefsMutation.mutate({
-      [trigger]: { [channel]: !prefs[trigger][channel] },
+      [trigger]: { email: !prefs[trigger].email },
     });
   }
+
+  // SMS preference control is paused until SMS reminders are supported again.
+  // function toggleSms(trigger: ReminderTrigger) {
+  //   prefsMutation.mutate({ [trigger]: { sms: !prefs[trigger].sms } });
+  // }
 
   function handleProfileSubmit() {
     if (!name.trim()) {
@@ -278,8 +284,8 @@ export default function AccountPage() {
               <FormField label="Country" hint="Sets your phone's calling code">
                 <CountrySelect value={country} onChange={setCountry} />
               </FormField>
-              {/* Where SMS reminders go; without one they're skipped. */}
-              <FormField label="Phone" hint="For SMS reminders">
+              {/* SMS reminder destination is paused; keep the profile phone field. */}
+              <FormField label="Phone">
                 <PhoneInput
                   country={country}
                   value={phone}
@@ -311,25 +317,26 @@ export default function AccountPage() {
               <Bell className="h-4 w-4 text-primary" /> Notification preferences
             </CardTitle>
             <CardDescription>
-              Choose how GRS Learning keeps you on track. This powers the
-              automated reminder system.
+              Choose which email reminders you receive from GRS Learning.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
-            <div className="hidden grid-cols-[1fr_80px_80px] items-center gap-2 px-1 pb-2 text-xs font-medium text-muted-foreground sm:grid">
+            <div className="hidden grid-cols-[minmax(0,1fr)_120px] items-center gap-2 px-1 pb-2 text-xs font-medium text-muted-foreground sm:grid">
               <span />
               <span className="flex items-center justify-center gap-1">
-                <Mail className="h-3.5 w-3.5" /> Email
+                <Mail className="h-3.5 w-3.5" /> Email reminders
               </span>
+              {/* SMS column paused:
               <span className="flex items-center justify-center gap-1">
                 <MessageSquare className="h-3.5 w-3.5" /> SMS
               </span>
+              */}
             </div>
             <Stagger gap={0.04}>
               {REMINDER_TRIGGERS.map((trigger, i) => (
                 <StaggerItem key={trigger} y={10}>
                   {i > 0 && <Separator />}
-                  <div className="grid gap-3 py-3 sm:grid-cols-[1fr_80px_80px] sm:items-center sm:gap-4">
+                  <div className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_120px] sm:items-center sm:gap-4">
                     <div className="min-w-0">
                       <div className="text-sm font-medium">
                         {REMINDER_TRIGGER_COPY[trigger].title}
@@ -338,36 +345,33 @@ export default function AccountPage() {
                         {REMINDER_TRIGGER_COPY[trigger].description}
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 sm:contents">
-                      <div className="flex items-center gap-2 sm:justify-center">
-                        <span className="text-xs text-muted-foreground sm:hidden">
-                          Email
-                        </span>
-                        <Switch
-                          checked={prefs[trigger].email}
-                          disabled={prefsMutation.isPending}
-                          onCheckedChange={() => toggle(trigger, "email")}
-                        />
-                      </div>
-                      <div className="flex items-center gap-2 sm:justify-center">
-                        <span className="text-xs text-muted-foreground sm:hidden">
-                          SMS
-                        </span>
-                        <Switch
-                          checked={prefs[trigger].sms}
-                          disabled={prefsMutation.isPending}
-                          onCheckedChange={() => toggle(trigger, "sms")}
-                        />
-                      </div>
+                    <div className="flex items-center gap-2 sm:justify-center">
+                      <span className="text-xs text-muted-foreground sm:hidden">
+                        Email reminders
+                      </span>
+                      <Switch
+                        aria-label={`${REMINDER_TRIGGER_COPY[trigger].title} email reminders`}
+                        checked={prefs[trigger].email}
+                        disabled={prefsLoading || prefsMutation.isPending}
+                        onCheckedChange={() => toggleEmail(trigger)}
+                      />
                     </div>
+                    {/* SMS toggle paused:
+                    <div className="flex items-center gap-2 sm:justify-center">
+                      <span className="text-xs text-muted-foreground sm:hidden">SMS</span>
+                      <Switch
+                        checked={prefs[trigger].sms}
+                        disabled={prefsMutation.isPending}
+                        onCheckedChange={() => toggleSms(trigger)}
+                      />
+                    </div>
+                    */}
                   </div>
                 </StaggerItem>
               ))}
             </Stagger>
             <p className="pt-3 text-xs text-muted-foreground">
-              Email reminders go out through Resend, SMS through Twilio. SMS
-              needs a phone number on your profile above — without one those
-              reminders are skipped.
+              Reminders are sent to the email address on your account when you meet the reminder conditions.
             </p>
           </CardContent>
         </Card>
