@@ -7,5 +7,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED") {
     redirect("/instructor");
   }
+  if (user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED") {
+    redirect("/delivery-partner");
+  }
   return children;
 }

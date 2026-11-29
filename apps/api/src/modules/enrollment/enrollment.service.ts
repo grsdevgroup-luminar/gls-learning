@@ -97,7 +97,7 @@ export class EnrollmentService {
     return apiBaseUrl(this.config);
   }
 
-  private toDto(row: EnrollmentRow, accessRevoked = false, passedQuizLessonIds: readonly string[] = []): EnrollmentDto {
+  private toDto(row: EnrollmentRow, accessRevoked = false, passedQuizLessonIds: readonly string[] = [], pendingReviewLessonIds: readonly string[] = []): EnrollmentDto {
     const lessonCount = countLessons(row.course);
     // Quiz completion comes from grading, never the manually toggled progress
     // row. This also corrects the view for quiz rows marked before that rule.
@@ -105,12 +105,13 @@ export class EnrollmentService {
       ...row.lessonProgress.filter((p) => p.completed && p.lesson.type !== "QUIZ").map((p) => p.lessonId),
       ...passedQuizLessonIds,
     ]);
-    const completedLessonIds: string[] = [];
-    // A stale completion beyond an unpassed quiz cannot count toward progress.
-    for (const lesson of row.course.sections.flatMap((section) => section.lessons)) {
-      if (!credited.has(lesson.id)) break;
-      completedLessonIds.push(lesson.id);
-    }
+    // Count each actual completion independently. A preceding quiz can still
+    // block navigation, but it must not erase valid work done later in the
+    // course. Only passed quizzes (never pending review or legacy flags) count.
+    const completedLessonIds = row.course.sections
+      .flatMap((section) => section.lessons)
+      .filter((lesson) => credited.has(lesson.id))
+      .map((lesson) => lesson.id);
     const completedCount = completedLessonIds.length;
     const status = row.status === "COMPLETED" && completedCount < lessonCount
       ? "IN_PROGRESS"
@@ -130,6 +131,8 @@ export class EnrollmentService {
       course: toCourseSummary(row.course),
       status,
       completedLessonIds,
+      progressionLessonIds: [...new Set([...credited, ...pendingReviewLessonIds])],
+      pendingReviewLessonIds: [...pendingReviewLessonIds],
       lessonCount,
       completedCount,
       progressPct: completionPct(completedCount, lessonCount),
@@ -196,23 +199,32 @@ export class EnrollmentService {
     const passed = rows.length
       ? await this.repo.findPassedQuizLessons(userId, rows.map((row) => row.courseId))
       : [];
+    const pending = rows.length
+      ? await this.repo.findPendingReviewQuizLessons(userId, rows.map((row) => row.courseId))
+      : [];
     const passedByCourse = new Map<string, string[]>();
     for (const result of passed) {
       const id = result.lesson.section.courseId;
       passedByCourse.set(id, [...(passedByCourse.get(id) ?? []), result.lessonId]);
     }
+    const pendingByCourse = new Map<string, string[]>();
+    for (const result of pending) {
+      const id = result.lesson.section.courseId;
+      pendingByCourse.set(id, [...(pendingByCourse.get(id) ?? []), result.lessonId]);
+    }
     const revoked = await Promise.all(
       rows.map((r) => this.isCourseAccessRevoked(userId, r.courseId)),
     );
-    return rows.map((r, i) => this.toDto(r, revoked[i], passedByCourse.get(r.courseId)));
+    return rows.map((r, i) => this.toDto(r, revoked[i], passedByCourse.get(r.courseId), pendingByCourse.get(r.courseId)));
   }
 
   async getOne(userId: string, courseId: string): Promise<EnrollmentDto> {
     const row = await this.repo.findByUserAndCourse(userId, courseId);
     if (!row) throw new NotFoundException("Not enrolled in this course");
     const passed = await this.repo.findPassedQuizLessons(userId, [courseId]);
+    const pending = await this.repo.findPendingReviewQuizLessons(userId, [courseId]);
     const accessRevoked = await this.isCourseAccessRevoked(userId, courseId);
-    return this.toDto(row, accessRevoked, passed.map((result) => result.lessonId));
+    return this.toDto(row, accessRevoked, passed.map((result) => result.lessonId), pending.map((result) => result.lessonId));
   }
 
   async isEnrolled(userId: string, courseId: string): Promise<boolean> {
@@ -322,6 +334,13 @@ export class EnrollmentService {
     ])];
   }
 
+  /** Navigation may proceed past submitted written work; completion still requires a pass. */
+  async progressionLessonIds(userId: string, courseId: string): Promise<string[]> {
+    const completed = await this.completedLessonIds(userId, courseId);
+    const pending = await this.repo.findPendingReviewQuizLessons(userId, [courseId]);
+    return [...new Set([...completed, ...pending.map((result) => result.lessonId)])];
+  }
+
   /** Shared by assertLessonAccessible, isCourseAccessRevoked, and
    *  CoursesService.learning — returns the reason access is blocked, or null
    *  if it isn't. Gated the same way as enrollFree: an org/partner
@@ -418,7 +437,7 @@ export class EnrollmentService {
     return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase) !== null;
   }
 
-  /** Throws unless the learner is enrolled and all preceding lessons are done. */
+  /** Throws unless enrolled and each preceding lesson is done or awaits written review. */
   async assertLessonAccessible(userId: string, lessonId: string): Promise<void> {
     const lesson = await this.repo.findLessonAccessContext(lessonId, userId);
     if (!lesson) throw new NotFoundException("Lesson not found");
@@ -437,7 +456,7 @@ export class EnrollmentService {
     const block = this.resolveCourseAccessBlock(course, hasUnrefundedPurchase);
     if (block) throw new ForbiddenException(block);
 
-    const completed = await this.completedLessonIds(userId, lesson.section.courseId);
+    const completed = await this.progressionLessonIds(userId, lesson.section.courseId);
     const orderedLessonIds = lesson.section.course.sections.flatMap((section) =>
       section.lessons.map((courseLesson) => courseLesson.id),
     );
@@ -466,6 +485,9 @@ export class EnrollmentService {
    * public courses with no grant must go through checkout.
    */
   async enrollFree(userId: string, courseId: string): Promise<EnrollmentDto> {
+    if (await this.users.hasDeliveryPartnerApplicantStatus(userId)) {
+      throw new ForbiddenException("Course enrollment is unavailable for delivery partner applicants");
+    }
     if (await this.users.hasPendingRoleApplication(userId)) {
       throw new ForbiddenException(
         "Course enrollment is unavailable while your application is pending",

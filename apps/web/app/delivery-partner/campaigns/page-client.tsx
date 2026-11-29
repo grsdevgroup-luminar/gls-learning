@@ -7,6 +7,7 @@ import { PartnerMissingState, PartnerPageLoading, PartnerStatusState } from "../
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Meter } from "@/components/shared/meter";
 import {
@@ -15,7 +16,6 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Search, Megaphone, Copy, CheckCircle2, Clock3, Ban } from "lucide-react";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import {
@@ -28,10 +28,7 @@ import { toast } from "sonner";
 
 type CampaignStatus = DeliveryPartnerCampaignDto["status"];
 
-/** Which courses a campaign discounts — GLOBAL applies to the whole catalog,
- *  SPECIFIC only to the courses the admin picked when setting it up. Shown
- *  inline (not just a count) so the partner can tell at a glance what
- *  they're actually promoting. */
+/** Keep the row compact while making every title available on click or tap. */
 function CampaignCoursesCell({ campaign: c }: { campaign: DeliveryPartnerCampaignDto }) {
   if (c.scope !== "SPECIFIC") {
     return <Badge variant="secondary" className="text-xs font-normal">All courses</Badge>;
@@ -39,18 +36,25 @@ function CampaignCoursesCell({ campaign: c }: { campaign: DeliveryPartnerCampaig
   if (c.courses.length === 0) {
     return <span className="text-xs text-muted-foreground">No courses selected</span>;
   }
-  const shown = c.courses.slice(0, 2).map((co) => co.title);
-  const extra = c.courses.length - shown.length;
-  const label = extra > 0 ? `${shown.join(", ")} +${extra} more` : shown.join(", ");
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="block max-w-[220px] cursor-default truncate text-xs" />}>
-        {label}
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-left leading-relaxed" side="top">
-        {c.courses.map((co) => co.title).join(", ")}
-      </TooltipContent>
-    </Tooltip>
+    <div className="flex min-w-0 max-w-[280px] flex-col items-start gap-1">
+      <span className="block max-w-full truncate text-xs" title={c.courses[0].title}>{c.courses[0].title}</span>
+      <Dialog>
+        <DialogTrigger render={<Button type="button" variant="link" size="sm" className="h-auto px-0 py-0 text-xs" />}>
+          View {c.courses.length === 1 ? "course" : `all ${c.courses.length} courses`}
+        </DialogTrigger>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md">
+          <DialogHeader>
+            <DialogTitle className="pr-8">Courses for {c.code}</DialogTitle>
+          </DialogHeader>
+          <ul className="max-h-[min(60dvh,400px)] space-y-2 overflow-y-auto pr-2 text-sm">
+            {c.courses.map((course) => (
+              <li key={course.id} className="wrap-break-words rounded-md border border-border px-3 py-2">{course.title}</li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -215,11 +219,9 @@ export default function PartnerCampaigns() {
                     <span className="text-muted-foreground">Discount</span>
                     <span className="font-semibold">{c.discountPercent}%</span>
                   </div>
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="shrink-0 text-muted-foreground">Courses</span>
-                    <div className="min-w-0 text-right">
-                      <CampaignCoursesCell campaign={c} />
-                    </div>
+                  <div className="min-w-0 space-y-1.5 text-sm">
+                    <span className="text-muted-foreground">Courses</span>
+                    <CampaignCoursesCell campaign={c} />
                   </div>
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="shrink-0 text-muted-foreground">Usage</span>

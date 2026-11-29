@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QuizAttemptResultDto, QuizQuestionPublicDto } from "@grslearning/shared";
+import type { QuizAttemptResultDto } from "@grslearning/shared";
 import { api } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { Button } from "@/components/ui/button";
@@ -10,16 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, XCircle, RotateCcw, PartyPopper, HelpCircle, Loader2, Clock3 } from "lucide-react";
 import { toast } from "sonner";
-
-function startsScenario(questions: QuizQuestionPublicDto[], index: number): boolean {
-  const question = questions[index];
-  const scenario = question.group?.scenario || question.scenario;
-  if (!scenario) return false;
-  const previous = questions[index - 1];
-  if (!previous) return true;
-  if (question.group) return question.group.id !== previous.group?.id;
-  return !!previous.group || scenario !== previous.scenario;
-}
 
 /** Server-graded quiz: questions come without answers; grading, best-score
  *  tracking and lesson auto-completion all happen in the API. */
@@ -65,7 +55,7 @@ export function QuizPlayer({
       if (courseId) void qc.invalidateQueries({ queryKey: ["learning-course", courseId] });
       if (result.reviewStatus === "PENDING_REVIEW") {
         toast.info("Quiz submitted for review", {
-          description: "Your written answer will be graded by an instructor or admin.",
+          description: "You can continue to the next lesson. Your score and course completion will update after grading.",
         });
       } else if (result.passed) {
         toast.success("Quiz passed!", { description: `Scored ${result.score}%` });
@@ -216,7 +206,7 @@ export function QuizPlayer({
                         {q.group.label}{q.group.title ? ` · ${q.group.title}` : ""}{q.group.marks != null ? ` · ${q.group.marks} marks` : ""}
                       </p>
                     )}
-                    {startsScenario(quiz.questions, i) && (
+                    {(q.group?.scenario || q.scenario) && (
                       <p className="mb-2 whitespace-pre-wrap rounded-md bg-muted/50 p-2 text-xs leading-relaxed text-muted-foreground">
                         {q.group?.scenario || q.scenario}
                       </p>
@@ -298,7 +288,7 @@ export function QuizPlayer({
                 {q.group.label}{q.group.title ? ` · ${q.group.title}` : ""}{q.group.marks != null ? ` · ${q.group.marks} marks` : ""}
               </p>
             )}
-            {startsScenario(quiz.questions, i) && (
+            {(q.group?.scenario || q.scenario) && (
               <p className="mb-2 whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
                 {q.group?.scenario || q.scenario}
               </p>

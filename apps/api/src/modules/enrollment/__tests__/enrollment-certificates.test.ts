@@ -64,6 +64,7 @@ function makeService(overrides: {
     findLessonAccessContext: vi.fn(),
     findCompletedLessonIds: vi.fn(),
     findPassedQuizLessons: vi.fn().mockResolvedValue([]),
+    findPendingReviewQuizLessons: vi.fn().mockResolvedValue([]),
     findLessonProgress: vi.fn(),
     uncompleteLessonProgress: vi.fn().mockResolvedValue(undefined),
     upsertLessonProgress: vi.fn().mockResolvedValue(undefined),
@@ -102,7 +103,7 @@ function makeService(overrides: {
     config,
     alerts,
     notifications,
-    { hasPendingRoleApplication: vi.fn().mockResolvedValue(false) } as never,
+    { hasPendingRoleApplication: vi.fn().mockResolvedValue(false), hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false) } as never,
   );
 
   return { service, repo, prisma, notifications };

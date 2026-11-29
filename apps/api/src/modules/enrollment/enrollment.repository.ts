@@ -318,6 +318,22 @@ export class EnrollmentRepository {
     });
   }
 
+  /** Submitted written quizzes can unlock the next lesson while grading is pending. */
+  findPendingReviewQuizLessons(userId: string, courseIds: string[]) {
+    return this.prisma.quizResult.findMany({
+      where: {
+        userId,
+        reviewStatus: "PENDING_REVIEW",
+        lesson: {
+          type: "QUIZ",
+          archivedAt: null,
+          section: { courseId: { in: courseIds }, archivedAt: null },
+        },
+      },
+      select: { lessonId: true, lesson: { select: { section: { select: { courseId: true } } } } },
+    });
+  }
+
   findLessonProgress(enrollmentId: string, lessonId: string) {
     return this.prisma.lessonProgress.findUnique({
       where: { enrollmentId_lessonId: { enrollmentId, lessonId } },

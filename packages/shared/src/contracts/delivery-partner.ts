@@ -43,10 +43,6 @@ export function parsePartnerDocuments(value: unknown): PartnerDocument[] {
   });
 }
 
-/** Building block for `DeliveryPartnerSignupSchema` below — applying is only
- *  ever done as part of that combined signup+apply step (an existing account
- *  cannot self-initiate a delivery-partner application; see
- *  DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2 for why). */
 const ApplyDeliveryPartnerSchema = z.object({
   country: countryCodeSchema,
   customFields: z.array(partnerCustomFieldSchema).max(PARTNER_MAX_CUSTOM_FIELDS).default([]),
@@ -54,6 +50,10 @@ const ApplyDeliveryPartnerSchema = z.object({
   // review, not binding; the admin sets the actual rate on approval.
   expectedCommissionPercent: z.number().min(1, "Commission must be at least 1%").max(50, "Commission cannot exceed 50%").optional(),
 });
+
+/** Rejected applicants reuse their account and submit updated application details. */
+export const ReapplyDeliveryPartnerSchema = ApplyDeliveryPartnerSchema;
+export type ReapplyDeliveryPartnerInput = z.infer<typeof ReapplyDeliveryPartnerSchema>;
 
 /** Creates the account and the delivery-partner application in one step —
  *  applying never requires first creating (or logging into) a student
@@ -66,10 +66,12 @@ export const DeliveryPartnerSignupSchema = z.object({
 }).merge(ApplyDeliveryPartnerSchema);
 export type DeliveryPartnerSignupInput = z.infer<typeof DeliveryPartnerSignupSchema>;
 
+export const PARTNER_REJECTION_REASON_MAX_LENGTH = 1000;
+
 export const ReviewPartnerApplicationSchema = z.object({
   status: z.enum([DeliveryPartnerStatus.APPROVED, DeliveryPartnerStatus.REJECTED]),
   commissionPercent: z.number().min(1, "Commission must be at least 1%").max(50, "Commission cannot exceed 50%").optional(),
-  note: z.string().max(1000).optional(),
+  note: z.string().max(PARTNER_REJECTION_REASON_MAX_LENGTH, "Rejection reason must be 1,000 characters or fewer").optional(),
 }).superRefine((val, ctx) => {
   // A rejection with no reason leaves the applicant with nothing to act on —
   // required here, unlike the approval note, which stays optional context.

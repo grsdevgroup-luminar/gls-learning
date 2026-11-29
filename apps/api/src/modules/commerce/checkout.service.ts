@@ -140,6 +140,9 @@ export class CheckoutService {
   }
 
   private async assertCanPurchase(userId: string, courseIds: string[]): Promise<void> {
+    if (await this.users.hasDeliveryPartnerApplicantStatus(userId)) {
+      throw new ForbiddenException("Course purchases are unavailable for delivery partner applicants");
+    }
     if (await this.users.hasPendingRoleApplication(userId)) {
       throw new ForbiddenException(
         "Course purchases are unavailable while your application is pending",

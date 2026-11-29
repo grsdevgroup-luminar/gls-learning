@@ -24,19 +24,19 @@ export function quizPassed(scorePercent: number, passScore: number): boolean {
 }
 
 /**
- * A lesson is available only when every lesson before it in the course has
- * been completed. The lesson itself may be incomplete: that is the next
- * lesson the learner is allowed to work on.
+ * A lesson is available when every preceding lesson has satisfied the
+ * navigation gate (completed, or a written quiz submitted for review).
+ * Passing and course completion are tracked separately.
  */
 export function isLessonSequentiallyAccessible(
   orderedLessonIds: readonly string[],
-  completedLessonIds: Iterable<string>,
+  progressionLessonIds: Iterable<string>,
   lessonId: string,
 ): boolean {
   const index = orderedLessonIds.indexOf(lessonId);
   if (index < 0) return false;
 
-  const completed = new Set(completedLessonIds);
+  const completed = new Set(progressionLessonIds);
   return orderedLessonIds
     .slice(0, index)
     .every((previousId) => completed.has(previousId));

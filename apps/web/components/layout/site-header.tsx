@@ -61,13 +61,15 @@ export function SiteHeader() {
   const isInstructor = !isLoading && role === "INSTRUCTOR";
   const isInstructorApplicant =
     user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED";
+  const isDeliveryApplicant =
+    user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED";
   const canUseCart =
     !isLoading &&
     role !== "INSTRUCTOR" &&
     role !== "ORG_ADMIN" &&
     role !== "DELIVERY_PARTNER" &&
     user?.instructorStatus !== "PENDING" &&
-    user?.deliveryPartnerStatus !== "PENDING";
+    !isDeliveryApplicant;
 
   const pushSearchToUrl = useCallback(
     (query: string) => {
@@ -333,7 +335,11 @@ export function SiteHeader() {
                       <DropdownMenuItem render={<Link href="/instructor" />}>
                         <GraduationCap /> Instructor application
                       </DropdownMenuItem>
-                    ) : user?.deliveryPartnerStatus !== "PENDING" && (
+                    ) : isDeliveryApplicant ? (
+                      <DropdownMenuItem render={<Link href="/delivery-partner" />}>
+                        <Megaphone /> Delivery partner application
+                      </DropdownMenuItem>
+                    ) : (
                       <>
                         <DropdownMenuItem render={<Link href="/dashboard" />}>
                           <LayoutDashboard /> Dashboard

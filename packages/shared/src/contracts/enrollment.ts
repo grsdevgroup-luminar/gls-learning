@@ -20,6 +20,10 @@ export interface EnrollmentDto {
   course: CourseSummaryDto;
   status: EnrollmentStatus;
   completedLessonIds: string[];
+  /** Individual completed lessons plus submitted written quizzes, used for lesson access and curriculum ticks. */
+  progressionLessonIds: string[];
+  /** Submitted written quizzes awaiting grading. Unlocks navigation, not completion. */
+  pendingReviewLessonIds: string[];
   lessonCount: number;
   completedCount: number;
   progressPct: number;

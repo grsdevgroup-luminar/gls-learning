@@ -20,6 +20,7 @@ import {
   CreatePartnerCampaignSchema,
   InvitePartnerMemberSchema,
   RemovePartnerMemberSchema,
+  ReapplyDeliveryPartnerSchema,
   ReviewPartnerApplicationSchema,
   UpdatePartnerCampaignSchema,
   UpdatePartnerCourseAssignmentSchema,
@@ -30,6 +31,7 @@ import {
   type CreatePartnerCampaignInput,
   type InvitePartnerMemberInput,
   type RemovePartnerMemberInput,
+  type ReapplyDeliveryPartnerInput,
   type ReviewPartnerApplicationInput,
   type UpdatePartnerCampaignInput,
   type UpdatePartnerCourseAssignmentInput,
@@ -47,10 +49,7 @@ import { PartnerDocFilePipe, type ValidatedPartnerDocFile } from "./pipes/partne
 export class DeliveryPartnerController {
   constructor(private readonly partners: DeliveryPartnerService) {}
 
-  // Only reachable right after POST /auth/register-delivery-partner creates
-  // the pending application — there is no standalone "apply" endpoint (see
-  // DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2): applying is only ever the
-  // combined signup+apply step for a brand-new visitor.
+  // Attach documents to the current pending application after signup or reapplication.
   @Post("delivery-partners/apply/docs")
   @ApiConsumes("multipart/form-data")
   @UseInterceptors(
@@ -66,6 +65,15 @@ export class DeliveryPartnerController {
   ) {
     if (!title?.trim()) throw new BadRequestException("Document title is required");
     return this.partners.uploadDocument(user, title, file);
+  }
+
+  @Roles("STUDENT")
+  @Post("delivery-partners/reapply")
+  reapply(
+    @CurrentUser() user: RequestUser,
+    @ZodBody(ReapplyDeliveryPartnerSchema) body: ReapplyDeliveryPartnerInput,
+  ) {
+    return this.partners.reapply(user, body);
   }
 
   @Get("me/delivery-partner")
