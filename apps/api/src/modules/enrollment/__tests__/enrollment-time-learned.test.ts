@@ -269,8 +269,9 @@ describe("quiz lesson access", () => {
     const dto = await service.getOne(userId, courseId);
     expect(dto.pendingReviewLessonIds).toEqual([lesson1]);
     expect(dto.progressionLessonIds).toEqual([lesson2, lesson1]);
-    expect(dto.completedLessonIds).toEqual([]);
-    expect(dto.progressPct).toBe(0);
+    expect(dto.completedLessonIds).toEqual([lesson2]);
+    expect(dto.completedCount).toBe(1);
+    expect(dto.progressPct).toBe(33);
     expect(dto.certificate).toBeNull();
 
     vi.mocked(repo.findLessonAccessContext).mockResolvedValue(
@@ -299,8 +300,35 @@ describe("quiz lesson access", () => {
     vi.mocked(repo.findByUserAndCourse).mockResolvedValue(row);
 
     const dto = await service.getOne(userId, courseId);
-    expect(dto.completedLessonIds).toEqual([lesson1]);
-    expect(dto.completedCount).toBe(1);
+    expect(dto.completedLessonIds).toEqual([lesson1, laterLessonId]);
+    expect(dto.completedCount).toBe(2);
     expect(dto.status).toBe("IN_PROGRESS");
+  });
+
+  it("counts completed lessons and passed quizzes after an earlier unfinished quiz", async () => {
+    const { service, repo } = makeService();
+    const laterLessonId = "lesson_3";
+    const finalQuizId = "lesson_4";
+    const row = enrollmentRow([
+      { lessonId: lesson2, completed: true, completedAt: new Date(), lesson: { durationSec: 600, type: "ARTICLE" } },
+      { lessonId: laterLessonId, completed: true, completedAt: new Date(), lesson: { durationSec: 600, type: "ARTICLE" } },
+    ] as never);
+    row.course.sections[0].lessons = [
+      { id: lesson1, type: "QUIZ", durationSec: 120 },
+      { id: lesson2, type: "ARTICLE", durationSec: 600 },
+      { id: laterLessonId, type: "ARTICLE", durationSec: 600 },
+      { id: finalQuizId, type: "QUIZ", durationSec: 120 },
+    ];
+    vi.mocked(repo.findByUserAndCourse).mockResolvedValue(row);
+    vi.mocked(repo.findPassedQuizLessons).mockResolvedValue([
+      { lessonId: finalQuizId, lesson: { section: { courseId } } },
+    ] as never);
+
+    const dto = await service.getOne(userId, courseId);
+    expect(dto.completedLessonIds).toEqual([lesson2, laterLessonId, finalQuizId]);
+    expect(dto.completedCount).toBe(3);
+    expect(dto.progressPct).toBe(75);
+    expect(dto.status).toBe("IN_PROGRESS");
+    expect(dto.certificate).toBeNull();
   });
 });

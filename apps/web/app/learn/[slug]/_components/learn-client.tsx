@@ -98,7 +98,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
     ...(enrollment?.progressionLessonIds ?? []),
   ]);
   // Individual ticks reflect finished lessons and submitted written quizzes.
-  // Course progress still uses the graded, consecutive completedLessonIds.
+  // Course progress still uses graded completion, excluding pending review.
   const isLessonMarked = (lessonId: string) => mounted && progressionIds.has(lessonId);
   const canAccess = (lesson: FlatLesson) =>
     enrolled
@@ -172,7 +172,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <RatingControl courseId={course.id} />
-          <ProgressControl pct={pct} done={done} total={total} />
+          <ProgressControl pct={pct} done={done} total={total} pendingReview={pendingReviewIds.size} />
           <span aria-hidden className="mx-0.5 hidden h-6 w-px bg-border md:block" />
           <ShareControl title={course.title} />
           <OverflowMenu slug={course.slug} onBack={goBack} />
@@ -519,7 +519,7 @@ function RatingControl({ courseId }: { courseId: string }) {
   );
 }
 
-function ProgressControl({ pct, done, total }: { pct: number; done: number; total: number }) {
+function ProgressControl({ pct, done, total, pendingReview }: { pct: number; done: number; total: number; pendingReview: number }) {
   const complete = pct >= 100;
   return (
     <Popover>
@@ -605,6 +605,11 @@ function ProgressControl({ pct, done, total }: { pct: number; done: number; tota
               ? "You finished every lesson — nice work!"
               : `${total - done} ${total - done === 1 ? "lesson" : "lessons"} to go`}
           </p>
+          {pendingReview > 0 && (
+            <p className="mt-1 text-xs text-warning">
+              {pendingReview} written {pendingReview === 1 ? "quiz" : "quizzes"} awaiting review
+            </p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

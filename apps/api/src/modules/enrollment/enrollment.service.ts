@@ -105,12 +105,13 @@ export class EnrollmentService {
       ...row.lessonProgress.filter((p) => p.completed && p.lesson.type !== "QUIZ").map((p) => p.lessonId),
       ...passedQuizLessonIds,
     ]);
-    const completedLessonIds: string[] = [];
-    // A stale completion beyond an unpassed quiz cannot count toward progress.
-    for (const lesson of row.course.sections.flatMap((section) => section.lessons)) {
-      if (!credited.has(lesson.id)) break;
-      completedLessonIds.push(lesson.id);
-    }
+    // Count each actual completion independently. A preceding quiz can still
+    // block navigation, but it must not erase valid work done later in the
+    // course. Only passed quizzes (never pending review or legacy flags) count.
+    const completedLessonIds = row.course.sections
+      .flatMap((section) => section.lessons)
+      .filter((lesson) => credited.has(lesson.id))
+      .map((lesson) => lesson.id);
     const completedCount = completedLessonIds.length;
     const status = row.status === "COMPLETED" && completedCount < lessonCount
       ? "IN_PROGRESS"
