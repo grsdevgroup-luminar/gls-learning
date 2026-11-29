@@ -383,26 +383,22 @@ assigned courses to invited members for free** (§5.4 — an additive feature
 layered on top, not a replacement).
 
 ### 5.1 Becoming a partner
-1. **Only a brand-new visitor (no existing account) can apply** — the
+1. **A brand-new visitor (no existing account) can apply** — the
    `/partner` page's combined signup+apply form (name, email, password,
    country, optional custom fields, optional documents, and an optional
    *expected* commission rate the applicant is requesting) creates the
    account and the `PENDING` `DeliveryPartnerApplication` in one step.
-   An already-logged-in user of any role sees a read-only explanation
-   instead of a form — there is no standalone "apply" endpoint any more, by
-   design: the old approval step did an unconditional `role` overwrite, so
-   an existing `INSTRUCTOR`/`ORG_ADMIN` applying could silently lose their
-   other identity. Restricting applications to fresh accounts closes that
-   off entirely.
+   A rejected applicant can reapply while signed in with the same account.
+   Other existing accounts cannot initiate a delivery-partner application;
+   this prevents an `INSTRUCTOR` or `ORG_ADMIN` account from losing its role.
 2. Submission fires a dedicated **"application submitted" confirmation
    email** — not the generic student welcome email, which is what this used
    to (incorrectly) send.
-3. While `PENDING`, the account's `role` stays `STUDENT` (mirrors the
-   instructor pattern — no separate "applicant" role), but it does **not**
-   get to use the student dashboard: `/dashboard` and `/account` both
-   redirect a pending applicant to `/delivery-partner`'s status page instead
-   of rendering, and `destinationFor()` sends them straight there right after
-   login too (§1.2). A pending applicant is not a student in the meantime.
+3. While `PENDING` or `REJECTED`, the underlying account role stays `STUDENT`
+   because there is no applicant role. Both states enter the delivery partner
+   application flow after login and cannot use the student dashboard or
+   purchase/enroll in courses. A rejected applicant can still use account
+   settings and reapply; a pending applicant sees the status page.
 4. Admin reviews from `/admin/delivery-partners` (Applications tab) — the
    approve dialog defaults the commission-% field to whatever the applicant
    requested (visible on the application detail view too), but the admin
@@ -410,9 +406,10 @@ layered on top, not a replacement).
    - **Approve**: promotes `User.role → DELIVERY_PARTNER`, upserts a
      `DeliveryPartner` row with a freshly generated referral code, and sends
      both an in-app notification and an email.
-   - **Reject**: no self-service reapply (a deliberate divergence from the
-     instructor flow) — the applicant sees a rejection notice pointing to
-     support and simply continues as an ordinary student.
+   - **Reject**: the applicant sees the reason and can submit a new application
+     with updated details and supporting documents. The previous decision
+     remains in admin history. Only the latest rejected application permits
+     reapplication; a pending application cannot be duplicated.
    - **Suspend/Reinstate** (on an already-approved partner): every
      self-service partner action — inviting/managing members, listing course
      assignments — is re-checked server-side against `status === APPROVED`,

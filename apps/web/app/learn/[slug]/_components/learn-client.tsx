@@ -82,16 +82,30 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
   const [currentId, setCurrentId] = useState<string | null>(() => searchParams.get("lesson"));
   const [contentMode, setContentMode] = useState<"video" | "slides">("video");
   const enrolled = mounted && isEnrolled(course.id);
+  const { data: enrollments } = useQuery({
+    queryKey: ["enrollments"],
+    queryFn: api.myEnrollments,
+    enabled: !!user,
+  });
   const completedIds = mounted
     ? new Set(flat.filter((lesson) => isLessonDone(course.id, lesson.id)).map((lesson) => lesson.id))
     : new Set<string>();
+  const enrollment = enrollments?.find((item) => item.courseId === course.id);
+  const pendingReviewIds = new Set(enrollment?.pendingReviewLessonIds ?? []);
   const orderedLessonIds = flat.map((lesson) => lesson.id);
+  const progressionIds = new Set([
+    ...completedIds,
+    ...(enrollment?.progressionLessonIds ?? []),
+  ]);
+  // Individual ticks reflect finished lessons and submitted written quizzes.
+  // Course progress still uses graded completion, excluding pending review.
+  const isLessonMarked = (lessonId: string) => mounted && progressionIds.has(lessonId);
   const canAccess = (lesson: FlatLesson) =>
     enrolled
-      ? isLessonSequentiallyAccessible(orderedLessonIds, completedIds, lesson.id)
+      ? isLessonSequentiallyAccessible(orderedLessonIds, progressionIds, lesson.id)
       : lesson.preview;
   const firstLesson = flat[0];
-  // Resume on the furthest completed lesson in curriculum order. The
+  // Resume on the furthest completed or submitted lesson in curriculum order. The
   // enrollment query arrives after the first render, so this is derived
   // rather than stored in an effect; manual lesson selection still wins
   // once `currentId` is set.
@@ -99,7 +113,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
     ? null
     : !mounted
       ? firstLesson
-      : [...flat].reverse().find((lesson) => completedIds.has(lesson.id)) ?? firstLesson;
+      : [...flat].reverse().find((lesson) => progressionIds.has(lesson.id)) ?? firstLesson;
   const firstAccessible = flat.find(canAccess) ?? flat[0];
   const selected = (flat.find((l) => l.id === currentId) ?? resumeLesson ?? firstAccessible)!;
   const current = (canAccess(selected) ? selected : firstAccessible ?? selected)!;
@@ -132,7 +146,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   function markAndMaybeAdvance() {
-    if (currentAccessible && current.type !== "QUIZ" && !isLessonDone(course.id, current.id)) {
+    if (currentAccessible && current.type !== "QUIZ" && !isLessonMarked(current.id)) {
       toggleLesson(course.id, current.id);
       toast.success("Lesson complete!", { description: current.title });
     }
@@ -140,7 +154,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
   function goto(delta: number) {
     const next = flat[current.index + delta];
     if (next && canAccess(next)) setCurrentId(next.id);
-    else if (next) toast.info("Complete the previous lesson first");
+    else if (next) toast.info("Complete or submit the previous lesson first");
   }
 
   return (
@@ -158,7 +172,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <RatingControl courseId={course.id} />
-          <ProgressControl pct={pct} done={done} total={total} />
+          <ProgressControl pct={pct} done={done} total={total} pendingReview={pendingReviewIds.size} />
           <span aria-hidden className="mx-0.5 hidden h-6 w-px bg-border md:block" />
           <ShareControl title={course.title} />
           <OverflowMenu slug={course.slug} onBack={goBack} />
@@ -226,11 +240,11 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
                 )
               ) : (
                 <Button
-                  variant={isLessonDone(course.id, current.id) ? "secondary" : "default"}
+                  variant={isLessonMarked(current.id) ? "secondary" : "default"}
                   onClick={() => toggleLesson(course.id, current.id)}
                   disabled={!currentAccessible}
                 >
-                  {isLessonDone(course.id, current.id) ? <><CheckCircle2 className="animate-[complete-pop_0.4s_ease-out] text-success" /> Completed</> : <><Check /> Mark as complete</>}
+                  {isLessonMarked(current.id) ? <><CheckCircle2 className="animate-[complete-pop_0.4s_ease-out] text-success" /> Completed</> : <><Check /> Mark as complete</>}
                 </Button>
               )}
             </div>
@@ -338,7 +352,8 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
                   <ul className="pb-1">
                     {s.lessons?.map((l) => {
                       const isCur = l.id === current.id;
-                      const isDone = mounted && isLessonDone(course.id, l.id);
+                      const isDone = isLessonMarked(l.id);
+                      const awaitingReview = l.type === "QUIZ" && pendingReviewIds.has(l.id);
                       const accessible = canAccess({ ...l, sectionTitle: s.title, index: 0 });
                       return (
                         <li
@@ -358,7 +373,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
                           {l.type === "QUIZ" ? (
                             <span
                               className="flex shrink-0 items-center self-stretch rounded-l-md pl-2.5 pr-1.5"
-                              aria-label={isDone ? `Passed ${l.title}` : `${l.title} not passed`}
+                              aria-label={awaitingReview ? `${l.title} submitted, awaiting review` : isDone ? `Passed ${l.title}` : `${l.title} not passed`}
                             >
                               {isDone ? <CheckCircle2 className="h-4 w-4 text-success" /> : <Circle className="h-4 w-4 text-muted-foreground/40" />}
                             </span>
@@ -504,7 +519,7 @@ function RatingControl({ courseId }: { courseId: string }) {
   );
 }
 
-function ProgressControl({ pct, done, total }: { pct: number; done: number; total: number }) {
+function ProgressControl({ pct, done, total, pendingReview }: { pct: number; done: number; total: number; pendingReview: number }) {
   const complete = pct >= 100;
   return (
     <Popover>
@@ -590,6 +605,11 @@ function ProgressControl({ pct, done, total }: { pct: number; done: number; tota
               ? "You finished every lesson — nice work!"
               : `${total - done} ${total - done === 1 ? "lesson" : "lessons"} to go`}
           </p>
+          {pendingReview > 0 && (
+            <p className="mt-1 text-xs text-warning">
+              {pendingReview} written {pendingReview === 1 ? "quiz" : "quizzes"} awaiting review
+            </p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

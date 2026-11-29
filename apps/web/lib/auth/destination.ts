@@ -14,8 +14,7 @@ export function destinationFor(me: AuthUserDto, next?: string | null): string {
   // Keep instructor applicants on their application status page after login.
   // Rejected applicants can still open the student dashboard from that page.
   if (me.instructorStatus === "PENDING" || me.instructorStatus === "REJECTED") return "/instructor";
-  // Delivery-partner rejection follows a different support flow; only pending
-  // applicants are routed to their status page here.
-  if (me.deliveryPartnerStatus === "PENDING") return "/delivery-partner";
+  // Both pending and rejected applicants return to their application status.
+  if (me.deliveryPartnerStatus === "PENDING" || me.deliveryPartnerStatus === "REJECTED") return "/delivery-partner";
   return next || "/dashboard";
 }

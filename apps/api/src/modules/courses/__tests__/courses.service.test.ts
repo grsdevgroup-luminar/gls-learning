@@ -54,6 +54,7 @@ function makeService(repoOverrides: Partial<CoursesRepository> = {}) {
     hasActiveEnrollment: vi.fn().mockResolvedValue(false),
     assertOrgAdminCourseNotSuspended: vi.fn().mockResolvedValue(undefined),
     completedLessonIds: vi.fn().mockResolvedValue([]),
+    progressionLessonIds: vi.fn().mockResolvedValue([]),
   } as unknown as EnrollmentService;
   const categoriesRepo = {} as CategoriesService;
   const storage = { getUrl: vi.fn().mockResolvedValue("https://files.example/notes.pdf") } as unknown as StorageDriver;

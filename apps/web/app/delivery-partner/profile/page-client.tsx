@@ -18,6 +18,7 @@ import { User } from "lucide-react";
 import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { PhotoCard } from "@/app/instructor/profile/_components/photo-card";
 import { toast } from "sonner";
+import { formatCountry } from "@/lib/countries";
 
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -85,7 +86,7 @@ export default function PartnerProfile() {
 
       <PhotoCard
         name={partner.name}
-        title={partner.region || "Delivery partner"}
+        title={partner.region ? formatCountry(partner.region) : "Delivery partner"}
         avatar={user?.avatar ?? ""}
         fileInputRef={fileInputRef}
         onFilePicked={handleAvatarPicked}
@@ -125,8 +126,8 @@ export default function PartnerProfile() {
           </div>
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
-              <div className="text-xs text-muted-foreground">Region</div>
-              <div className="font-medium">{partner.region}</div>
+              <div className="text-xs text-muted-foreground">Country</div>
+              <div className="font-medium">{formatCountry(partner.region)}</div>
             </div>
             <div>
               <div className="text-xs text-muted-foreground">

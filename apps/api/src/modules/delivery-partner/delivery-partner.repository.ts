@@ -63,17 +63,26 @@ export class DeliveryPartnerRepository {
   /** Most recent application regardless of status — lets `me()` reflect a
    *  pending or rejected application before any DeliveryPartner row exists (that
    *  row is only created on approval). */
-  findLatestApplicationByUser(userId: string) {
-    return this.prisma.deliveryPartnerApplication.findFirst({
+  findLatestApplicationByUser(userId: string, tx?: Db) {
+    return this.db(tx).deliveryPartnerApplication.findFirst({
       where: { userId },
-      orderBy: { appliedAt: "desc" },
+      orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+    });
+  }
+
+  findLatestApprovedApplicationByUser(userId: string) {
+    return this.prisma.deliveryPartnerApplication.findFirst({
+      where: { userId, status: "APPROVED" },
+      orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+      select: { country: true },
     });
   }
 
   createApplication(
     data: Prisma.DeliveryPartnerApplicationUncheckedCreateInput,
+    tx?: Db,
   ) {
-    return this.prisma.deliveryPartnerApplication.create({ data });
+    return this.db(tx).deliveryPartnerApplication.create({ data });
   }
 
   findApplicationsPage(
@@ -106,8 +115,8 @@ export class DeliveryPartnerRepository {
     });
   }
 
-  runTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) {
-    return this.prisma.$transaction(fn);
+  runTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: { isolationLevel: Prisma.TransactionIsolationLevel }) {
+    return this.prisma.$transaction(fn, options);
   }
 
   updateApplication(
@@ -132,7 +141,7 @@ export class DeliveryPartnerRepository {
     });
   }
 
-  upsertDeliveryPartner(userId: string, commissionPercent: number, tx?: Db) {
+  upsertDeliveryPartner(userId: string, commissionPercent: number, region: string, tx?: Db) {
     return this.db(tx).deliveryPartner.upsert({
       where: { userId },
       update: { status: "APPROVED" },
@@ -140,6 +149,7 @@ export class DeliveryPartnerRepository {
         userId,
         status: "APPROVED",
         commissionPercent,
+        region,
       },
     });
   }
