@@ -15,6 +15,7 @@ import type {
   UserRole,
 } from "@grslearning/shared";
 import { authApi } from "./auth";
+import { api } from "./endpoints";
 import { ApiError } from "./errors";
 
 export const SESSION_QUERY_KEY = ["session", "me"] as const;
@@ -92,8 +93,27 @@ export function useRegisterInstructor() {
 export function useRegisterDeliveryPartner() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: DeliveryPartnerSignupInput) => authApi.registerDeliveryPartner(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY }),
+    // Finish uploads before publishing the new session. Otherwise the signup
+    // form unmounts as soon as /auth/me sees the new account.
+    mutationFn: async ({ input, documents }: {
+      input: DeliveryPartnerSignupInput;
+      documents: { title: string; file: File }[];
+    }) => {
+      await authApi.registerDeliveryPartner(input);
+      const failed: { title: string; message: string }[] = [];
+      for (const document of documents) {
+        try {
+          await api.uploadPartnerDocument(document.title, document.file);
+        } catch (error) {
+          failed.push({ title: document.title, message: error instanceof Error ? error.message : "Upload failed" });
+        }
+      }
+      return { failed };
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["me", "delivery-partner", "application"] });
+      void qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+    },
   });
 }
 

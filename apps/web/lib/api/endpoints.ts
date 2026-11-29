@@ -80,6 +80,7 @@ import type {
   PartnerGrantedCourseDto,
   PartnerInvitationInfoDto,
   PartnerDocumentDto,
+  ReapplyDeliveryPartnerInput,
   ReviewPartnerApplicationInput,
   UpdatePartnerCampaignInput,
   PayoutBalanceDto,
@@ -483,15 +484,15 @@ export const api = {
     apiFetch<ReviewDto>(`/admin/reviews/${reviewId}/status`, { method: "PATCH", body: { action } }),
 
   // delivery partner (self-service)
-  // Only called right after registerDeliveryPartner creates the pending
-  // application — there's no standalone apply endpoint (see
-  // DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2).
+  // Attach to the current pending application after signup or reapplication.
   uploadPartnerDocument: (title: string, file: File) => {
     const form = new FormData();
     form.append("title", title);
     form.append("file", file);
     return apiFetchMultipart<PartnerDocumentDto>("/delivery-partners/apply/docs", form);
   },
+  reapplyDeliveryPartner: (body: ReapplyDeliveryPartnerInput) =>
+    apiFetch<DeliveryPartnerApplicationDto>("/delivery-partners/reapply", { method: "POST", body }),
   myDeliveryPartner: () => apiFetch<DeliveryPartnerDto | null>("/me/delivery-partner"),
   myDeliveryPartnerApplication: () =>
     apiFetch<DeliveryPartnerApplicationDto | null>("/me/delivery-partner/application", { cache: "no-store" }),

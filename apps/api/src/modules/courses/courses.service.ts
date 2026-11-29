@@ -254,7 +254,7 @@ export class CoursesService {
       await this.enrollment.assertOrgAdminCourseNotSuspended(user.id, courseId);
     }
     const userId = user.id;
-    const completedIds = await this.enrollment.completedLessonIds(userId, courseId);
+    const progressionIds = await this.enrollment.progressionLessonIds(userId, courseId);
     if (await this.enrollment.isCourseAccessRevoked(userId, courseId)) {
       throw new ForbiddenException("Access to this course was revoked");
     }
@@ -266,7 +266,7 @@ export class CoursesService {
     );
     const accessibleLessonIds = new Set(
       orderedLessonIds.filter((lessonId) =>
-        isLessonSequentiallyAccessible(orderedLessonIds, completedIds, lessonId),
+        isLessonSequentiallyAccessible(orderedLessonIds, progressionIds, lessonId),
       ),
     );
 

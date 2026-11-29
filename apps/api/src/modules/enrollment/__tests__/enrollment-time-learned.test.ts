@@ -44,6 +44,7 @@ function makeService(repoOverrides: Partial<EnrollmentRepository> = {}) {
     ),
     findCompletedLessonIds: vi.fn().mockResolvedValue([{ lessonId: lesson1 }]),
     findPassedQuizLessons: vi.fn().mockResolvedValue([]),
+    findPendingReviewQuizLessons: vi.fn().mockResolvedValue([]),
     findLessonProgress: vi.fn(),
     uncompleteLessonProgress: vi.fn().mockResolvedValue(undefined),
     upsertLessonProgress: vi.fn().mockResolvedValue(undefined),
@@ -78,7 +79,7 @@ function makeService(repoOverrides: Partial<EnrollmentRepository> = {}) {
       notify: vi.fn(),
       notifyEmailAfterCommit: vi.fn(),
     } as unknown as NotificationsService,
-    { hasPendingRoleApplication: vi.fn().mockResolvedValue(false) } as never,
+    { hasPendingRoleApplication: vi.fn().mockResolvedValue(false), hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false) } as never,
   );
 
   return { service, repo };
@@ -229,6 +230,56 @@ describe("quiz lesson access", () => {
       { lessonId: lesson1, lesson: { section: { courseId } } },
     ] as never);
     await expect(service.assertLessonAccessible(userId, lesson2)).resolves.toBeUndefined();
+  });
+
+  it("unlocks the next lesson after written submission without awarding completion", async () => {
+    const { service, repo } = makeService();
+    vi.mocked(repo.findCompletedLessonIds).mockResolvedValue([
+      { lessonId: lesson1, lesson: { type: "QUIZ" } },
+    ] as never);
+    vi.mocked(repo.findPendingReviewQuizLessons).mockResolvedValue([
+      { lessonId: lesson1, lesson: { section: { courseId } } },
+    ] as never);
+
+    await expect(service.assertLessonAccessible(userId, lesson2)).resolves.toBeUndefined();
+    expect(await service.completedLessonIds(userId, courseId)).toEqual([]);
+    expect(await service.progressionLessonIds(userId, courseId)).toEqual([lesson1]);
+
+    vi.mocked(repo.findPendingReviewQuizLessons).mockResolvedValue([]);
+    await expect(service.assertLessonAccessible(userId, lesson2))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("reports pending written work separately from completed progress", async () => {
+    const { service, repo } = makeService();
+    const laterLessonId = "lesson_3";
+    const row = enrollmentRow([
+      { lessonId: lesson2, completed: true, completedAt: new Date(), lesson: { durationSec: 600, type: "ARTICLE" } },
+    ] as never);
+    row.course.sections[0].lessons = [
+      { id: lesson1, type: "QUIZ", durationSec: 120 },
+      { id: lesson2, type: "ARTICLE", durationSec: 600 },
+      { id: laterLessonId, type: "ARTICLE", durationSec: 600 },
+    ];
+    vi.mocked(repo.findByUserAndCourse).mockResolvedValue(row);
+    vi.mocked(repo.findPendingReviewQuizLessons).mockResolvedValue([
+      { lessonId: lesson1, lesson: { section: { courseId } } },
+    ] as never);
+
+    const dto = await service.getOne(userId, courseId);
+    expect(dto.pendingReviewLessonIds).toEqual([lesson1]);
+    expect(dto.progressionLessonIds).toEqual([lesson2, lesson1]);
+    expect(dto.completedLessonIds).toEqual([]);
+    expect(dto.progressPct).toBe(0);
+    expect(dto.certificate).toBeNull();
+
+    vi.mocked(repo.findLessonAccessContext).mockResolvedValue(
+      lessonAccessContext([lesson1, lesson2, laterLessonId], laterLessonId) as never,
+    );
+    vi.mocked(repo.findCompletedLessonIds).mockResolvedValue([
+      { lessonId: lesson2, lesson: { type: "ARTICLE" } },
+    ] as never);
+    await expect(service.assertLessonAccessible(userId, laterLessonId)).resolves.toBeUndefined();
   });
 
   it("does not show a legacy quiz flag as course completion", async () => {

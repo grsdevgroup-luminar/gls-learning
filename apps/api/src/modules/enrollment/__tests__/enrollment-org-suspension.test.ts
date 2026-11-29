@@ -15,11 +15,13 @@ const lessonId = "lesson_1";
 function makeService(
   repoOverrides: Partial<EnrollmentRepository>,
   hasPendingRoleApplication = vi.fn().mockResolvedValue(false),
+  hasDeliveryPartnerApplicantStatus = vi.fn().mockResolvedValue(false),
 ) {
   const repo = {
     findUserRole: vi.fn().mockResolvedValue({ role: "STUDENT" }),
     hasUnrefundedPurchase: vi.fn().mockResolvedValue(false),
     findPassedQuizLessons: vi.fn().mockResolvedValue([]),
+    findPendingReviewQuizLessons: vi.fn().mockResolvedValue([]),
     ...repoOverrides,
   } as unknown as EnrollmentRepository;
   const config = { get: vi.fn() } as unknown as ConfigService<Env, true>;
@@ -32,7 +34,7 @@ function makeService(
     config,
     alerts,
     notifications,
-    { hasPendingRoleApplication } as never,
+    { hasPendingRoleApplication, hasDeliveryPartnerApplicantStatus } as never,
   );
 }
 
@@ -115,6 +117,19 @@ describe("EnrollmentService org-suspension gating", () => {
   });
 
   describe("enrollFree", () => {
+    it("rejects enrollment after a delivery partner application was rejected", async () => {
+      const findUserRole = vi.fn();
+      const service = makeService(
+        { findUserRole },
+        vi.fn().mockResolvedValue(false),
+        vi.fn().mockResolvedValue(true),
+      );
+
+      await expect(service.enrollFree(userId, courseId)).rejects.toThrow(
+        "Course enrollment is unavailable for delivery partner applicants",
+      );
+      expect(findUserRole).not.toHaveBeenCalled();
+    });
     it("rejects enrollment while an instructor or delivery-partner application is pending", async () => {
       const findUserRole = vi.fn();
       const service = makeService(

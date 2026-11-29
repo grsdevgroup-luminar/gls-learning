@@ -249,6 +249,8 @@ export function NotificationBell({ size = "icon" }: { size?: "icon" | "icon-sm" 
         <PanelFooter href={
           user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED"
             ? "/instructor/notifications"
+            : user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED"
+              ? "/delivery-partner/notifications"
             : notificationsHref(pathname)
         } />
       </DropdownMenuContent>

@@ -56,7 +56,7 @@ export default async function DeliveryPartnerLayout({ children }: { children: Re
   return (
     <PortalShell
       items={approved ? items : []}
-      badge="Delivery Partner"
+      badge={user.role === "DELIVERY_PARTNER" ? "Delivery Partner" : user.deliveryPartnerStatus ? "Applicant" : "Delivery Partner"}
       user={{ name, email, initials: initials(name), avatar: user.avatar ?? null }}
       showBackToSite={false}
     >
