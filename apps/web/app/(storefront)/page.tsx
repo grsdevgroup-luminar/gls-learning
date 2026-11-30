@@ -247,6 +247,7 @@ export default async function HomePage() {
       <SectionGrid title="Popular right now" courses={popular} />
 
       {/* ── Instructors ────────────────────────────────────────── */}
+      {instructors.length > 0 && (
       <Section tinted size="lg">
           <SectionHeading
             eyebrow="Taught by practitioners"
@@ -275,6 +276,7 @@ export default async function HomePage() {
             ))}
           </Stagger>
       </Section>
+      )}
 
       {/* ── Testimonials ───────────────────────────────────────── */}
       {testimonials.length > 0 && (

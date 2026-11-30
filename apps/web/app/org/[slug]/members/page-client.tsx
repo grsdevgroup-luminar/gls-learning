@@ -112,9 +112,10 @@ export default function OrgMembers() {
               <DialogTitle>Invite a member</DialogTitle>
             </DialogHeader>
             <div className="mt-2 space-y-4">
-              <div className="space-y-1">
-                <Label>Email address</Label>
+              <div className="flex flex-col gap-2.5">
+                <Label htmlFor="org-member-invite-email">Email address</Label>
                 <Input
+                  id="org-member-invite-email"
                   type="email"
                   placeholder="colleague@company.com"
                   value={email}
@@ -188,7 +189,7 @@ export default function OrgMembers() {
                     </Avatar>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{m.name}</div>
-                      <div className="truncate text-xs text-muted-foreground">{m.email}</div>
+                      <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                       <div className="mt-1.5 flex items-center gap-2">
                         <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
                           {m.role.toLowerCase()}
@@ -251,13 +252,13 @@ export default function OrgMembers() {
                     {filtered.map((m) => (
                       <TableRow key={m.id}>
                         <TableCell>
-                          <div className="flex items-center gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
                             <Avatar className="h-8 w-8">
                               <AvatarFallback className="text-xs">{initials(m.name)}</AvatarFallback>
                             </Avatar>
-                            <div>
+                            <div className="min-w-0">
                               <div className="text-sm font-medium">{m.name}</div>
-                              <div className="text-xs text-muted-foreground">{m.email}</div>
+                              <div className="max-w-72 text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                             </div>
                           </div>
                         </TableCell>

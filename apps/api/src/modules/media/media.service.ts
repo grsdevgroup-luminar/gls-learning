@@ -422,13 +422,15 @@ export class MediaService {
         lesson.section.courseId,
       );
     }
+    const partnerPreview = userId != null && userRole === "DELIVERY_PARTNER" &&
+      await this.enrollment.canPreviewPartnerCourse(userId, lesson.section.courseId);
 
     if (!lesson.preview) {
       const enrolled =
         !!userId &&
         (await this.enrollment.isEnrolled(userId, lesson.section.courseId));
       const orgAdminAccess = userId != null && userRole === "ORG_ADMIN";
-      if (!enrolled && !orgAdminAccess) throw new ForbiddenException("Enroll to access this lesson");
+      if (!enrolled && !orgAdminAccess && !partnerPreview) throw new ForbiddenException("Enroll to access this lesson");
     }
 
     // Preview lessons remain public for visitors, but an enrolled learner is
@@ -440,6 +442,7 @@ export class MediaService {
     if (
       userId &&
       userRole !== "ORG_ADMIN" &&
+      !partnerPreview &&
       (await this.enrollment.isEnrolled(userId, lesson.section.courseId))
     ) {
       await this.enrollment.assertLessonAccessible(userId, lessonId);

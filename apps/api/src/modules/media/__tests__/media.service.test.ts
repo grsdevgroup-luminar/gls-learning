@@ -99,6 +99,7 @@ function makeService(overrides: {
     assertLessonAccessible: vi.fn().mockResolvedValue(undefined),
     assertOrgAdminCourseNotSuspended: vi.fn().mockResolvedValue(undefined),
     assertOrgAdminAssignedCourseAccess: vi.fn().mockResolvedValue(undefined),
+    canPreviewPartnerCourse: vi.fn().mockResolvedValue(true),
     ...overrides.enrollment,
   } as unknown as EnrollmentService;
 
@@ -310,7 +311,7 @@ describe("MediaService.getPlayback", () => {
     expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
   });
 
-  it("lets an authorized org admin play later lessons without learner sequencing", async () => {
+  it.each(["ORG_ADMIN", "DELIVERY_PARTNER"])("lets an authorized %s preview later lessons without learner sequencing", async (role) => {
     const laterLesson = { ...lesson, preview: false };
     const { service, enrollment } = makeService({
       repo: { findLessonForPlayback: vi.fn().mockResolvedValue(laterLesson) },
@@ -327,11 +328,36 @@ describe("MediaService.getPlayback", () => {
       },
     });
 
-    const result = await service.getPlayback("org_admin_1", "lesson_2", undefined, "ORG_ADMIN");
+    const result = await service.getPlayback("preview_user", "lesson_2", undefined, role);
 
     expect(result.ready).toBe(true);
-    expect(enrollment.assertOrgAdminAssignedCourseAccess).toHaveBeenCalledWith("org_admin_1", "course_1");
+    if (role === "ORG_ADMIN") expect(enrollment.assertOrgAdminAssignedCourseAccess).toHaveBeenCalledWith("preview_user", "course_1");
+    else expect(enrollment.canPreviewPartnerCourse).toHaveBeenCalledWith("preview_user", "course_1");
     expect(enrollment.assertLessonAccessible).not.toHaveBeenCalled();
+  });
+
+  it("does not let an unassigned partner play protected lessons", async () => {
+    const { service, uploads } = makeService({
+      repo: { findLessonForPlayback: vi.fn().mockResolvedValue({ ...lesson, preview: false }) },
+      enrollment: { canPreviewPartnerCourse: vi.fn().mockResolvedValue(false) },
+    });
+    await expect(service.getPlayback("partner_1", "lesson_1", undefined, "DELIVERY_PARTNER"))
+      .rejects.toThrow("Enroll to access this lesson");
+    expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
+  });
+
+  it("keeps normal sequencing for a partner enrolled in an unassigned course", async () => {
+    const { service, enrollment } = makeService({
+      repo: { findLessonForPlayback: vi.fn().mockResolvedValue({ ...lesson, preview: false }) },
+      enrollment: {
+        canPreviewPartnerCourse: vi.fn().mockResolvedValue(false),
+        isEnrolled: vi.fn().mockResolvedValue(true),
+        assertLessonAccessible: vi.fn().mockRejectedValue(new ForbiddenException("Complete previous lesson")),
+      },
+    });
+    await expect(service.getPlayback("partner_1", "lesson_1", undefined, "DELIVERY_PARTNER"))
+      .rejects.toThrow("Complete previous lesson");
+    expect(enrollment.assertLessonAccessible).toHaveBeenCalled();
   });
 
   it("grandfathers lessons with a UID but no Upload row", async () => {

@@ -742,6 +742,8 @@ export const orgApi = {
 // is per-course (see DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §3/§6).
 export const partnerApi = {
   courses: () => api.myDeliveryPartnerCourses(),
+  coursePreview: (courseId: string) =>
+    apiFetch<CourseDetailDto>(`/me/delivery-partner/courses/${encodeURIComponent(courseId)}/preview`),
   invite: (courseAssignmentId: string, email: string) =>
     api.invitePartnerMember(courseAssignmentId, email),
   invitations: (courseAssignmentId: string) =>
