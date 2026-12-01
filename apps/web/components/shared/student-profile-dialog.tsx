@@ -35,7 +35,7 @@ export function StudentProfileDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="student-profile-dialog flex max-h-[min(760px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] sm:min-w-[680px]">
+      <DialogContent className="student-profile-dialog flex max-h-[min(760px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none min-w-0 flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))]">
         <DialogHeader>
           <DialogTitle>Student profile</DialogTitle>
           <DialogDescription>Contact details, learning interests, and engagement overview.</DialogDescription>
@@ -67,7 +67,7 @@ export function ProfileDetails({ student }: { student: AdminStudentProfileDto })
             <h3 className="text-lg font-semibold">{student.name}</h3>
             <Badge variant="outline" className={badge.cls}>{badge.label}</Badge>
           </div>
-          <p className="text-sm text-muted-foreground">{student.email}</p>
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{student.email}</p>
         </div>
       </div>
 
@@ -117,7 +117,7 @@ export function ProfileDetails({ student }: { student: AdminStudentProfileDto })
 }
 
 function Info({ icon: Icon, label, value }: { icon: typeof Mail; label: string; value: string }) {
-  return <div className="rounded-lg border p-3"><Icon className="mb-2 h-4 w-4 text-muted-foreground" /><p className="text-xs text-muted-foreground">{label}</p><p className="truncate text-sm font-medium" title={value}>{value}</p></div>;
+  return <div className="min-w-0 rounded-lg border p-3"><Icon className="mb-2 h-4 w-4 text-muted-foreground" /><p className="text-xs text-muted-foreground">{label}</p><p className="text-sm font-medium [overflow-wrap:anywhere]">{value}</p></div>;
 }
 
 function Metric({ icon: Icon, label, value }: { icon: typeof BookOpen; label: string; value: string | number }) {

@@ -10,7 +10,7 @@ import { DirectInvitesTab } from "./_components/direct-invites-tab";
  *  enrollment channels (a campaign-code purchase, or a direct invite) each
  *  get their own tab. Campaign *management* lives on its own page
  *  (/delivery-partner/campaigns); this page is about the people. */
-export default function PartnerMembers() {
+export default function PartnerMembers({ initialTab = "purchases" }: { initialTab?: "purchases" | "direct-invites" }) {
   const { data: partner, isLoading } = useMyDeliveryPartner();
 
   if (isLoading) return <PartnerPageLoading />;
@@ -24,7 +24,7 @@ export default function PartnerMembers() {
         <p className="text-muted-foreground">Everyone who&apos;s joined through a campaign purchase or a direct invite.</p>
       </div>
 
-      <Tabs defaultValue="purchases" className="flex min-h-0 flex-1 flex-col">
+      <Tabs key={initialTab} defaultValue={initialTab} className="flex min-h-0 flex-1 flex-col">
         <TabsList className="shrink-0">
           <TabsTrigger value="purchases">Purchases</TabsTrigger>
           <TabsTrigger value="direct-invites">Direct invites</TabsTrigger>

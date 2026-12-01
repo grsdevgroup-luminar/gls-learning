@@ -50,4 +50,9 @@ export class CatalogController {
   ) {
     return this.courses.learning(user, courseId);
   }
+
+  @Get("me/delivery-partner/courses/:courseId/preview")
+  partnerPreview(@CurrentUser() user: RequestUser, @Param("courseId") courseId: string) {
+    return this.courses.partnerPreview(user, courseId);
+  }
 }

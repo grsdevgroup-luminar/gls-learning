@@ -688,7 +688,7 @@ export class DeliveryPartnerService {
             event: "DELIVERY_PARTNER_MEMBER_JOINED",
             title: "New member joined",
             body: `${dbUser.name} joined ${current.course.title} through your invite.`,
-            href: "/delivery-partner/courses",
+            href: "/delivery-partner/referrals?tab=direct-invites",
             skipEmail: true,
           },
           tx,
@@ -722,7 +722,7 @@ export class DeliveryPartnerService {
           event: "DELIVERY_PARTNER_INVITE_DECLINED",
           title: "Invitation declined",
           body: `${invite.email} declined the invitation to join ${assignment.course.title}.`,
-          href: "/delivery-partner/courses",
+          href: "/delivery-partner/referrals?tab=direct-invites",
         })
         .catch(() => undefined);
     }
@@ -862,7 +862,7 @@ export class DeliveryPartnerService {
           // The schema requires `note` on a REJECTED review, so this is
           // always the admin's actual reason, never a generic fallback.
           body: approved ? approvedBody : (result.note ?? ""),
-          href: approved ? "/delivery-partner/referrals" : "/partner",
+          href: approved ? "/delivery-partner/campaigns" : "/partner",
         })
         .catch(() => undefined);
     }

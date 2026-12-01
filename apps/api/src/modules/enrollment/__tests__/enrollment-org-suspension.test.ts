@@ -364,3 +364,19 @@ describe("EnrollmentService org-suspension gating", () => {
     });
   });
 });
+
+
+describe("delivery partner preview assignment access", () => {
+  it("allows an approved assigned partner without creating an enrollment", async () => {
+    const findPartnerPreviewAssignment = vi.fn().mockResolvedValue({ id: "assignment_1" });
+    const service = makeService({ findPartnerPreviewAssignment });
+    await expect(service.assertPartnerAssignedCourseAccess(userId, courseId)).resolves.toBeUndefined();
+    expect(findPartnerPreviewAssignment).toHaveBeenCalledWith(courseId, userId);
+  });
+
+  it("rejects missing, removed, or inactive assignments", async () => {
+    const service = makeService({ findPartnerPreviewAssignment: vi.fn().mockResolvedValue(null) });
+    await expect(service.assertPartnerAssignedCourseAccess(userId, courseId)).rejects.toThrow(ForbiddenException);
+    await expect(service.canPreviewPartnerCourse(userId, courseId)).resolves.toBe(false);
+  });
+});

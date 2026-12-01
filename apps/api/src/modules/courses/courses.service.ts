@@ -280,7 +280,13 @@ export class CoursesService {
     return signCourseResourceUrls(detail, this.storage);
   }
 
-  /** Full course content for an authorized organization admin. The caller
+  async partnerPreview(user: RequestUser, courseId: string): Promise<CourseDetailDto> {
+    if (user.role !== "DELIVERY_PARTNER") throw new ForbiddenException("Delivery partner access required");
+    await this.enrollment.assertPartnerAssignedCourseAccess(user.id, courseId);
+    return this.organizationPreview(courseId);
+  }
+
+  /** Full course content for an authorized organization admin or partner. The caller
    * must validate the org assignment first; this method only maps/signs the
    * read-only content and never reads or writes enrollment progress. */
   async organizationPreview(courseId: string): Promise<CourseDetailDto> {

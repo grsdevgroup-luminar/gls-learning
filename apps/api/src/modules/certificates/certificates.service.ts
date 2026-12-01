@@ -15,8 +15,8 @@ export class CertificatesService {
   ) {}
 
   /**
-   * New verification links use the Unique ID; previously issued serial links
-   * remain valid. The lookup is public, but it exposes a learner's name, so
+   * New verification links use the certificate number. Previously issued
+   * Unique ID links remain valid. The lookup is public, but it exposes a learner's name, so
    * nothing else about the
    * account (email, id, other enrolments) is ever returned.
    */
@@ -27,11 +27,10 @@ export class CertificatesService {
   }
 
   async verify(serial: string): Promise<CertificateVerificationDto> {
-    // Unique IDs now have no prefix; still accept previously issued UID- IDs
-    // and certificate numbers that old verification links used.
-    const cert = await this.repo.findByUniqueId(serial) ?? await this.repo.findBySerial(serial);
+    const cert = await this.repo.findBySerial(serial) ?? await this.repo.findByUniqueId(serial);
     if (!cert) {
-      const legacy = await this.repo.findLegacyByUniqueId(serial.trim());
+      const legacy = await this.repo.findLegacyBySerial(serial.trim())
+        ?? await this.repo.findLegacyByUniqueId(serial.trim());
       if (!legacy) throw new NotFoundException("Certificate not found");
       return {
         valid: true,
@@ -48,13 +47,13 @@ export class CertificatesService {
         isoStandard: legacy.standard,
         verificationUrl: certificateVerifyUrl(
           this.config.get("FRONTEND_URL", { infer: true }),
-          legacy.uniqueId,
+          legacy.serial,
         ),
       };
     }
     const verificationUrl = certificateVerifyUrl(
       this.config.get("FRONTEND_URL", { infer: true }),
-      cert.uniqueId,
+      cert.serial,
     );
     return {
       valid: true,

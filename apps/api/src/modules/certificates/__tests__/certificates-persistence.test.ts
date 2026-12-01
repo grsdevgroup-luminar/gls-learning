@@ -28,8 +28,10 @@ const certRow = {
 
 function makeService(repo: Partial<CertificatesRepository>) {
   const repository = {
-    findBySerial: vi.fn().mockResolvedValue(certRow),
-    findByUniqueId: vi.fn().mockResolvedValue(certRow),
+    findBySerial: vi.fn(async (serial: string) => serial === certRow.serial ? certRow : null),
+    findByUniqueId: vi.fn(async (uniqueId: string) => uniqueId === certRow.uniqueId ? certRow : null),
+    findLegacyBySerial: vi.fn().mockResolvedValue(null),
+    findLegacyByUniqueId: vi.fn().mockResolvedValue(null),
     ...repo,
   } as unknown as CertificatesRepository;
 
@@ -52,7 +54,7 @@ function makeService(repo: Partial<CertificatesRepository>) {
 
 describe("CertificatesService persistence after progress changes", () => {
   it("verify resolves a certificate by serial after it would have been retained", async () => {
-    const { service, repository } = makeService({ findByUniqueId: vi.fn().mockResolvedValue(null) });
+    const { service, repository } = makeService({});
 
     const result = await service.verify(certRow.serial);
 
@@ -67,20 +69,21 @@ describe("CertificatesService persistence after progress changes", () => {
       courseNumber: certRow.courseNumber,
       courseStartDate: certRow.enrollment.enrolledAt.toISOString(),
       courseEndDate: certRow.enrollment.completedAt.toISOString(),
-      verificationUrl: `https://app.example/verify/${certRow.uniqueId}`,
+      verificationUrl: `https://app.example/verify/${certRow.serial}`,
       isoStandard: certRow.enrollment.course.isoStandard,
       issuedAt: issuedAt.toISOString(),
     });
   });
 
-  it("verifies by the new Unique ID while retaining legacy certificate numbers", async () => {
+  it("accepts previously issued Unique ID links and returns the certificate-number URL", async () => {
     const { service, repository } = makeService({});
     const result = await service.verify(certRow.uniqueId);
 
     expect(repository.findByUniqueId).toHaveBeenCalledWith(certRow.uniqueId);
-    expect(repository.findBySerial).not.toHaveBeenCalled();
+    expect(repository.findBySerial).toHaveBeenCalledWith(certRow.uniqueId);
     expect(result.serial).toBe(certRow.serial);
     expect(result.uniqueId).toBe(certRow.uniqueId);
+    expect(result.verificationUrl).toBe(`https://app.example/verify/${certRow.serial}`);
   });
 
   it("verifies a new 12-character Unique ID without a prefix", async () => {
@@ -90,9 +93,9 @@ describe("CertificatesService persistence after progress changes", () => {
     });
     const result = await service.verify(shortId);
     expect(repository.findByUniqueId).toHaveBeenCalledWith(shortId);
-    expect(repository.findBySerial).not.toHaveBeenCalled();
+    expect(repository.findBySerial).toHaveBeenCalledWith(shortId);
     expect(result.uniqueId).toBe(shortId);
-    expect(result.verificationUrl).toBe(`https://app.example/verify/${shortId}`);
+    expect(result.verificationUrl).toBe(`https://app.example/verify/${certRow.serial}`);
   });
 
   it("verifies a previous-site Unique ID without an enrollment or PDF", async () => {
@@ -114,7 +117,30 @@ describe("CertificatesService persistence after progress changes", () => {
     const result = await service.verify(legacy.uniqueId);
     expect(repository.findLegacyByUniqueId).toHaveBeenCalledWith(legacy.uniqueId);
     expect(result).toMatchObject({ valid: true, legacy: true, uniqueId: legacy.uniqueId, serial: legacy.serial });
-    expect(result.verificationUrl).toBe(`https://app.example/verify/${legacy.uniqueId}`);
+    expect(result.verificationUrl).toBe(`https://app.example/verify/${encodeURIComponent(legacy.serial)}`);
+  });
+
+  it("verifies a previous-site certificate number and preserves its Unique ID", async () => {
+    const legacy = {
+      serial: "GTRT/G631/01",
+      uniqueId: "477TMC1768-4778671",
+      learnerName: "Example Holder",
+      standard: "ISO 39001:2012",
+      courseNumber: "4778671",
+      courseStartDate: new Date("2026-11-02T00:00:00.000Z"),
+      courseEndDate: new Date("2026-11-06T00:00:00.000Z"),
+      issuedAt: new Date("2026-11-17T00:00:00.000Z"),
+    };
+    const { service, repository } = makeService({
+      findLegacyBySerial: vi.fn().mockResolvedValue(legacy),
+    });
+
+    const result = await service.verify(legacy.serial);
+
+    expect(repository.findLegacyBySerial).toHaveBeenCalledWith(legacy.serial);
+    expect(repository.findLegacyByUniqueId).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ legacy: true, serial: legacy.serial, uniqueId: legacy.uniqueId });
+    expect(result.verificationUrl).toBe(`https://app.example/verify/${encodeURIComponent(legacy.serial)}`);
   });
 
   it("pdf renders for a retained certificate serial", async () => {

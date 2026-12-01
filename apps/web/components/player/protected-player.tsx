@@ -249,8 +249,8 @@ export function ProtectedPlayer({
   if (data?.type === 'ARTICLE') {
     return (
       <div className="rounded-xl border bg-card p-6">
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-          {data.articleContent}
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+          {data.articleContent?.trim() || 'This article has no text. Check the lesson resources below.'}
         </p>
       </div>
     );

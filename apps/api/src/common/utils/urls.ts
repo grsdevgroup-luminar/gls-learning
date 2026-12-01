@@ -14,4 +14,4 @@ export const certificatePdfUrl = (apiBase: string, serial: string) =>
 
 /** Public verification page on the web app (not the API). */
 export const certificateVerifyUrl = (webBase: string, serial: string) =>
-  `${trim(webBase)}/verify/${serial}`;
+  `${trim(webBase)}/verify/${encodeURIComponent(serial)}`;
