@@ -137,16 +137,16 @@ function FooterLink({ href, children }: { href: string; children: React.ReactNod
   );
 }
 
-/** Same destination as the /verify page's search: /verify/{uniqueId}. */
+/** Same destination as the /verify page's search: /verify/{certificate number or legacy Unique ID}. */
 function VerifyBox() {
   const router = useRouter();
-  const [uniqueId, setUniqueId] = useState('');
+  const [certificateId, setCertificateId] = useState('');
   return (
     <form
       className="mt-8 max-w-sm"
       onSubmit={(e) => {
         e.preventDefault();
-        const value = uniqueId.trim();
+        const value = certificateId.trim();
         if (value) router.push(`/verify/${encodeURIComponent(value)}`);
       }}
     >
@@ -157,9 +157,9 @@ function VerifyBox() {
         <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           id="footer-verify"
-          value={uniqueId}
-          onChange={(e) => setUniqueId(e.target.value)}
-          placeholder="Certificate Unique ID"
+          value={certificateId}
+          onChange={(e) => setCertificateId(e.target.value)}
+          placeholder="Certificate ID / Number"
           maxLength={300}
           required
           className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-12 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus-visible:border-primary/60 focus-visible:ring-3 focus-visible:ring-primary/15"
