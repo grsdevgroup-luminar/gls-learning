@@ -73,10 +73,16 @@ export class PricingService {
     const geo = profile ? null : this.geoIp.lookupCountry(opts.ip);
     const country = (profile ?? geo)?.toUpperCase() ?? null;
     const listed = await this.listedRegion(country);
+    // A regional discount needs proof of location (IP matches profile, no
+    // VPN). Failing that never blocks payment — the buyer pays full AUD.
+    // Guests are only previewing; checkout always re-prices signed in.
+    const priced =
+      listed &&
+      (listed.multiplier >= 1 || !opts.userId || this.geoIp.verifyCheckout(opts.ip, profile).allowed);
     return {
       country,
       source: profile ? "profile" : geo ? "geo" : "default",
-      region: listed ? toRow(listed) : await this.baseRegion(),
+      region: priced ? toRow(listed) : await this.baseRegion(),
       display: country ? await this.displayFor(country, listed) : null,
     };
   }

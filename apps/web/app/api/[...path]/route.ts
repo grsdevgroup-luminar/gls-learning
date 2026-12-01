@@ -50,12 +50,18 @@ const CLIENT_IP_HEADERS = new Set([
 
 /**
  * IP of the browser as seen by Railway in front of Next.js — not the web
- * service egress. Only the rightmost public X-Forwarded-For hop is trusted:
- * Railway's edge appends the address it accepted the connection from, while
- * everything to its left is whatever the client sent. cf-connecting-ip is
- * ignored — we are not behind Cloudflare, so anyone could forge it.
+ * service egress. Railway's edge overwrites x-real-ip with the real client
+ * (a client-sent value is discarded), so it wins. The rightmost public
+ * X-Forwarded-For hop can be Railway's own edge (an Amsterdam IP → "NL" for
+ * every visitor), so it is only a fallback. cf-connecting-ip is ignored — we
+ * are not behind Cloudflare, so anyone could forge it.
  */
 function edgeClientIp(request: NextRequest): string | null {
+  const real = request.headers.get("x-real-ip");
+  if (real) {
+    const ip = normalizeIp(real);
+    if (ip && !isPrivateOrLocalIp(ip)) return ip;
+  }
   const xff = request.headers.get("x-forwarded-for");
   if (!xff) return null;
   for (const hop of xff.split(",").reverse()) {

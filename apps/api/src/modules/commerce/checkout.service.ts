@@ -4,7 +4,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from "@nestjs/common";
 import {
   BASE_CURRENCY,
@@ -251,8 +250,6 @@ export class CheckoutService {
         return this.resurrectSession(existing);
       }
     }
-    await this.assertCheckoutLocation(userId, clientIpAddress);
-
     // Never sell a course the user already owns.
     const owned = await this.repo.findOwnedEnrollments(userId, input.courseIds);
     const ownedSet = new Set(owned.map((o) => o.courseId));
@@ -526,34 +523,5 @@ export class CheckoutService {
     }
     await this.repo.markFailedIfPending(order.id, order.userId);
     throw new BadRequestException("This checkout has expired — please check out again");
-  }
-
-  /** Block checkout when VPN/proxy is detected or GeoIP country ≠ profile country. */
-  private async assertCheckoutLocation(
-    userId: string,
-    clientIpAddress: string | null,
-  ): Promise<void> {
-    if (!this.geoIp.checkoutEnabled) return;
-
-    const user = await this.users.findById(userId);
-    const verdict = this.geoIp.verifyCheckout(
-      clientIpAddress,
-      user?.country ?? null,
-    );
-    this.logger.log(
-      `Checkout geo user=${userId} ip=${clientIpAddress ?? "null"} profileCountry=${user?.country ?? "null"} allowed=${verdict.allowed}${verdict.allowed ? "" : ` reason=${verdict.reason}`}`,
-    );
-    if (verdict.allowed) return;
-
-    const message = this.geoIp.messageFor(verdict);
-    if (!message) return;
-
-    if (verdict.reason === "missing_profile_country") {
-      throw new BadRequestException(message);
-    }
-    if (verdict.reason === "verification_unavailable") {
-      throw new ServiceUnavailableException(message);
-    }
-    throw new ForbiddenException(message);
   }
 }
