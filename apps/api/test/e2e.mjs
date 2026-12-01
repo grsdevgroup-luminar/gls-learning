@@ -1,5 +1,6 @@
 // End-to-end feature sweep against a running API.
 // Fixture-only: every mutation targets entities this script creates.
+// The API under test must run with ALLOW_DEV_SIMULATE=true (dev payment simulation).
 const BASE = process.env.BASE ?? "http://localhost:4000/api";
 const ts = Date.now();
 
@@ -395,7 +396,6 @@ async function commerce() {
   let r = await req("GET", "/pricing/regions");
   const regions = Array.isArray(r.json) ? r.json : r.json?.items;
   check("public pricing regions", r.status === 200 && regions?.length > 0, `${r.status} n=${regions?.length}`);
-  state.region = regions?.[0]?.code;
 
   r = await req("GET", "/admin/pricing", { token: state.admin.token });
   check("admin pricing config", r.status === 200, `${r.status}`);
@@ -451,9 +451,19 @@ async function commerce() {
     check("duplicate pricing region rejected", r.status === 409, `${r.status}`);
   }
 
-  r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], regionCode: state.region } });
+  r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id] } });
   check("checkout quote (no coupon)", r.status === 200 || r.status === 201, `${r.status} ${msg(r)}`);
+  check("quote is charged in AUD", r.json?.currency === "AUD", `currency=${r.json?.currency}`);
   state.quoteTotal = r.json?.totalCents ?? r.json?.total;
+
+  // The pricing region is server-resolved; a client regionCode (here the
+  // cheapest-looking tier) must not change the charged price.
+  r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], regionCode: "IN" } });
+  check(
+    "client regionCode is ignored (price unchanged)",
+    r.status < 300 && r.json?.totalCents === state.quoteTotal && r.json?.currency === "AUD",
+    `${r.status} ${state.quoteTotal} -> ${r.json?.totalCents}`,
+  );
 
   // Coupon lifecycle
   const code = `E2E${ts}`;
@@ -465,11 +475,11 @@ async function commerce() {
   state.coupon = r.status === 201 ? code : null;
 
   if (state.coupon) {
-    r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], couponCode: code, regionCode: state.region } });
+    r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], code } });
     const discounted = r.json?.totalCents ?? r.json?.total;
     check("quote applies 50% coupon", r.status < 300 && discounted < state.quoteTotal, `${state.quoteTotal} -> ${discounted}`);
 
-    r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], couponCode: "NOT-A-REAL-COUPON", regionCode: state.region } });
+    r = await req("POST", "/checkout/quote", { token: state.student.token, body: { courseIds: [state.course.id], code: "NOT-A-REAL-COUPON" } });
     check("bogus coupon rejected/ignored", r.status === 400 || r.status === 404 || (r.status < 300 && (r.json?.totalCents ?? r.json?.total) === state.quoteTotal), `${r.status} ${msg(r)}`);
 
     // Featuring is exclusive — remember the current banner coupon so cleanup can restore it.
@@ -485,8 +495,18 @@ async function commerce() {
     check("admin coupon list", r.status === 200, `${r.status}`);
   }
 
+  // A Pay button showing a stale total must never open a payment.
+  r = await req("POST", "/checkout/session", {
+    token: state.student.token,
+    body: { courseIds: [state.course.id], gateway: "STRIPE", expectedTotalCents: (state.quoteTotal ?? 0) + 1, expectedCurrency: "AUD" },
+  });
+  check("checkout session with mismatched expectedTotalCents -> 409", r.status === 409, `${r.status} ${msg(r)}`);
+
   // Checkout session -> order
-  r = await req("POST", "/checkout/session", { token: state.student.token, body: { courseIds: [state.course.id], gateway: "STRIPE", regionCode: state.region } });
+  r = await req("POST", "/checkout/session", {
+    token: state.student.token,
+    body: { courseIds: [state.course.id], gateway: "STRIPE", expectedTotalCents: state.quoteTotal, expectedCurrency: "AUD" },
+  });
   check("checkout session (STRIPE, no key configured)", [200, 201, 500, 503].includes(r.status), `${r.status} ${msg(r)}`);
   state.orderId = r.json?.orderId ?? r.json?.id;
   if (state.orderId) {
@@ -496,6 +516,7 @@ async function commerce() {
     const orders = Array.isArray(r.json) ? r.json : r.json?.items;
     const o = orders?.find((x) => x.id === state.orderId);
     check("order visible in my orders as PAID", r.status === 200 && o?.status === "PAID", `${r.status} status=${o?.status}`);
+    check("order charged in AUD", o?.currency === "AUD", `currency=${o?.currency}`);
   }
 }
 

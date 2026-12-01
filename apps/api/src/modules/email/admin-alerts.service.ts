@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { formatAud, toBaseCents } from "@grslearning/shared";
 import { NotificationPreferencesService } from "../notifications/notification-preferences.service";
 import { AdminAlertsRepository } from "./admin-alerts.repository";
 import { EmailService } from "./email.service";
@@ -9,8 +10,6 @@ export type AdminAlertKey =
   | "newEnrollment"
   | "dailyRevenue"
   | "newReview";
-
-const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /**
  * Sends the alerts behind the admin notification switches. Every send is
@@ -92,13 +91,17 @@ export class AdminAlertsService {
     const start = new Date(end.getTime() - 24 * 3600_000);
 
     const orders = await this.repo.findPaidOrdersBetween(start, end);
-    const gross = orders.reduce((sum, o) => sum + o.totalCents, 0);
+    // Net of partial refunds, legacy USD converted — never mix currencies.
+    const gross = orders.reduce(
+      (sum, o) => sum + toBaseCents(o.totalCents - o.refundedCents, o.currency),
+      0,
+    );
     const enrollments = await this.repo.countEnrollmentsBetween(start, end);
     const signups = await this.repo.countSignupsBetween(start, end);
 
     await this.send("dailyRevenue", "admin_alert_daily_revenue", {
       date: start.toISOString().slice(0, 10),
-      revenue: money(gross),
+      revenue: formatAud(gross),
       order_count: String(orders.length),
       enrollments: String(enrollments),
       signups: String(signups),

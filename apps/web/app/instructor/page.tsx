@@ -9,7 +9,7 @@ import { CourseArt } from "@/components/shared/course-art";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatUsd, compactNumber } from "@/lib/format";
+import { formatAud, compactNumber } from "@/lib/format";
 import {
   BookOpen,
   Users,
@@ -197,7 +197,7 @@ export default function InstructorOverview() {
             <Stat
               icon={DollarSign}
               label="Lifetime earnings"
-              value={formatUsd((profile?.earningsCents ?? 0) / 100).replace(".00", "")}
+              value={formatAud((profile?.earningsCents ?? 0) / 100).replace(".00", "")}
               tint="var(--tint-emerald)"
             />
           </StatStrip>
@@ -307,7 +307,7 @@ function CourseRow({
             <Users className="size-3" /> {compactNumber(course.studentCount)}
           </span>
           <span>
-            {formatUsd(course.basePriceCents / 100).replace(".00", "")}
+            {formatAud(course.basePriceCents / 100).replace(".00", "")}
           </span>
         </div>
       </div>

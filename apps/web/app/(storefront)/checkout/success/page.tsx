@@ -10,7 +10,7 @@ import { useStore } from "@/lib/context/store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, ArrowRight, ReceiptText, PlayCircle, Loader2 } from "lucide-react";
-import { formatUsd } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 
 /** ~60s of 2s polls before giving up on a confirmation that never arrives. */
 const POLL_LIMIT = 30;
@@ -99,7 +99,7 @@ function SuccessContent() {
               <span>
                 Order <span className="font-mono text-xs">{order.id}</span> ·{" "}
                 {order.items.length} course{order.items.length !== 1 && "s"} ·{" "}
-                <span className="font-semibold">{formatUsd(order.totalCents / 100)}</span>{" "}
+                <span className="font-semibold">{formatMoney(order.totalCents / 100, order.currency)} {order.currency}</span>{" "}
                 <span className={order.status === "PAID" ? "text-success" : "text-warning"}>
                   ({order.status})
                 </span>

@@ -101,9 +101,16 @@ export class PayoutsRepository {
     return this.prisma.payout.findUnique({ where: { id } });
   }
 
-  updatePayoutWithPayee(id: string, data: Prisma.PayoutUpdateInput, tx?: Db) {
+  /** With `fromStatus`, the update only applies while the row is still in
+   *  that status (a compare-and-set claim); otherwise Prisma throws P2025. */
+  updatePayoutWithPayee(
+    id: string,
+    data: Prisma.PayoutUpdateInput,
+    tx?: Db,
+    fromStatus?: PayoutStatus,
+  ) {
     return this.db(tx).payout.update({
-      where: { id },
+      where: { id, ...(fromStatus && { status: fromStatus }) },
       data,
       include: { payee: { select: { name: true, email: true } } },
     });

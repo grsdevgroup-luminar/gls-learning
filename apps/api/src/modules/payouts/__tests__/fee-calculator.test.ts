@@ -5,11 +5,11 @@ import {
   calculatePayoutBreakdown,
 } from "../fees/fee-calculator";
 
-const config = { platformFeeBps: 500, minNetCents: 2_500 }; // 5%, $25 min
+const config = { platformFeeBps: 500, minNetCents: 2_500 }; // 5%, A$25 min
 
 describe("calculatePayoutBreakdown", () => {
   it("subtracts platform + Stripe fees from the requested amount", () => {
-    const b = calculatePayoutBreakdown(10_000, config); // $100
+    const b = calculatePayoutBreakdown(10_000, config); // A$100
     // 5% platform = 500, Stripe 0.25% + 25¢ = 25 + 25 = 50 → net 9,450
     expect(b.platformFeeCents).toBe(500);
     expect(b.stripeFeeCents).toBe(STRIPE_FEE_FLAT_CENTS + Math.round((10_000 * STRIPE_FEE_BPS) / 10_000));
@@ -18,7 +18,7 @@ describe("calculatePayoutBreakdown", () => {
   });
 
   it("flags below-minimum results", () => {
-    const b = calculatePayoutBreakdown(1_000, config); // $10
+    const b = calculatePayoutBreakdown(1_000, config); // A$10
     expect(b.meetsMinimum).toBe(false);
   });
 

@@ -8,8 +8,9 @@ import { useStore } from "@/lib/context/store";
 import { useCatalog, useFeaturedCoupon } from "@/lib/api/hooks";
 import { api } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatLocal } from "@/lib/pricing";
-import { formatUsd } from "@/lib/format";
+import { formatLocal, regionalAud } from "@/lib/pricing";
+import { formatMoney } from "@/lib/format";
+import { BASE_CURRENCY } from "@grslearning/shared";
 import { CourseArt } from "@/components/shared/course-art";
 import { Stars } from "@/components/shared/stars";
 import { BestsellerBadge } from "@/components/shared/bestseller-badge";
@@ -21,7 +22,7 @@ import { Trash2, Tag, ShoppingCart, ArrowRight, Check, Wallet, Loader2 } from "l
 import { toast } from "sonner";
 
 export default function CartPage() {
-  const { cart, removeFromCart, region, regionCode, code, setCode, mounted } =
+  const { cart, removeFromCart, region, display, code, setCode, mounted } =
     useStore();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -77,24 +78,27 @@ export default function CartPage() {
   // Server-authoritative pricing: regional adjustment + code (coupon or
   // campaign, the server tells them apart) + credit.
   const { data: quote } = useQuery({
-    queryKey: ["quote", cart.join(","), code ?? "", regionCode, applyCredit],
+    queryKey: ["quote", cart.join(","), code ?? "", region.code, applyCredit],
     queryFn: () =>
       api.quote({
         courseIds: cart,
         code: code ?? undefined,
-        regionCode,
         applyCredit,
       }),
     enabled: mounted && cart.length > 0,
   });
 
-  const lineUsd = (courseId: string) => {
+  // Until the quote lands, preview with the same regional multiplier the
+  // server applies — never the raw base price. Checkout gates Pay on the quote.
+  const currency = quote?.currency ?? BASE_CURRENCY;
+  const money = (amount: number) => formatMoney(amount, currency);
+  const lineAud = (courseId: string) => {
     const line = quote?.lines.find((l) => l.courseId === courseId);
     if (line) return line.priceCents / 100;
     const c = items?.find((i) => i.id === courseId);
-    return c ? c.basePriceCents / 100 : 0;
+    return c ? regionalAud(c.basePriceCents / 100, region) : 0;
   };
-  const fallbackSubtotalCents = items?.reduce((sum, c) => sum + c.basePriceCents, 0) ?? 0;
+  const fallbackSubtotalCents = Math.round((items?.reduce((sum, c) => sum + lineAud(c.id), 0) ?? 0) * 100);
   const subtotalCents = quote?.subtotalCents ?? fallbackSubtotalCents;
   const discountCents = quote?.discountCents ?? 0;
   const creditAppliedCents = quote?.creditAppliedCents ?? 0;
@@ -105,7 +109,7 @@ export default function CartPage() {
   const creditApplied = creditAppliedCents / 100;
   const total = totalCents / 100;
   const originalTotal = items?.reduce(
-    (sum, c) => sum + (c.originalPriceCents ?? c.basePriceCents) / 100,
+    (sum, c) => sum + regionalAud((c.originalPriceCents ?? c.basePriceCents) / 100, region),
     0,
   ) ?? 0;
 
@@ -128,7 +132,6 @@ export default function CartPage() {
       const res = await api.quote({
         courseIds: cart,
         code: candidate,
-        regionCode,
         applyCredit,
       });
       if (res.appliedCode?.valid) {
@@ -175,8 +178,8 @@ export default function CartPage() {
       <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
         <div className="min-w-0 space-y-4">
           {items?.map((c) => {
-            const price = lineUsd(c.id);
-            const original = c.originalPriceCents ? c.originalPriceCents / 100 : undefined;
+            const price = lineAud(c.id);
+            const original = c.originalPriceCents ? regionalAud(c.originalPriceCents / 100, region) : undefined;
             const ineligible =
               quote?.appliedCode?.valid &&
               quote.appliedCode.type === "CAMPAIGN" &&
@@ -208,16 +211,12 @@ export default function CartPage() {
                     </button>
                   </div>
                   <div className="col-span-2 flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 border-t border-border pt-2 text-right sm:col-auto sm:block sm:border-0 sm:pt-0">
-                    <div className="font-bold">
-                      {mounted && region.code !== "US" ? formatLocal(price, region) : formatUsd(price)}
-                    </div>
+                    <div className="font-bold">{money(price)}</div>
                     {original && original > price && (
-                      <div className="text-xs text-muted-foreground line-through">
-                        {mounted && region.code !== "US" ? formatLocal(original, region) : formatUsd(original)}
-                      </div>
+                      <div className="text-xs text-muted-foreground line-through">{money(original)}</div>
                     )}
-                    {mounted && region.code !== "US" && (
-                      <div className="text-[11px] text-muted-foreground">Charged {formatUsd(price)}</div>
+                    {display && (
+                      <div className="text-[11px] text-muted-foreground">≈ {formatLocal(price, display)}</div>
                     )}
                   </div>
                 </CardContent>
@@ -232,8 +231,8 @@ export default function CartPage() {
             <CardContent className="min-w-0 space-y-4 pt-6">
               <p className="rounded-md bg-muted/60 p-2 text-xs text-muted-foreground">
                 {region.multiplier < 1
-                  ? `Regional pricing applied — ${Math.round((1 - region.multiplier) * 100)}% off for ${region.country}.`
-                  : `Standard global pricing applied for ${region.country}.`}
+                  ? `Regional pricing applied — ${Math.round((1 - region.multiplier) * 100)}% off for ${region.country}. Charged in Australian dollars.`
+                  : "Prices are charged in Australian dollars (AUD)."}
               </p>
 
               <Separator />
@@ -297,44 +296,40 @@ export default function CartPage() {
                       Use store credit
                     </span>
                     <span className="font-medium">
-                      {formatUsd(availableCreditCents / 100)} available
+                      {money(availableCreditCents / 100)} available
                     </span>
                   </span>
                 </label>
               )}
 
               <div className="space-y-1.5 text-sm">
-                <Row
-                  label="Original price"
-                  value={mounted && region.code !== "US" ? formatLocal(originalTotal, region) : formatUsd(originalTotal)}
-                  muted
-                  strike
-                />
-                <Row
-                  label="Subtotal"
-                  value={mounted && region.code !== "US" ? formatLocal(subtotal, region) : formatUsd(subtotal)}
-                />
+                {originalTotal > subtotal && (
+                  <Row label="Original price" value={money(originalTotal)} muted strike />
+                )}
+                <Row label="Subtotal" value={money(subtotal)} />
                 {discount > 0 && (
                   <Row
                     label="Discount"
-                    value={`-${mounted && region.code !== "US" ? formatLocal(discount, region) : formatUsd(discount)}`}
+                    value={`-${money(discount)}`}
                     success
                   />
                 )}
                 {creditApplied > 0 && (
                   <Row
                     label="Store credit"
-                    value={`-${mounted && region.code !== "US" ? formatLocal(creditApplied, region) : formatUsd(creditApplied)}`}
+                    value={`-${money(creditApplied)}`}
                     success
                   />
                 )}
                 <Separator className="my-2" />
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-lg font-bold">
                   <span>Total</span>
-                  <span>{mounted && region.code !== "US" ? formatLocal(total, region) : formatUsd(total)}</span>
+                  <span>{money(total)} {currency}</span>
                 </div>
-                {mounted && region.code !== "US" && (
-                  <div className="text-right text-xs text-muted-foreground">Charged {formatUsd(total)}</div>
+                {display && currency === BASE_CURRENCY && (
+                  <div className="text-right text-xs text-muted-foreground">
+                    ≈ {formatLocal(total, display, { precise: true })} · charged in AUD
+                  </div>
                 )}
               </div>
 

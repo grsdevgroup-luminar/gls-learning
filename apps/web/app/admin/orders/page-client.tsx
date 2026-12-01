@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi, type OrderDto } from "@/lib/api/endpoints";
-import { formatUsd } from "@/lib/format";
+import { formatAud, formatMoney } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -168,7 +168,7 @@ export default function AdminOrders() {
       icon: DollarSign,
       label: "Gross revenue",
       value: orderStats
-        ? formatUsd(orderStats.grossPaidCents / 100).replace(".00", "")
+        ? formatAud(orderStats.grossPaidCents / 100).replace(".00", "")
         : "—",
     },
     {
@@ -408,10 +408,10 @@ function OrderRow({
         </span>
       </TableCell>
       <TableCell className="font-medium">
-        {formatUsd(order.totalCents / 100)}
+        {formatMoney(order.totalCents / 100, order.currency)}
         {order.refundedCents > 0 && (
           <div className="text-xs text-muted-foreground">
-            Refunded {formatUsd(order.refundedCents / 100)}
+            Refunded {formatMoney(order.refundedCents / 100, order.currency)}
           </div>
         )}
       </TableCell>
@@ -560,9 +560,9 @@ function RefundDialog({
             )}
             <div className="flex items-center justify-between text-sm">
               <div className="text-muted-foreground">
-                Refundable: {formatUsd(orderRemaining / 100)}{" "}
+                Refundable: {formatMoney(orderRemaining / 100, order.currency)}{" "}
                 <span className="text-xs">
-                  (of {formatUsd(orderPool / 100)})
+                  (of {formatMoney(orderPool / 100, order.currency)})
                 </span>
               </div>
               <Button
@@ -597,15 +597,15 @@ function RefundDialog({
                       <div>
                         <div className="text-sm font-medium">{item.title}</div>
                         <div className="text-xs text-muted-foreground">
-                          Paid {formatUsd(item.priceCents / 100)}
+                          Paid {formatMoney(item.priceCents / 100, order.currency)}
                           {alreadyRefunded > 0 &&
-                            ` · Refunded ${formatUsd(alreadyRefunded / 100)}`}
+                            ` · Refunded ${formatMoney(alreadyRefunded / 100, order.currency)}`}
                           {disabled && " · fully refunded"}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 sm:justify-end">
-                      <span className="text-xs text-muted-foreground">$</span>
+                      <span className="text-xs text-muted-foreground">{order.currency}</span>
                       <Input
                         type="number"
                         inputMode="decimal"
@@ -620,7 +620,7 @@ function RefundDialog({
                         className="h-8 w-24 text-right"
                       />
                       <span className="text-xs text-muted-foreground">
-                        / {formatUsd(remaining / 100)}
+                        / {formatMoney(remaining / 100, order.currency)}
                       </span>
                     </div>
                   </div>
@@ -632,7 +632,7 @@ function RefundDialog({
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Total store credit</span>
                 <span className="text-lg font-bold">
-                  {formatUsd(totalCents / 100)}
+                  {formatMoney(totalCents / 100, order.currency)}
                 </span>
               </div>
               {isFullRemainder ? (
@@ -687,7 +687,7 @@ function RefundDialog({
           >
             {submitting
               ? "Issuing…"
-              : `Grant ${formatUsd(totalCents / 100)} credit`}
+              : `Grant ${formatMoney(totalCents / 100, order?.currency ?? "AUD")} credit`}
           </Button>
         </DialogFooter>
       </DialogContent>

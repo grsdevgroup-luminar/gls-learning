@@ -14,7 +14,7 @@ import type {
   WebhookInput,
   WebhookResult,
 } from "../../interfaces/payment-gateway.interface";
-import type { OrderRow } from "../../types";
+import { toCents, type OrderRow } from "../../types";
 import { gatewaySignal } from "../gateway-timeout";
 
 export type PaypalWebhookBody = {
@@ -22,7 +22,9 @@ export type PaypalWebhookBody = {
   event_type?: string;
   resource?: {
     id?: string;
+    status?: string;
     custom_id?: string;
+    amount?: { currency_code?: string; value?: string };
     purchase_units?: { custom_id?: string }[];
   };
 };
@@ -37,6 +39,7 @@ type PaypalOrderResponse = {
       captures?: {
         id?: string;
         status?: string;
+        custom_id?: string;
         amount?: { currency_code?: string; value?: string };
       }[];
     };
@@ -183,6 +186,8 @@ export class PaypalGateway implements PaymentGateway {
           "Content-Type": "application/json",
           // A double-submitted return URL must not capture twice.
           "PayPal-Request-Id": `capture_${order.id}`,
+          // The default minimal body omits purchase_units[].custom_id.
+          Prefer: "return=representation",
         },
         body: "{}",
       },
@@ -197,9 +202,8 @@ export class PaypalGateway implements PaymentGateway {
   }
 
   /**
-   * Trusts nothing from the PayPal payload beyond what it can check: the
-   * capture must belong to this order and be for the exact amount we asked
-   * for, so a tampered or mismatched order id can never unlock a course.
+   * The capture must belong to this order; the amount and currency are
+   * reported back and checked against the order by PaymentsService.
    */
   private paidFrom(
     json: PaypalOrderResponse,
@@ -211,19 +215,16 @@ export class PaypalGateway implements PaymentGateway {
     );
     if (!capture?.id) return { status: "RESUME" };
 
-    if (unit?.custom_id && unit.custom_id !== order.id)
+    // The minimal capture body carries custom_id on the capture, not the unit.
+    if ((unit?.custom_id ?? capture.custom_id) !== order.id)
       throw new BadRequestException("PayPal capture belongs to another order");
 
-    const expected = (order.totalCents / 100).toFixed(2);
-    if (
-      capture.amount?.value !== expected ||
-      capture.amount?.currency_code !== order.currency
-    )
-      throw new BadRequestException(
-        `PayPal captured ${capture.amount?.currency_code} ${capture.amount?.value}, expected ${order.currency} ${expected}`,
-      );
-
-    return { status: "PAID", providerPaymentId: capture.id };
+    return {
+      status: "PAID",
+      providerPaymentId: capture.id,
+      amountCents: toCents(capture.amount?.value),
+      currency: capture.amount?.currency_code ?? "",
+    };
   }
 
   async refund(order: OrderRow): Promise<void> {
@@ -310,16 +311,19 @@ export class PaypalGateway implements PaymentGateway {
     if (!eventId || !type)
       throw new BadRequestException("Invalid PayPal event");
 
-    const result: WebhookResult = { eventId };
     // Only a completed capture means money moved. CHECKOUT.ORDER.APPROVED
     // fires when the buyer clicks approve and is deliberately ignored —
     // fulfilling on it would hand out the course before anyone was charged.
-    if (type === "PAYMENT.CAPTURE.COMPLETED") {
-      result.orderId =
-        body?.resource?.purchase_units?.[0]?.custom_id ??
-        body?.resource?.custom_id;
-      result.providerPaymentId = body?.resource?.id;
-    }
-    return result;
+    const r = body.resource;
+    const orderId = r?.purchase_units?.[0]?.custom_id ?? r?.custom_id;
+    if (type === "PAYMENT.CAPTURE.COMPLETED" && r?.status === "COMPLETED" && orderId)
+      return {
+        eventId,
+        orderId,
+        providerPaymentId: r.id,
+        amountCents: toCents(r.amount?.value),
+        currency: r.amount?.currency_code ?? "",
+      };
+    return { eventId };
   }
 }

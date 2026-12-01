@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useRegister } from '@/lib/api/session';
-import { useStore } from '@/lib/context/store';
 import { ApiError } from '@/lib/api/errors';
 import { Stagger, Magnetic } from '@/components/shared/motion';
 import { FormField } from '@/components/shared/form-field';
@@ -30,7 +29,6 @@ import { PasswordRequirements } from '@/components/shared/password-requirements'
 
 function SignupForm() {
   const register = useRegister();
-  const { setRegionCode } = useStore();
   const params = useSearchParams();
   // Carried from an org-invite link: prefill the invited email and return to
   // the join page (which auto-claims) after the account is created.
@@ -61,10 +59,6 @@ function SignupForm() {
     setValidationError(null);
     try {
       await register.mutateAsync(result.data);
-      // Pricing regions use ISO alpha-2 codes, which are carried alongside
-      // the country name in the signup selector. Persist it before redirecting
-      // so cart and checkout quote the same selected billing region.
-      if (country) setRegionCode(country);
       toast.success('Account created!', {
         description: 'Welcome to GRS Learning 🎉',
       });
@@ -140,6 +134,9 @@ function SignupForm() {
                 }}
               />
             </div>
+            <p className="text-xs text-muted-foreground">
+              Used for regional pricing. You can&apos;t change it later.
+            </p>
           </FormField>
           <FormField label="Password" htmlFor="signup-password">
             <PasswordInput

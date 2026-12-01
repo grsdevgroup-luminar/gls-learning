@@ -1,4 +1,4 @@
-import type { CourseLevel } from "@grslearning/shared";
+import { BASE_CURRENCY, formatMoney as formatMoneyCents, type CourseLevel } from "@grslearning/shared";
 
 const LEVEL_LABELS: Record<CourseLevel, string> = {
   BEGINNER: "Beginner",
@@ -11,8 +11,15 @@ export function levelLabel(level: CourseLevel): string {
   return LEVEL_LABELS[level];
 }
 
-export function formatUsd(n: number): string {
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Base-currency (AUD) amount in dollars -> "A$1,234.00". */
+export function formatAud(n: number): string {
+  return formatMoney(n, BASE_CURRENCY);
+}
+
+/** Amount in dollars of `currency` -> "A$59.99", or "$59.99" for legacy USD
+ *  rows. Use it for anything that carries its own currency (orders, ledger rows). */
+export function formatMoney(n: number, currency: string): string {
+  return formatMoneyCents(Math.round(n * 100), currency);
 }
 
 export function compactNumber(n: number): string {

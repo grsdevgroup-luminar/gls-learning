@@ -23,9 +23,11 @@ function normalizeIp(raw: string): string {
   return ip.startsWith("::ffff:") ? ip.slice(7) : ip;
 }
 
-function firstPublicHop(header: string | string[] | undefined): string | null {
+/** Rightmost public hop: the one our edge appended. Hops to its left are
+ *  whatever the client chose to send, so never trust the leftmost. */
+function lastPublicHop(header: string | string[] | undefined): string | null {
   if (typeof header !== "string" || !header.trim()) return null;
-  for (const hop of header.split(",")) {
+  for (const hop of header.split(",").reverse()) {
     const ip = normalizeIp(hop);
     if (ip && !isPrivateOrLocalIp(ip)) return ip;
   }
@@ -39,7 +41,13 @@ export const GLS_CLIENT_IP_HEADER = "x-gls-client-ip";
  *
  * Browser → Next `/api` proxy → this API. Railway's public edge overwrites
  * `x-forwarded-for` / `x-real-ip` with the web service egress, so the Next
- * proxy copies the real client onto `x-gls-client-ip`.
+ * proxy copies the real client onto `x-gls-client-ip` (always overwriting any
+ * client-sent copy).
+ *
+ * ponytail: `x-gls-client-ip` is still trusted unauthenticated — anyone who
+ * can reach this API directly (not via the Next proxy) can pick their GeoIP
+ * country. Close it with a shared proxy secret header, or by keeping the API
+ * on Railway private networking only.
  */
 export function clientIp(req: Request): string | null {
   const forwarded = req.headers[GLS_CLIENT_IP_HEADER];
@@ -60,7 +68,7 @@ export function clientIp(req: Request): string | null {
     if (ip && !isPrivateOrLocalIp(ip)) return ip;
   }
 
-  const fromXff = firstPublicHop(req.headers["x-forwarded-for"]);
+  const fromXff = lastPublicHop(req.headers["x-forwarded-for"]);
   if (fromXff) return fromXff;
 
   const direct = req.ip ?? req.socket?.remoteAddress ?? null;

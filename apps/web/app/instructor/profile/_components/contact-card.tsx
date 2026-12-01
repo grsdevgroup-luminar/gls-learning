@@ -10,7 +10,7 @@ import { Reveal, Stagger } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { CountrySelect } from "@/components/shared/country-select";
+import { ProfileCountryField } from "@/components/shared/profile-country-field";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -36,11 +36,13 @@ export function ContactCard() {
     mutationFn: () =>
       apiFetch<void>("/auth/me/profile", {
         method: "PATCH",
-        body: { country: country || null, phone: phone.trim() || null },
+        // A set country is locked server-side; only send it when first setting it.
+        body: { ...(user?.country ? {} : { country: country || null }), phone: phone.trim() || null },
       }),
     onSuccess: () => {
       toast.success("Contact info saved");
       void qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: ["store", "pricing-context"] });
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
@@ -70,9 +72,11 @@ export function ContactCard() {
         </CardHeader>
         <CardContent className="space-y-4">
           <Stagger className="grid gap-4 sm:grid-cols-2" gap={0.05}>
-            <FormField label="Country" hint="Sets your phone's calling code">
-              <CountrySelect value={country} onChange={setCountry} />
-            </FormField>
+            <ProfileCountryField
+              value={user?.country || country}
+              onChange={setCountry}
+              locked={Boolean(user?.country)}
+            />
             <FormField label="Phone" hint="For SMS reminders">
               <PhoneInput country={country} value={phone} onChange={setPhone} />
             </FormField>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "@/lib/api/endpoints";
 import { UpdatePartnerSchema, type UpdatePartnerInput } from "@grslearning/shared";
-import { formatUsd } from "@/lib/format";
+import { formatAud } from "@/lib/format";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -81,13 +81,13 @@ export function PartnersTab() {
   return (
     <>
       <CollapsibleStats
-        summary={`${data?.total ?? "—"} partners · ${totals.referrals} referrals · ${formatUsd(totals.paid / 100)} paid`}
+        summary={`${data?.total ?? "—"} partners · ${totals.referrals} referrals · ${formatAud(totals.paid / 100)} paid`}
       >
         <StatStrip className="grid-cols-2 shrink-0 lg:grid-cols-4">
           <Stat icon={Users} label="Total partners" value={data?.total ?? "—"} tint="var(--tint-indigo)" />
           <Stat icon={Link2} label="Referrals on this page" value={totals.referrals} tint="var(--tint-sky)" />
-          <Stat icon={DollarSign} label="Commissions paid" value={formatUsd(totals.paid / 100)} tint="var(--tint-emerald)" />
-          <Stat icon={DollarSign} label="Pending" value={formatUsd(totals.pending / 100)} tint="var(--tint-amber)" />
+          <Stat icon={DollarSign} label="Commissions paid" value={formatAud(totals.paid / 100)} tint="var(--tint-emerald)" />
+          <Stat icon={DollarSign} label="Pending" value={formatAud(totals.pending / 100)} tint="var(--tint-amber)" />
         </StatStrip>
       </CollapsibleStats>
 
@@ -180,9 +180,9 @@ export function PartnersTab() {
                     </div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <div>{a.referralCount} referral{a.referralCount === 1 ? "" : "s"} · {formatUsd(a.totalEarningsCents / 100)}</div>
+                    <div>{a.referralCount} referral{a.referralCount === 1 ? "" : "s"} · {formatAud(a.totalEarningsCents / 100)}</div>
                     {a.pendingEarningsCents > 0 && (
-                      <div className="text-xs text-muted-foreground">{formatUsd(a.pendingEarningsCents / 100)} pending</div>
+                      <div className="text-xs text-muted-foreground">{formatAud(a.pendingEarningsCents / 100)} pending</div>
                     )}
                   </TableCell>
                   <TableCell>

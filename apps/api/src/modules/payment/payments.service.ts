@@ -1,6 +1,6 @@
 import {
-  BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
@@ -11,6 +11,7 @@ import type { Env } from "../../config/env";
 import { OrdersService } from "../commerce/orders.service";
 import { PaymentGatewayFactory } from "./factory/payment-gateway.factory";
 import type {
+  PaidAmount,
   PendingPaymentResolution,
   WebhookInput,
 } from "./interfaces/payment-gateway.interface";
@@ -19,6 +20,8 @@ import type { OrderRow } from "./types";
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly repo: PaymentsRepository,
@@ -26,8 +29,9 @@ export class PaymentsService {
     private readonly factory: PaymentGatewayFactory,
   ) {}
 
-  private get isProd(): boolean {
-    return this.config.get("NODE_ENV", { infer: true }) === "production";
+  /** Explicit opt-in only (ALLOW_DEV_SIMULATE) — never inferred from NODE_ENV. */
+  private get allowDevSimulate(): boolean {
+    return this.config.get("ALLOW_DEV_SIMULATE", { infer: true }) === true;
   }
 
   private get webOrigin(): string {
@@ -48,10 +52,10 @@ export class PaymentsService {
   ): Promise<CheckoutSessionDto> {
     const impl = this.factory.getGateway(gateway.toLowerCase());
 
-    const devSimulateToken = this.isProd ? undefined : order.id;
+    const devSimulateToken = this.allowDevSimulate ? order.id : undefined;
 
     if (!impl.isConfigured()) {
-      if (this.isProd)
+      if (!this.allowDevSimulate)
         throw new ServiceUnavailableException(
           `${gateway} is not configured on this server`,
         );
@@ -93,7 +97,37 @@ export class PaymentsService {
   /** Inspect a pending provider session before replacing it on a retry. */
   async reconcilePendingPayment(order: OrderRow): Promise<PendingPaymentResolution> {
     const gateway = this.factory.getGateway(order.gateway.toLowerCase());
-    return gateway.reconcilePendingPayment?.(order) ?? { status: "RESUME" };
+    const resolution =
+      (await gateway.reconcilePendingPayment?.(order)) ?? { status: "RESUME" };
+    // A paid session for the wrong amount is never fulfilled; keep the order
+    // pending (not abandoned) so the payment is not lost while ops investigate.
+    if (resolution.status === "PAID" && !this.paidMatchesOrder(order, resolution, "reconcile"))
+      return { status: "RESUME" };
+    return resolution;
+  }
+
+  /**
+   * The one gate between a provider's "paid" and fulfilment: the provider must
+   * have collected exactly order.totalCents in order.currency. Anything else
+   * (tampering, Adaptive Pricing, a stale session) is logged and not fulfilled.
+   */
+  private paidMatchesOrder(
+    order: Pick<OrderRow, "id" | "totalCents" | "currency">,
+    paid: PaidAmount,
+    source: string,
+  ): boolean {
+    if (
+      paid.amountCents === order.totalCents &&
+      paid.currency.toUpperCase() === order.currency.toUpperCase()
+    )
+      return true;
+    // ponytail: log-only; no admin alert key exists for payment mismatches yet.
+    this.logger.error(
+      `PAYMENT AMOUNT MISMATCH (${source}) order=${order.id}: provider reported ` +
+        `${paid.currency} ${paid.amountCents}c, expected ${order.currency} ${order.totalCents}c. ` +
+        `Order NOT fulfilled — investigate and refund/fulfil manually.`,
+    );
+    return false;
   }
 
   /**
@@ -153,29 +187,28 @@ export class PaymentsService {
     const impl = this.factory.getGateway(provider);
     const result = await impl.verifyWebhook(input);
 
-    if (!(await this.recordOnce(provider, result.eventId))) return;
+    if (await this.repo.isWebhookProcessed(provider, result.eventId)) return;
 
-    if (result.orderId)
-      await this.orders.fulfill(result.orderId, result.providerPaymentId);
+    if (result.orderId) {
+      const order = await this.orders.findById(result.orderId);
+      if (!order)
+        this.logger.error(
+          `${provider} webhook ${result.eventId} paid unknown order ${result.orderId}`,
+        );
+      else if (this.paidMatchesOrder(order, result, `${provider} webhook`))
+        await this.orders.fulfill(order.id, result.providerPaymentId);
+    }
 
+    // Only after handling succeeded: a throw above leaves the event
+    // unprocessed so the provider's retry runs it again.
     await this.repo.markWebhookProcessed(provider, result.eventId);
   }
 
-  async devSimulate(orderId: string) {
-    if (this.isProd)
-      throw new BadRequestException("Not available in production");
+  async devSimulate(userId: string, orderId: string) {
+    if (!this.allowDevSimulate) throw new NotFoundException();
+    const order = await this.orders.findById(orderId);
+    if (!order || order.userId !== userId)
+      throw new NotFoundException("Order not found");
     return this.orders.fulfill(orderId, "dev_simulated");
-  }
-
-  private async recordOnce(
-    provider: string,
-    eventId: string,
-  ): Promise<boolean> {
-    try {
-      await this.repo.createWebhookEvent(provider, eventId);
-      return true;
-    } catch {
-      return false;
-    }
   }
 }

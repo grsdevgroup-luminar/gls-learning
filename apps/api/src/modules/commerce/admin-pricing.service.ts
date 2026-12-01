@@ -8,6 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { randomUUID } from "node:crypto";
 import {
+  BASE_CURRENCY,
   DEFAULT_REGION,
   flagFor,
   nameFor,
@@ -21,11 +22,26 @@ import {
   type UpsertTierInput,
 } from "@grslearning/shared";
 import type { Env } from "../../config/env";
-import { fetchUsdRates, rateFromFeed } from "../jobs/fx-feed";
+import { fetchRates, rateFromFeed } from "../jobs/fx-feed";
 import { PricingRepository } from "./pricing.repository";
 
 /** The FX job runs daily; no write in this long means it isn't landing. */
 const FX_STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** The default region is the AUD base and the fallback for every unlisted
+ *  country — its currency, rate and multiplier are fixed. */
+function assertBaseRegion(
+  code: string,
+  next: { currency: string; fxRate: number; multiplier: number },
+): void {
+  if (code !== DEFAULT_REGION) return;
+  if (next.currency.toUpperCase() !== BASE_CURRENCY)
+    throw new BadRequestException(`${code} is the base region; its currency must stay ${BASE_CURRENCY}`);
+  if (next.fxRate !== 1)
+    throw new BadRequestException(`${code} is the base region; its FX rate must stay 1`);
+  if (next.multiplier !== 1)
+    throw new BadRequestException(`${code} is the base region; its multiplier must stay 1`);
+}
 
 @Injectable()
 export class AdminPricingService {
@@ -34,14 +50,17 @@ export class AdminPricingService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** Same feed as the daily FX job — used to prefill a new country's rate. */
+  /** Prefills a new country's rate: the FX job's stored rate, else the live feed. */
   async lookupFxRate(currency: string): Promise<AdminFxRateDto> {
     const code = currency.toUpperCase();
-    if (code === "USD") return { currency: code, rate: 1 };
+    if (code === BASE_CURRENCY) return { currency: code, rate: 1 };
+
+    const stored = await this.repo.findFxRate(code);
+    if (stored) return { currency: code, rate: stored.rate };
 
     let rates: Record<string, unknown>;
     try {
-      rates = await fetchUsdRates(this.config.get("FX_RATES_URL", { infer: true }));
+      rates = await fetchRates(this.config.get("FX_RATES_URL", { infer: true }));
     } catch (err) {
       throw new ServiceUnavailableException(
         `FX feed is unavailable: ${(err as Error).message}`,
@@ -77,9 +96,9 @@ export class AdminPricingService {
           locale: r.locale,
           fxRate: r.fxRate,
           fxUpdatedAt: r.fxUpdatedAt?.toISOString() ?? null,
-          // USD is the base — the job skips it by design, so it's never stale.
+          // AUD is the base — the job skips it by design, so it's never stale.
           fxStale:
-            r.currency !== "USD" &&
+            r.currency !== BASE_CURRENCY &&
             (r.fxUpdatedAt === null ||
               Date.now() - r.fxUpdatedAt.getTime() > FX_STALE_AFTER_MS),
           multiplier: r.multiplier,
@@ -153,6 +172,8 @@ export class AdminPricingService {
       multiplier = tier.multiplier;
     }
 
+    assertBaseRegion(code, { currency: input.currency, fxRate: input.fxRate, multiplier });
+
     await this.repo.createRegion({
       code,
       country,
@@ -162,7 +183,7 @@ export class AdminPricingService {
       locale: input.locale ?? "en-US",
       fxRate: input.fxRate,
       // Same stamp as PATCH — a hand-set rate is fresh until the FX job (or
-      // another edit) replaces it. Leaving this null marks non-USD as stale.
+      // another edit) replaces it. Leaving this null marks non-AUD as stale.
       fxUpdatedAt: new Date(),
       multiplier,
       tierId: input.tierId,
@@ -197,6 +218,11 @@ export class AdminPricingService {
     } else if (!override) {
       multiplier = tier?.multiplier ?? region.multiplier;
     }
+    assertBaseRegion(region.code, {
+      currency: input.currency ?? region.currency,
+      fxRate: input.fxRate ?? region.fxRate,
+      multiplier,
+    });
 
     await this.repo.updateRegion(code, {
       tierId: nextTierId,

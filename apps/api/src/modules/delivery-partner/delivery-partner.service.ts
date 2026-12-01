@@ -12,6 +12,7 @@ import { ulid } from "ulid";
 import {
   campaignStatus,
   eligibleCampaignCourseIds,
+  formatAud,
   parsePartnerCustomFields,
   parsePartnerDocuments,
   partnerCampaignDiscountCents,
@@ -349,6 +350,7 @@ export class DeliveryPartnerService {
       studentName: r.order.user.name,
       courseTitle: r.order.items.map((i) => i.titleSnapshot).join(", "),
       orderTotalCents: r.order.totalCents,
+      currency: r.order.currency,
       commissionCents: r.commissionCents,
       reversedCents: r.reversedCents,
       status: r.status,
@@ -978,18 +980,20 @@ export class DeliveryPartnerService {
   async confirmReferral(orderId: string): Promise<void> {
     const referral = await this.repo.findReferralByOrderId(orderId);
     if (!referral || referral.status !== "PENDING") return;
-    await this.repo.confirmReferralTx(
+    const confirmed = await this.repo.confirmReferralTx(
       orderId,
       referral.partnerId,
       referral.commissionCents,
       referral.order.campaignId,
     );
+    if (!confirmed) return;
     void this.notifications
       .notify({
         userId: referral.partner.userId,
         event: "REFERRAL_CONFIRMED",
         title: "Referral confirmed",
-        body: `A referral you sent just converted — $${(referral.commissionCents / 100).toFixed(2)} commission pending.`,
+        // Commission is always held in AUD (legacy rows converted at cutover).
+        body: `A referral you sent just converted — ${formatAud(referral.commissionCents)} commission pending.`,
         href: "/delivery-partner/referrals",
       })
       .catch(() => undefined);

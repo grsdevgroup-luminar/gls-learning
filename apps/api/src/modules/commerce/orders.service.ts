@@ -4,11 +4,14 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PaymentGateway, Prisma } from "@prisma/client";
-import type {
-  MyOrderStatsDto,
-  OrderDto,
-  Paginated,
-  SearchQuery,
+import {
+  BASE_CURRENCY,
+  formatMoney,
+  toBaseCents,
+  type MyOrderStatsDto,
+  type OrderDto,
+  type Paginated,
+  type SearchQuery,
 } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { receiptPdf } from "../../common/utils/pdf";
@@ -207,27 +210,44 @@ export class OrdersService {
     return this.toDto(updated);
   }
 
+  /** Lifetime spend in AUD: legacy USD orders converted at the cutover rate,
+   *  partial refunds netted out. */
   async myOrderStats(userId: string): Promise<MyOrderStatsDto> {
-    const agg = await this.repo.aggregatePaidByUser(userId);
+    const groups = await this.repo.aggregatePaidByUser(userId);
     return {
-      totalSpentCents: agg._sum.totalCents ?? 0,
-      paidCount: agg._count._all,
+      totalSpentCents: groups.reduce(
+        (sum, g) =>
+          sum +
+          toBaseCents((g._sum.totalCents ?? 0) - (g._sum.refundedCents ?? 0), g.currency),
+        0,
+      ),
+      paidCount: groups.reduce((sum, g) => sum + g._count._all, 0),
     };
   }
 
   /**
-   * Marks an order paid and grants access. Idempotent: re-running on an
-   * already-PAID order is a no-op. This is the ONLY path that creates paid
-   * enrollments — it is invoked exclusively by verified payment webhooks (or
-   * the dev-simulate endpoint).
+   * Marks an order paid and grants access. Idempotent and race-safe: the
+   * PENDING|FAILED → PAID transition is an atomic claim inside the
+   * transaction, so of two concurrent callers (webhook + settle/reconcile)
+   * exactly one runs the side effects; PAID/REFUNDED/PARTIALLY_REFUNDED
+   * orders are a no-op. A FAILED order is claimable so a late real payment on
+   * an abandoned checkout still delivers. This is the ONLY path that creates
+   * paid enrollments — invoked exclusively by verified payment signals (or the
+   * dev-simulate endpoint).
+   *
+   * Balances (earnings, revenue, totalSpent, store credit) are held in AUD;
+   * a pre-cutover USD order is converted with toBaseCents. Instructor
+   * earnings and course revenue are credited at item list price — the
+   * platform absorbs coupon/credit discounts (existing revenue-share policy).
    */
   async fulfill(orderId: string, providerPaymentId?: string): Promise<OrderDto> {
     const order = await this.findById(orderId);
     if (!order) throw new NotFoundException("Order not found");
-    if (order.status === "PAID") return this.toDto(order);
+    if (order.status !== "PENDING" && order.status !== "FAILED") return this.toDto(order);
 
+    const base = (cents: number) => toBaseCents(cents, order.currency);
     const courseNames = order.items.map((i) => i.titleSnapshot).join(", ");
-    const notifyInput: NotifyInput = {
+    let notifyInput: NotifyInput = {
       userId: order.userId,
       event: "ORDER_PAID",
       title: "Payment confirmed",
@@ -235,22 +255,50 @@ export class OrdersService {
       href: "/dashboard/billing",
     };
 
-    await this.prisma.$transaction(async (tx) => {
-      await this.repo.updateOrder(
-        orderId,
-        {
-          status: "PAID",
-          paidAt: new Date(),
-          providerPaymentId: providerPaymentId ?? order.providerPaymentId,
-        },
-        tx,
-      );
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const claim = await this.repo.claimForPayment(orderId, providerPaymentId, tx);
+      if (claim.count === 0) return "noop" as const;
 
-      await this.enrollment.enrollMany(
-        tx,
+      // Every course already paid for through another order (e.g. the buyer
+      // switched gateway, then also completed the abandoned session): keep
+      // the money as AUD store credit instead of silently pocketing it.
+      const courseIds = order.items.map((i) => i.courseId);
+      const paidElsewhere = await this.repo.findCoursesPaidElsewhere(
         order.userId,
-        order.items.map((i) => i.courseId),
+        courseIds,
+        order.id,
+        tx,
       );
+      if (courseIds.every((id) => paidElsewhere.has(id))) {
+        await this.repo.updateOrder(
+          orderId,
+          { status: "REFUNDED", refundedCents: order.totalCents },
+          tx,
+        );
+        if (order.totalCents > 0) {
+          await this.credits.grantDuplicatePayment(
+            {
+              userId: order.userId,
+              amountCents: base(order.totalCents),
+              currency: BASE_CURRENCY,
+              orderId: order.id,
+              comment: `Duplicate payment of ${order.currency} ${(order.totalCents / 100).toFixed(2)} for already-owned course(s) — returned as store credit`,
+            },
+            tx,
+          );
+        }
+        notifyInput = {
+          userId: order.userId,
+          event: "ORDER_REFUNDED",
+          title: "Duplicate payment credited",
+          body: `You already own ${courseNames}, so your payment of ${formatMoney(order.totalCents, order.currency)} was added to your store credit.`,
+          href: "/dashboard/credits",
+        };
+        await this.notifications.notify(notifyInput, tx);
+        return "duplicate" as const;
+      }
+
+      await this.enrollment.enrollMany(tx, order.userId, courseIds);
 
       // In-app write only — enqueuing the email here (inside the transaction)
       // risks a send before/without a commit, since BullMQ writes to Redis
@@ -260,12 +308,12 @@ export class OrdersService {
       for (const item of order.items) {
         const course = await this.repo.incrementCourseRevenue(
           item.courseId,
-          item.priceCents,
+          base(item.priceCents),
           tx,
         );
         await this.repo.incrementInstructorEarnings(
           course.instructorId,
-          item.priceCents,
+          base(item.priceCents),
           tx,
         );
         // In-app only (P3, no email) — see NOTIFICATION_SYSTEM_PLAN.md's
@@ -291,7 +339,7 @@ export class OrdersService {
         {
           event: "ORDER_NEW_PURCHASE",
           title: "New course purchase",
-          body: `A student purchased ${courseNames} for $${(order.totalCents / 100).toFixed(2)}.`,
+          body: `A student purchased ${courseNames} for ${formatMoney(order.totalCents, order.currency)}.`,
           href: "/admin/orders",
           skipEmail: true,
         },
@@ -300,7 +348,7 @@ export class OrdersService {
 
       await this.repo.incrementStudentTotalSpent(
         order.userId,
-        order.totalCents,
+        base(order.totalCents),
         tx,
       );
 
@@ -316,45 +364,45 @@ export class OrdersService {
         );
       }
 
-      // Debit store credit in the same tx as the PENDING→PAID transition, so a
-      // rollback keeps the ledger in sync with the order. If the balance
-      // shifted between quote and fulfillment (extremely narrow window since
-      // gateway callbacks serialize per order), we cap the spend at whatever
-      // is currently available — never let SUM(amountCents) go negative.
+      // Debit store credit in the same tx as the →PAID transition, so a
+      // rollback keeps the ledger in sync with the order. Credit is held in
+      // AUD only. Always debit the FULL amount the order was discounted by:
+      // capping at the current balance let a FAILED order paid late (its
+      // gateway session still open) ride on credit another order already
+      // spent. A shortfall leaves a negative balance — a debt that future
+      // grants pay down; checkout's availableCredit floors it at 0.
       if (order.creditAppliedCents > 0) {
-        const currentBalance = await this.credits.getBalance(
-          order.userId,
-          order.currency,
+        await this.credits.spendAtCheckout(
+          {
+            userId: order.userId,
+            amountCents: base(order.creditAppliedCents),
+            currency: BASE_CURRENCY,
+            orderId: order.id,
+          },
           tx,
         );
-        const spend = Math.min(currentBalance, order.creditAppliedCents);
-        if (spend > 0) {
-          await this.credits.spendAtCheckout(
-            {
-              userId: order.userId,
-              amountCents: spend,
-              currency: order.currency,
-              orderId: order.id,
-            },
-            tx,
-          );
-        }
       }
 
       // Payment settled — the cart that produced this order is no longer valid.
       // Same transaction as fulfilment so a rollback keeps the cart intact.
       await this.cart.resetOnFulfilled(order.userId, tx);
+      return "paid" as const;
     });
 
+    if (outcome === "noop") {
+      const current = await this.findById(orderId);
+      return this.toDto(current!);
+    }
+
     // Credit any attributed delivery-partner referral now that payment succeeded.
-    await this.deliveryPartners.confirmReferral(orderId);
+    if (outcome === "paid") await this.deliveryPartners.confirmReferral(orderId);
 
     const updated = await this.findById(orderId);
 
-    // Receipt email and the ORDER_PAID notification email — both fire-and-
-    // forget now that the transaction has actually committed: the purchase is
-    // already complete and neither send failing should turn a paid order into
-    // an error response.
+    // Receipt email and the notification email — both fire-and-forget now
+    // that the transaction has actually committed: the purchase is already
+    // complete and neither send failing should turn a paid order into an
+    // error response. (emailReceipt skips non-PAID orders.)
     void this.emailReceipt(orderId).catch(() => undefined);
     void this.notifications.notifyEmailAfterCommit(notifyInput).catch(() => undefined);
 

@@ -4,14 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { MAX_PAGE_SIZE } from "@grslearning/shared";
+import { BASE_CURRENCY, MAX_PAGE_SIZE } from "@grslearning/shared";
 import { useStore } from "@/lib/context/store";
 import { api } from "@/lib/api/endpoints";
-import { getApiErrorMessage } from "@/lib/api/errors";
+import { ApiError, getApiErrorMessage } from "@/lib/api/errors";
 import { useSession } from "@/lib/api/session";
 import { qk } from "@/lib/api/query-keys";
-import { formatLocal } from "@/lib/pricing";
-import { formatUsd } from "@/lib/format";
+import { formatLocal, formatRateDate, regionalAud } from "@/lib/pricing";
+import { formatMoney } from "@/lib/format";
 import { toast } from "sonner";
 import { CourseArt } from "@/components/shared/course-art";
 import { Reveal, Stagger, StaggerItem, Magnetic } from "@/components/shared/motion";
@@ -51,7 +51,7 @@ function gatewayToMethod(gateway: string): string {
 }
 
 export default function CheckoutPage() {
-  const { cart, cartLoading, region, regionCode, code, clearCart, mounted } = useStore();
+  const { cart, cartLoading, region, display, code, clearCart, mounted } = useStore();
   const { user, isLoading: sessionLoading } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -59,6 +59,9 @@ export default function CheckoutPage() {
   const [method, setMethod] = useState("stripe");
   const [processing, setProcessing] = useState(false);
   const [applyCredit, setApplyCredit] = useState(false);
+  // Bumped when the server rejects a stale total (409) so the retry gets a
+  // fresh Idempotency-Key instead of replaying the rejected attempt.
+  const [attempt, setAttempt] = useState(0);
   // Guards against duplicate submissions from StrictMode double-invoke, rapid
   // clicks that outrun `processing` state flips, and unmount/remount races.
   const inFlightRef = useRef<string | null>(null);
@@ -126,24 +129,31 @@ export default function CheckoutPage() {
   // Authoritative totals come from the server quote (PPP + code + credit
   // recomputed there — availableCreditCents is also returned so we can
   // render the toggle).
-  const { data: quote } = useQuery({
-    queryKey: ["quote", cart.join(","), code ?? "", regionCode, applyCredit],
+  // The region is resolved server-side; region.code is only in the key so the
+  // quote refetches when the pricing context changes (e.g. after login).
+  const {
+    data: quote,
+    isFetching: quoteFetching,
+    refetch: refetchQuote,
+  } = useQuery({
+    queryKey: ["quote", cart.join(","), code ?? "", region.code, applyCredit],
     queryFn: () =>
       api.quote({
         courseIds: cart,
         code: code ?? undefined,
-        regionCode,
         applyCredit,
       }),
     enabled: mounted && cart.length > 0 && !isResumeCheckout,
   });
-  const lineUsd = (courseId: string) => {
+  // Pay only against a quote loaded for exactly the current inputs.
+  const quoteReady = isResumeCheckout || (!!quote && !quoteFetching);
+  const lineAud = (courseId: string) => {
     const line = quote?.lines.find((l) => l.courseId === courseId);
     if (line) return line.priceCents / 100;
     const c = items?.find((i) => i.id === courseId);
-    return c ? c.basePriceCents / 100 : 0;
+    return c ? regionalAud(c.basePriceCents / 100, region) : 0;
   };
-  const fallbackSubtotalCents = items?.reduce((sum, c) => sum + c.basePriceCents, 0) ?? 0;
+  const fallbackSubtotalCents = Math.round((items?.reduce((sum, c) => sum + lineAud(c.id), 0) ?? 0) * 100);
   const subtotalCents = isResumeCheckout
     ? resumeOrder!.subtotalCents
     : (quote?.subtotalCents ?? fallbackSubtotalCents);
@@ -157,8 +167,9 @@ export default function CheckoutPage() {
     : (quote?.totalCents ?? Math.max(0, subtotalCents - discountCents - creditAppliedCents));
   const subtotal = subtotalCents / 100;
   const discount = discountCents / 100;
-  const showLocal = mounted && !isResumeCheckout && region.code !== "US";
-  const money = (amount: number) => (showLocal ? formatLocal(amount, region) : formatUsd(amount));
+  // Legacy pending orders may be USD; everything new is AUD.
+  const currency = isResumeCheckout ? resumeOrder!.currency : (quote?.currency ?? BASE_CURRENCY);
+  const money = (amount: number) => formatMoney(amount, currency);
   const creditApplied = creditAppliedCents / 100;
   const total = totalCents / 100;
 
@@ -171,11 +182,11 @@ export default function CheckoutPage() {
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? `co_${crypto.randomUUID()}`
         : `co_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-    [cart.join(","), code, selectedMethod, regionCode, applyCredit],
+    [cart.join(","), code, selectedMethod, region.code, applyCredit, attempt],
   );
 
   async function pay() {
-    if (!isResumeCheckout && !selectedMethod) return;
+    if (!isResumeCheckout && (!selectedMethod || !quote || !quoteReady)) return;
     const checkoutPath = resumeOrderId ? `/checkout?order=${resumeOrderId}` : "/checkout";
     if (!user) {
       router.push(`/login?next=${encodeURIComponent(checkoutPath)}`);
@@ -195,8 +206,10 @@ export default function CheckoutPage() {
         {
           courseIds: cart,
           code: code ?? undefined,
-          regionCode,
           applyCredit,
+          // The server rejects with 409 if this no longer matches its price.
+          expectedTotalCents: quote!.totalCents,
+          expectedCurrency: quote!.currency,
           gateway:
             selectedMethod === "paypal"
               ? "PAYPAL"
@@ -230,6 +243,16 @@ export default function CheckoutPage() {
       clearCart();
       router.push(`/checkout/success?order=${session.orderId}`);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        toast.error("Prices updated — please review", {
+          description: "Your total changed since this page loaded. Check it, then pay again.",
+        });
+        setAttempt((n) => n + 1);
+        void refetchQuote();
+        inFlightRef.current = null;
+        setProcessing(false);
+        return;
+      }
       toast.error(
         err instanceof DOMException && err.name === "TimeoutError"
           ? "The payment provider is taking too long to respond. Please try again."
@@ -338,14 +361,19 @@ export default function CheckoutPage() {
                       <Globe2 className="size-4" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="font-semibold leading-tight">Billing region</h2>
-                      <p className="break-words text-xs text-muted-foreground">{region.country} · {region.currency}</p>
+                      <h2 className="font-semibold leading-tight">Billing currency</h2>
+                      <p className="break-words text-xs text-muted-foreground">
+                        Charged in Australian dollars (A$){display && ` · estimates in ${display.currency}`}
+                      </p>
                     </div>
                   </div>
                 </div>
                 <Separator />
                 <p className="text-sm text-muted-foreground">
-                  Pricing is adjusted for your region. Your name, email and billing
+                  {region.multiplier < 1
+                    ? `Regional pricing for ${region.country} is applied. `
+                    : ""}
+                  Your name, email and billing
                   address are collected securely by the payment provider on the next
                   step — we never see or store them.
                 </p>
@@ -457,7 +485,7 @@ export default function CheckoutPage() {
                           <div className="min-w-0 flex-1">
                             <div className="line-clamp-2 break-words text-sm font-medium">{line.title}</div>
                           </div>
-                          <div className="col-span-2 justify-self-end text-sm font-semibold sm:col-auto">{formatUsd(line.priceCents / 100)}</div>
+                          <div className="col-span-2 justify-self-end text-sm font-semibold sm:col-auto">{money(line.priceCents / 100)}</div>
                         </div>
                       ))
                     : items?.map((c) => {
@@ -476,12 +504,7 @@ export default function CheckoutPage() {
                           )}
                         </div>
                         <div className="col-span-2 justify-self-end text-right text-sm font-semibold sm:col-auto">
-                          <div>{money(lineUsd(c.id))}</div>
-                          {showLocal && (
-                            <div className="text-[11px] font-normal text-muted-foreground">
-                              Charged {formatUsd(lineUsd(c.id))}
-                            </div>
-                          )}
+                          <div>{money(lineAud(c.id))}</div>
                         </div>
                       </div>
                     );
@@ -502,7 +525,7 @@ export default function CheckoutPage() {
                         Apply my store credit
                       </span>
                       <span className="font-medium">
-                        {formatUsd(availableCreditCents / 100)} available
+                        {money(availableCreditCents / 100)} available
                       </span>
                     </span>
                   </label>
@@ -524,12 +547,20 @@ export default function CheckoutPage() {
                     </div>
                   )}
                   <Separator className="my-2" />
-                  <div className="flex min-w-0 flex-wrap justify-between gap-2 text-lg font-bold"><span>Total</span><span>{money(total)}</span></div>
-                  {showLocal && (
-                    <div className="text-right text-xs text-muted-foreground">
-                      Charged {formatUsd(total)}
+                  <div className="flex min-w-0 flex-wrap justify-between gap-2 text-lg font-bold"><span>Total</span><span>{money(total)} {currency}</span></div>
+                  {display && quoteReady && currency === BASE_CURRENCY && (
+                    <div className="space-y-0.5 text-right text-xs text-muted-foreground">
+                      <div className="font-medium text-foreground/80">
+                        ≈ {formatLocal(total, display, { precise: true })}
+                      </div>
+                      <div>
+                        1 AUD = {display.fxRate.toFixed(4)} {display.currency} · rate of {formatRateDate(display.asOf)}
+                      </div>
                     </div>
                   )}
+                  <p className="pt-1 text-xs text-muted-foreground">
+                    You&apos;ll be charged in {currency === BASE_CURRENCY ? "Australian dollars" : currency}. Your bank sets the final conversion rate and may add fees.
+                  </p>
                 </div>
 
                 <Magnetic strength={0.12} className="flex w-full">
@@ -537,9 +568,11 @@ export default function CheckoutPage() {
                     className="sheen w-full"
                     size="lg"
                     onClick={pay}
-                    disabled={processing || !selectedMethod || gatewaysLoading || gatewaysError}
+                    disabled={processing || !selectedMethod || gatewaysLoading || gatewaysError || !quoteReady}
                   >
-                    {processing ? <><Loader2 className="animate-spin" /> Processing…</> : <><Lock /> Pay {formatUsd(total)}</>}
+                    {processing ? <><Loader2 className="animate-spin" /> Processing…</>
+                      : !quoteReady ? <><Loader2 className="animate-spin" /> Updating price…</>
+                      : <><Lock /> Pay {money(total)} {currency}</>}
                   </Button>
                 </Magnetic>
                 <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">

@@ -63,7 +63,7 @@ import type {
   QuizSubmissionSummaryDto,
   QuizSubmissionDetailDto,
   QuoteDto,
-  RegionRow,
+  PricingContextDto,
   ReminderLogDto,
   ReviewDto,
   AdminDeliveryPartnerApplicationQuery,
@@ -218,10 +218,9 @@ export const api = {
       body: input,
     }),
 
-  // pricing regions (public; FX rates refreshed daily by the API's fx job)
-  regions: () => apiFetch<RegionRow[]>("/pricing/regions"),
-  /** ISO country for this request when it is a pricing region; null otherwise. */
-  geoCountry: () => apiFetch<{ country: string | null }>("/pricing/geo"),
+  // pricing context for this visitor (public; the signed-in user's profile
+  // country decides, else GeoIP — resolved server-side, never client-chosen)
+  pricingContext: () => apiFetch<PricingContextDto>("/pricing/context"),
 
   // enrollment / progress
   myEnrollments: () => apiFetch<EnrollmentDto[]>("/me/enrollments"),

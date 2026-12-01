@@ -25,34 +25,37 @@ async function main() {
     { id: "t2", name: "Tier 2 — Middle income", multiplier: 0.7, countries: ["Brazil", "Mexico", "Turkey", "Thailand", "South Africa"] },
     { id: "t3", name: "Tier 3 — Emerging", multiplier: 0.45, countries: ["India", "Bangladesh", "Nigeria", "Pakistan", "Egypt"] },
   ];
+  // fxRate = AUD -> local (AUD is the base currency; display estimate only). The
+  // daily FX job overwrites these; values are the old USD rates / 1.511942.
   const regions = [
-    { code: "US", country: "United States", flag: "🇺🇸", currency: "USD", symbol: "$", locale: "en-US", fxRate: 1, multiplier: 1, tierId: "t1" },
-    { code: "GB", country: "United Kingdom", flag: "🇬🇧", currency: "GBP", symbol: "£", locale: "en-GB", fxRate: 0.79, multiplier: 1, tierId: "t1" },
-    { code: "DE", country: "Germany", flag: "🇩🇪", currency: "EUR", symbol: "€", locale: "de-DE", fxRate: 0.92, multiplier: 1, tierId: "t1" },
-    { code: "CA", country: "Canada", flag: "🇨🇦", currency: "CAD", symbol: "C$", locale: "en-CA", fxRate: 1.37, multiplier: 1, tierId: "t1" },
-    { code: "AU", country: "Australia", flag: "🇦🇺", currency: "AUD", symbol: "A$", locale: "en-AU", fxRate: 1.51, multiplier: 1, tierId: "t1" },
-    { code: "JP", country: "Japan", flag: "🇯🇵", currency: "JPY", symbol: "¥", locale: "ja-JP", fxRate: 157, multiplier: 1, tierId: "t1" },
-    { code: "BR", country: "Brazil", flag: "🇧🇷", currency: "BRL", symbol: "R$", locale: "pt-BR", fxRate: 5.42, multiplier: 0.7, tierId: "t2" },
-    { code: "MX", country: "Mexico", flag: "🇲🇽", currency: "MXN", symbol: "MX$", locale: "es-MX", fxRate: 17.1, multiplier: 0.7, tierId: "t2" },
-    { code: "TR", country: "Turkey", flag: "🇹🇷", currency: "TRY", symbol: "₺", locale: "tr-TR", fxRate: 32.5, multiplier: 0.7, tierId: "t2" },
-    { code: "ZA", country: "South Africa", flag: "🇿🇦", currency: "ZAR", symbol: "R", locale: "en-ZA", fxRate: 18.4, multiplier: 0.7, tierId: "t2" },
-    { code: "TH", country: "Thailand", flag: "🇹🇭", currency: "THB", symbol: "฿", locale: "th-TH", fxRate: 36.5, multiplier: 0.7, tierId: "t2" },
-    { code: "IN", country: "India", flag: "🇮🇳", currency: "INR", symbol: "₹", locale: "en-IN", fxRate: 83.2, multiplier: 0.35, tierId: "t3", override: true },
-    { code: "BD", country: "Bangladesh", flag: "🇧🇩", currency: "BDT", symbol: "৳", locale: "bn-BD", fxRate: 117, multiplier: 0.45, tierId: "t3" },
-    { code: "NG", country: "Nigeria", flag: "🇳🇬", currency: "NGN", symbol: "₦", locale: "en-NG", fxRate: 1480, multiplier: 0.45, tierId: "t3" },
-    { code: "PK", country: "Pakistan", flag: "🇵🇰", currency: "PKR", symbol: "₨", locale: "ur-PK", fxRate: 278, multiplier: 0.45, tierId: "t3" },
-    { code: "EG", country: "Egypt", flag: "🇪🇬", currency: "EGP", symbol: "E£", locale: "ar-EG", fxRate: 48.5, multiplier: 0.45, tierId: "t3" },
+    { code: "AU", country: "Australia", flag: "🇦🇺", currency: "AUD", symbol: "A$", locale: "en-AU", fxRate: 1, multiplier: 1, tierId: "t1" },
+    { code: "US", country: "United States", flag: "🇺🇸", currency: "USD", symbol: "$", locale: "en-US", fxRate: 0.6614, multiplier: 1, tierId: "t1" },
+    { code: "GB", country: "United Kingdom", flag: "🇬🇧", currency: "GBP", symbol: "£", locale: "en-GB", fxRate: 0.5225, multiplier: 1, tierId: "t1" },
+    { code: "DE", country: "Germany", flag: "🇩🇪", currency: "EUR", symbol: "€", locale: "de-DE", fxRate: 0.6085, multiplier: 1, tierId: "t1" },
+    { code: "CA", country: "Canada", flag: "🇨🇦", currency: "CAD", symbol: "C$", locale: "en-CA", fxRate: 0.9061, multiplier: 1, tierId: "t1" },
+    { code: "JP", country: "Japan", flag: "🇯🇵", currency: "JPY", symbol: "¥", locale: "ja-JP", fxRate: 103.8, multiplier: 1, tierId: "t1" },
+    { code: "BR", country: "Brazil", flag: "🇧🇷", currency: "BRL", symbol: "R$", locale: "pt-BR", fxRate: 3.585, multiplier: 0.7, tierId: "t2" },
+    { code: "MX", country: "Mexico", flag: "🇲🇽", currency: "MXN", symbol: "MX$", locale: "es-MX", fxRate: 11.31, multiplier: 0.7, tierId: "t2" },
+    { code: "TR", country: "Turkey", flag: "🇹🇷", currency: "TRY", symbol: "₺", locale: "tr-TR", fxRate: 21.5, multiplier: 0.7, tierId: "t2" },
+    { code: "ZA", country: "South Africa", flag: "🇿🇦", currency: "ZAR", symbol: "R", locale: "en-ZA", fxRate: 12.17, multiplier: 0.7, tierId: "t2" },
+    { code: "TH", country: "Thailand", flag: "🇹🇭", currency: "THB", symbol: "฿", locale: "th-TH", fxRate: 24.14, multiplier: 0.7, tierId: "t2" },
+    { code: "IN", country: "India", flag: "🇮🇳", currency: "INR", symbol: "₹", locale: "en-IN", fxRate: 55.03, multiplier: 0.35, tierId: "t3", override: true },
+    { code: "BD", country: "Bangladesh", flag: "🇧🇩", currency: "BDT", symbol: "৳", locale: "bn-BD", fxRate: 77.38, multiplier: 0.45, tierId: "t3" },
+    { code: "NG", country: "Nigeria", flag: "🇳🇬", currency: "NGN", symbol: "₦", locale: "en-NG", fxRate: 978.9, multiplier: 0.45, tierId: "t3" },
+    { code: "PK", country: "Pakistan", flag: "🇵🇰", currency: "PKR", symbol: "₨", locale: "ur-PK", fxRate: 183.9, multiplier: 0.45, tierId: "t3" },
+    { code: "EG", country: "Egypt", flag: "🇪🇬", currency: "EGP", symbol: "E£", locale: "ar-EG", fxRate: 32.08, multiplier: 0.45, tierId: "t3" },
   ];
   const countryOverrides = [
     { country: "Bangladesh", flag: "🇧🇩", type: "flat_percent", flatPercent: 45 },
     { country: "India", flag: "🇮🇳", type: "flat_percent", flatPercent: 35 },
   ];
+  // Create-only: a reseed must never clobber live FX rates or admin tier edits.
   for (const t of pricingTiers)
-    await prisma.pricingTier.upsert({ where: { id: t.id }, update: t, create: t });
+    await prisma.pricingTier.upsert({ where: { id: t.id }, update: {}, create: t });
   for (const r of regions)
-    await prisma.region.upsert({ where: { code: r.code }, update: r, create: r });
+    await prisma.region.upsert({ where: { code: r.code }, update: {}, create: r });
   for (const o of countryOverrides)
-    await prisma.countryOverride.upsert({ where: { country: o.country }, update: o, create: o });
+    await prisma.countryOverride.upsert({ where: { country: o.country }, update: {}, create: o });
 
   // ── Automation rules ──
   for (const r of mockRules) {

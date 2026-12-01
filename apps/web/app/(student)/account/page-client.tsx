@@ -14,7 +14,7 @@ import { api } from "@/lib/api/endpoints";
 import { useSession, SESSION_QUERY_KEY } from "@/lib/api/session";
 import { apiFetch, apiFetchMultipart } from "@/lib/api/client";
 import { initials } from "@/lib/format";
-import { CountrySelect } from "@/components/shared/country-select";
+import { ProfileCountryField } from "@/components/shared/profile-country-field";
 import { PhoneInput } from "@/components/shared/phone-input";
 import {
   Card,
@@ -124,12 +124,14 @@ export default function AccountPage() {
         method: "PATCH",
         body: {
           name: name.trim(),
-          country: country || null,
+          // A set country is locked server-side; only send it when first setting it.
+          ...(user?.country ? {} : { country: country || null }),
           phone: phone.trim() || null,
         },
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: ["store", "pricing-context"] });
       toast.success("Profile saved");
     },
     onError: (err: Error) => {
@@ -281,9 +283,11 @@ export default function AccountPage() {
                   className="cursor-not-allowed opacity-60"
                 />
               </FormField>
-              <FormField label="Country" hint="Sets your phone's calling code">
-                <CountrySelect value={country} onChange={setCountry} />
-              </FormField>
+              <ProfileCountryField
+                value={user?.country || country}
+                onChange={setCountry}
+                locked={Boolean(user?.country)}
+              />
               {/* SMS reminder destination is paused; keep the profile phone field. */}
               <FormField label="Phone">
                 <PhoneInput

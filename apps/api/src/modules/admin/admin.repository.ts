@@ -4,6 +4,17 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { COURSE_SUMMARY_INCLUDE } from "../courses/course.mapper";
 import type { Db } from "../../common/types";
 
+/** Orders that still count as revenue (net of `refundedCents`). */
+const REVENUE_STATUSES = { in: ["PAID", "PARTIALLY_REFUNDED"] } satisfies Prisma.EnumOrderStatusFilter;
+
+/** Per-currency paid totals — legacy USD and AUD cents must never be summed
+ *  directly; the service converts each group with toBaseCents. */
+const revenueByCurrency = {
+  by: ["currency"],
+  where: { status: REVENUE_STATUSES },
+  _sum: { totalCents: true, refundedCents: true },
+} satisfies Prisma.OrderGroupByArgs;
+
 @Injectable()
 export class AdminRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -15,10 +26,7 @@ export class AdminRepository {
   // ── overview ──────────────────────────────────────────────────────────────
   overviewCounts() {
     return this.prisma.$transaction([
-      this.prisma.order.aggregate({
-        where: { status: "PAID" },
-        _sum: { totalCents: true },
-      }),
+      this.prisma.order.groupBy(revenueByCurrency),
       this.prisma.enrollment.count(),
       this.prisma.enrollment.count({ where: { status: "COMPLETED" } }),
       this.prisma.user.count({ where: { role: "STUDENT" } }),
@@ -37,18 +45,20 @@ export class AdminRepository {
   analyticsBatch(since14: Date) {
     return this.prisma.$transaction([
       this.prisma.order.findMany({
-        where: { status: "PAID", paidAt: { gte: since14 } },
-        select: { totalCents: true, paidAt: true },
+        where: { status: REVENUE_STATUSES, paidAt: { gte: since14 } },
+        select: { totalCents: true, refundedCents: true, currency: true, paidAt: true },
       }),
       this.prisma.enrollment.findMany({
         where: { enrolledAt: { gte: since14 } },
         select: { enrolledAt: true },
       }),
       this.prisma.order.findMany({
-        where: { status: "PAID" },
+        where: { status: REVENUE_STATUSES },
         select: {
           country: true,
           totalCents: true,
+          refundedCents: true,
+          currency: true,
           user: { select: { country: true } },
         },
       }),
@@ -60,7 +70,7 @@ export class AdminRepository {
         where: { status: "PAID" },
         orderBy: { paidAt: "desc" },
         take: 5,
-        select: { id: true, totalCents: true, paidAt: true, user: { select: { name: true } } },
+        select: { id: true, totalCents: true, currency: true, paidAt: true, user: { select: { name: true } } },
       }),
       this.prisma.enrollment.findMany({
         orderBy: { enrolledAt: "desc" },
@@ -190,10 +200,7 @@ export class AdminRepository {
   orderStatsCounts() {
     return this.prisma.$transaction([
       this.prisma.order.count(),
-      this.prisma.order.aggregate({
-        where: { status: "PAID" },
-        _sum: { totalCents: true },
-      }),
+      this.prisma.order.groupBy(revenueByCurrency),
       this.prisma.order.count({ where: { status: "REFUNDED" } }),
     ]);
   }
@@ -315,13 +322,16 @@ export class AdminRepository {
   // ── refunds ───────────────────────────────────────────────────────────────
   /** Set the order's status + cumulative refunded total in one write. Called
    *  after per-item refundedCents rows have been bumped so the two stay in sync. */
+  /** Conditional on the refundedCents the refund plan was built from, so a
+   *  concurrent refund turns this into count 0 (caller aborts the tx). */
   updateOrderRefundState(
     orderId: string,
+    expectedRefundedCents: number,
     data: { status: "PARTIALLY_REFUNDED" | "REFUNDED"; refundedCents: number },
     tx?: Db,
   ) {
-    return this.db(tx).order.update({
-      where: { id: orderId },
+    return this.db(tx).order.updateMany({
+      where: { id: orderId, refundedCents: expectedRefundedCents, status: REVENUE_STATUSES },
       data,
     });
   }

@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PrismaService } from "../../../prisma/prisma.service";
+import type { EnrollmentService } from "../../enrollment/enrollment.service";
+import type { DeliveryPartnerService } from "../../delivery-partner/delivery-partner.service";
+import type { EmailService } from "../../email/email.service";
+import type { NotificationsService } from "../../notifications/notifications.service";
+import type { CreditsService } from "../../credits/credits.service";
+import type { CartService } from "../cart.service";
+import type { OrdersRepository } from "../orders.repository";
+import { OrdersService } from "../orders.service";
+
+function makeOrder(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: "order_1",
+    userId: "student_1",
+    status: "PENDING",
+    gateway: "STRIPE",
+    subtotalCents: 1000,
+    discountCents: 0,
+    creditAppliedCents: 0,
+    totalCents: 1000,
+    currency: "AUD",
+    couponCode: null,
+    campaignCode: null,
+    refundedCents: 0,
+    providerPaymentId: null,
+    createdAt: new Date(),
+    paidAt: null,
+    items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course", priceCents: 1000, refundedCents: 0 }],
+    ...overrides,
+  };
+}
+
+function makeService(order: ReturnType<typeof makeOrder>, repoOverrides: Partial<OrdersRepository> = {}) {
+  const repo = {
+    findById: vi.fn().mockResolvedValue(order),
+    findByIdWithUser: vi.fn().mockResolvedValue(null),
+    claimForPayment: vi.fn().mockResolvedValue({ count: 1 }),
+    findCoursesPaidElsewhere: vi.fn().mockResolvedValue(new Set()),
+    updateOrder: vi.fn().mockResolvedValue(undefined),
+    incrementCourseRevenue: vi.fn().mockResolvedValue({ instructorId: "instr_1" }),
+    incrementInstructorEarnings: vi.fn().mockResolvedValue(undefined),
+    incrementStudentTotalSpent: vi.fn().mockResolvedValue(undefined),
+    ...repoOverrides,
+  } as unknown as OrdersRepository;
+  const prisma = { $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn({})) } as unknown as PrismaService;
+  const enrollment = { enrollMany: vi.fn().mockResolvedValue(undefined) } as unknown as EnrollmentService;
+  const deliveryPartners = { confirmReferral: vi.fn().mockResolvedValue(undefined) } as unknown as DeliveryPartnerService;
+  const notifications = {
+    notify: vi.fn().mockResolvedValue(undefined),
+    notifyAdmins: vi.fn().mockResolvedValue(undefined),
+    notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined),
+  } as unknown as NotificationsService;
+  const credits = {
+    getBalance: vi.fn().mockResolvedValue(5000),
+    spendAtCheckout: vi.fn().mockResolvedValue(undefined),
+    grantDuplicatePayment: vi.fn().mockResolvedValue(undefined),
+  } as unknown as CreditsService;
+  const cart = { resetOnFulfilled: vi.fn().mockResolvedValue(undefined) } as unknown as CartService;
+  const service = new OrdersService(
+    prisma, repo, enrollment, deliveryPartners, {} as EmailService, cart, notifications, credits,
+  );
+  return { service, repo, enrollment, deliveryPartners, credits };
+}
+
+describe("OrdersService.fulfill", () => {
+  it("losing the atomic claim (concurrent caller won) runs no side effects", async () => {
+    const { service, enrollment, deliveryPartners, repo } = makeService(makeOrder(), {
+      claimForPayment: vi.fn().mockResolvedValue({ count: 0 }),
+    });
+    await service.fulfill("order_1", "pi_1");
+    expect(enrollment.enrollMany).not.toHaveBeenCalled();
+    expect(repo.incrementInstructorEarnings).not.toHaveBeenCalled();
+    expect(deliveryPartners.confirmReferral).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op on a REFUNDED order (late duplicate webhook)", async () => {
+    const { service, repo } = makeService(makeOrder({ status: "REFUNDED" }));
+    await service.fulfill("order_1", "pi_1");
+    expect(repo.claimForPayment).not.toHaveBeenCalled();
+  });
+
+  it("credits AUD balances for a late-paid legacy USD order", async () => {
+    const { service, repo, credits } = makeService(
+      makeOrder({ currency: "USD", status: "FAILED", creditAppliedCents: 200, totalCents: 800 }),
+    );
+    await service.fulfill("order_1", "pi_1");
+    expect(repo.incrementInstructorEarnings).toHaveBeenCalledWith("instr_1", 1512, expect.anything());
+    expect(repo.incrementStudentTotalSpent).toHaveBeenCalledWith("student_1", 1210, expect.anything());
+    expect(credits.spendAtCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 302, currency: "AUD" }),
+      expect.anything(),
+    );
+  });
+
+  it("debits the full applied credit even when the balance was already spent elsewhere", async () => {
+    const { service, credits } = makeService(
+      makeOrder({ status: "FAILED", creditAppliedCents: 1000, totalCents: 0 }),
+    );
+    (credits.getBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0);
+    await service.fulfill("order_1", "pi_late");
+    expect(credits.spendAtCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 1000, currency: "AUD" }),
+      expect.anything(),
+    );
+  });
+
+  it("returns a duplicate payment as AUD store credit instead of re-fulfilling", async () => {
+    const { service, repo, enrollment, credits, deliveryPartners } = makeService(
+      makeOrder({ status: "FAILED" }),
+      { findCoursesPaidElsewhere: vi.fn().mockResolvedValue(new Set(["course_1"])) },
+    );
+    await service.fulfill("order_1", "pi_late");
+    expect(enrollment.enrollMany).not.toHaveBeenCalled();
+    expect(repo.incrementInstructorEarnings).not.toHaveBeenCalled();
+    expect(credits.grantDuplicatePayment).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 1000, currency: "AUD", orderId: "order_1" }),
+      expect.anything(),
+    );
+    expect(repo.updateOrder).toHaveBeenCalledWith(
+      "order_1",
+      { status: "REFUNDED", refundedCents: 1000 },
+      expect.anything(),
+    );
+    expect(deliveryPartners.confirmReferral).not.toHaveBeenCalled();
+  });
+});

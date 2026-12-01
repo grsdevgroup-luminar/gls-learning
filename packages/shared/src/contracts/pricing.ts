@@ -3,7 +3,10 @@ import { isIsoCountryCode } from "../countries.js";
 
 // Admin-facing pricing management. The Region table is the checkout source of
 // truth (its `multiplier` is what pricing uses); a tier is a named multiplier
-// that its assigned, non-overridden regions inherit.
+// that its assigned, non-overridden regions inherit. All prices are AUD (the
+// base currency); `fxRate` is AUD -> local for the display estimate only. The
+// default region (AU) is the base: its currency (AUD), fxRate (1) and
+// multiplier (1) can't be changed.
 
 // A PPP multiplier: 1 = full price, 0.5 = half. Capped at 2 to allow premium
 // regions without letting a typo 10x a price.
@@ -60,6 +63,7 @@ export type AdminFxRateQuery = z.infer<typeof AdminFxRateQuerySchema>;
 
 export interface AdminFxRateDto {
   currency: string;
+  /** 1 AUD = `rate` units of `currency`. */
   rate: number;
 }
 
@@ -84,7 +88,7 @@ export interface AdminRegionDto {
   /**
    * The daily FX job hasn't landed a rate for this currency recently. Computed
    * server-side against the same clock the job runs on — a client can't judge
-   * this, its own clock may be skewed. Always false for USD (the 1.0 base).
+   * this, its own clock may be skewed. Always false for AUD (the 1.0 base).
    */
   fxStale: boolean;
   multiplier: number;

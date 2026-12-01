@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { adminApi } from "@/lib/api/endpoints";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AreaTrend, BarTrend, Donut } from "@/components/charts/charts";
-import { formatUsd, compactNumber } from "@/lib/format";
+import { formatAud, compactNumber } from "@/lib/format";
 import {
   DollarSign, Users, GraduationCap, Target, ArrowUpRight, BarChart2,
   ShoppingCart, UserPlus, Star, GraduationCap as EnrollIcon,
@@ -51,7 +51,7 @@ export default function AdminOverview() {
         {
           icon: DollarSign,
           label: "Revenue (YTD)",
-          value: formatUsd(data.revenueCents / 100).replace(".00", ""),
+          value: formatAud(data.revenueCents / 100).replace(".00", ""),
           tint: "var(--tint-emerald)",
         },
         {
@@ -162,7 +162,7 @@ export default function AdminOverview() {
                 }))}
                 xKey="date"
                 yKey="revenue"
-                prefix="$"
+                prefix="A$"
                 height={260}
               />
             ) : (
@@ -184,7 +184,7 @@ export default function AdminOverview() {
                 }))}
                 nameKey="country"
                 valueKey="revenue"
-                prefix="$"
+                prefix="A$"
                 height={200}
               />
             ) : (

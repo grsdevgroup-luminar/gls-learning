@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useMyDeliveryPartner, useMyPartnerReferrals } from "@/lib/api/delivery-partner-hooks";
 import { PartnerMissingState, PartnerPageLoading, PartnerStatusState } from "../_components/partner-page-state";
 import { StripePayoutPanel } from "@/components/shared/stripe-payout-panel";
-import { formatUsd, relativeDate } from "@/lib/format";
+import { formatAud, formatMoney, relativeDate } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -65,28 +65,28 @@ export default function PartnerEarnings() {
     {
       icon: DollarSign,
       label: "Lifetime earned",
-      value: formatUsd(partner.totalEarningsCents / 100),
+      value: formatAud(partner.totalEarningsCents / 100),
       sub: "All confirmed + paid commissions",
       cls: "text-success",
     },
     {
       icon: Clock,
       label: "Pending confirmation",
-      value: formatUsd(pending.reduce((s, r) => s + r.commissionCents, 0) / 100),
+      value: formatAud(pending.reduce((s, r) => s + r.commissionCents, 0) / 100),
       sub: "Orders not yet paid",
       cls: "text-warning",
     },
     {
       icon: CheckCircle2,
       label: "Confirmed, unpaid",
-      value: formatUsd(partner.pendingEarningsCents / 100),
+      value: formatAud(partner.pendingEarningsCents / 100),
       sub: "Locked in, awaiting payout",
       cls: "text-primary",
     },
     {
       icon: Wallet,
       label: "Paid out",
-      value: formatUsd(partner.paidEarningsCents / 100),
+      value: formatAud(partner.paidEarningsCents / 100),
       sub: "Already transferred to you",
       cls: "text-muted-foreground",
     },
@@ -145,11 +145,11 @@ export default function PartnerEarnings() {
                         <div className="truncate text-xs text-muted-foreground">{r.courseTitle}</div>
                       </div>
                       <span className="shrink-0 font-mono font-medium text-success">
-                        +{formatUsd((r.commissionCents - r.reversedCents) / 100)}
+                        +{formatAud((r.commissionCents - r.reversedCents) / 100)}
                       </span>
                     </div>
                     <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                      <span>Order {formatUsd(r.orderTotalCents / 100)}</span>
+                      <span>Order {formatMoney(r.orderTotalCents / 100, r.currency)}</span>
                       <span>{relativeDate(r.createdAt)}</span>
                     </div>
                   </div>
@@ -173,8 +173,8 @@ export default function PartnerEarnings() {
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.studentName}</TableCell>
                       <TableCell className="text-muted-foreground">{r.courseTitle}</TableCell>
-                      <TableCell>{formatUsd(r.orderTotalCents / 100)}</TableCell>
-                      <TableCell className="font-mono font-medium text-success">+{formatUsd((r.commissionCents - r.reversedCents) / 100)}</TableCell>
+                      <TableCell>{formatMoney(r.orderTotalCents / 100, r.currency)}</TableCell>
+                      <TableCell className="font-mono font-medium text-success">+{formatAud((r.commissionCents - r.reversedCents) / 100)}</TableCell>
                       <TableCell className="text-muted-foreground">{relativeDate(r.createdAt)}</TableCell>
                     </TableRow>
                   ))}
@@ -209,7 +209,7 @@ export default function PartnerEarnings() {
                       <div className="truncate text-xs text-muted-foreground">{r.courseTitle}</div>
                     </div>
                     <span className="shrink-0 font-mono font-medium text-destructive">
-                      −{formatUsd(r.reversedCents / 100)}
+                      −{formatAud(r.reversedCents / 100)}
                     </span>
                   </div>
                   <div className="mt-2 text-xs text-muted-foreground">{relativeDate(r.createdAt)}</div>
@@ -234,7 +234,7 @@ export default function PartnerEarnings() {
                       <TableCell className="font-medium">{r.studentName}</TableCell>
                       <TableCell className="text-muted-foreground">{r.courseTitle}</TableCell>
                       <TableCell className="font-mono font-medium text-destructive">
-                        −{formatUsd(r.reversedCents / 100)}
+                        −{formatAud(r.reversedCents / 100)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{relativeDate(r.createdAt)}</TableCell>
                     </TableRow>
@@ -273,7 +273,7 @@ export default function PartnerEarnings() {
                     <Badge variant="outline" className="shrink-0 text-warning">Pending</Badge>
                   </div>
                   <div className="mt-2 flex items-center justify-between text-xs">
-                    <span className="font-mono font-medium text-warning">+{formatUsd(r.commissionCents / 100)}</span>
+                    <span className="font-mono font-medium text-warning">+{formatAud(r.commissionCents / 100)}</span>
                     <span className="text-muted-foreground">{relativeDate(r.createdAt)}</span>
                   </div>
                 </div>
@@ -297,7 +297,7 @@ export default function PartnerEarnings() {
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">{r.studentName}</TableCell>
                     <TableCell className="text-muted-foreground">{r.courseTitle}</TableCell>
-                    <TableCell className="font-mono font-medium text-warning">+{formatUsd(r.commissionCents / 100)}</TableCell>
+                    <TableCell className="font-mono font-medium text-warning">+{formatAud(r.commissionCents / 100)}</TableCell>
                     <TableCell className="text-muted-foreground">{relativeDate(r.createdAt)}</TableCell>
                     <TableCell>
                       <Badge variant="outline" className="text-warning">Pending</Badge>

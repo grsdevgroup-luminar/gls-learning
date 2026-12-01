@@ -79,18 +79,20 @@ export class CheckoutController {
   availableGateways() {
     return this.checkout.availableGateways();
   }
-  /** Pure price calculation (course IDs + region + coupon, no user data) — the
-   *  checkout page shows real pricing to anonymous visitors by design; only
-   *  "Pay" itself requires login (`FEATURE_FLOWS.md` §2.4). When the caller is
-   *  authenticated we also honour `applyCredit` and surface their credit
+  /** Pure price calculation (course IDs + coupon) — the checkout page shows
+   *  real pricing to anonymous visitors by design; only "Pay" itself requires
+   *  login (`FEATURE_FLOWS.md` §2.4). The region is resolved server-side from
+   *  the caller's profile country, else the request's GeoIP. When the caller
+   *  is authenticated we also honour `applyCredit` and surface their credit
    *  balance so the cart can render the toggle. */
   @Public()
   @Post("checkout/quote")
   quote(
     @ZodBody(checkoutQuoteSchema) body: CheckoutQuoteInput,
     @CurrentUser() user: RequestUser | undefined,
+    @Req() req: Request,
   ) {
-    return this.checkout.quote(body, user?.id);
+    return this.checkout.quote(body, user?.id, clientIp(req));
   }
 
   /** A quick existence check before the cart computes a full price quote. */

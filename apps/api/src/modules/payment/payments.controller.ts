@@ -74,9 +74,9 @@ export class PaymentsController {
   @Post("payments/dev/simulate/:orderId")
   @HttpCode(200)
   devSimulate(
-    @CurrentUser() _user: RequestUser,
+    @CurrentUser() user: RequestUser,
     @Param("orderId") orderId: string,
   ) {
-    return this.payments.devSimulate(orderId);
+    return this.payments.devSimulate(user.id, orderId);
   }
 }

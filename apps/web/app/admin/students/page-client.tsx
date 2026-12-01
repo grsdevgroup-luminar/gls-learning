@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, type AdminStudentDto } from "@/lib/api/endpoints";
-import { initials, formatUsd } from "@/lib/format";
+import { initials, formatAud } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -229,7 +229,7 @@ function StudentRow({
         )}
       </TableCell>
       <TableCell>{student.enrollments}</TableCell>
-      <TableCell className="text-sm">{formatUsd(student.totalSpentCents / 100).replace(".00", "")}</TableCell>
+      <TableCell className="text-sm">{formatAud(student.totalSpentCents / 100).replace(".00", "")}</TableCell>
       <TableCell className="text-sm text-muted-foreground">
         {new Date(student.joinedAt).toLocaleDateString()}
       </TableCell>

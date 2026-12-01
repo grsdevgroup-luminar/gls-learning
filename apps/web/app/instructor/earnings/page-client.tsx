@@ -7,7 +7,7 @@ import { StripePayoutPanel } from "@/components/shared/stripe-payout-panel";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter } from "@/components/shared/meter";
-import { formatUsd, compactNumber } from "@/lib/format";
+import { formatAud, compactNumber } from "@/lib/format";
 import { DollarSign, BookOpen, Users, Star } from "lucide-react";
 
 export default function InstructorEarnings() {
@@ -21,7 +21,7 @@ export default function InstructorEarnings() {
   });
 
   const published = (courses ?? []).filter((c) => c.status === "PUBLISHED");
-  const totalUsd = (profile?.earningsCents ?? 0) / 100;
+  const totalAud = (profile?.earningsCents ?? 0) / 100;
   const topRevenue = Math.max(1, ...published.map((c) => c.revenueCents));
 
   return (
@@ -33,7 +33,7 @@ export default function InstructorEarnings() {
         </header>
 
         <StatStrip className="grid-cols-2 lg:grid-cols-4">
-          <Stat icon={DollarSign} label="Lifetime earnings" value={formatUsd(totalUsd).replace(".00", "")} tint="var(--tint-emerald)" />
+          <Stat icon={DollarSign} label="Lifetime earnings" value={formatAud(totalAud).replace(".00", "")} tint="var(--tint-emerald)" />
           <Stat icon={BookOpen} label="Published courses" value={published.length} tint="var(--tint-indigo)" />
           <Stat icon={Users} label="Total students" value={compactNumber(profile?.studentCount ?? 0)} tint="var(--tint-sky)" />
           <Stat icon={Star} label="Avg. rating" value={profile?.ratingAvg ? profile.ratingAvg.toFixed(2) : "—"} tint="var(--tint-amber)" />
@@ -56,7 +56,7 @@ export default function InstructorEarnings() {
                       <div className="flex items-center justify-between gap-3">
                         <span className="truncate text-sm font-medium">{c.title}</span>
                         <span className="shrink-0 text-sm font-semibold tabular-nums">
-                          {formatUsd(c.revenueCents / 100).replace(".00", "")}
+                          {formatAud(c.revenueCents / 100).replace(".00", "")}
                         </span>
                       </div>
                       <Meter value={Math.round((c.revenueCents / topRevenue) * 100)} className="mt-1.5" />

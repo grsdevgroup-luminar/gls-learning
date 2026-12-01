@@ -260,33 +260,36 @@ export class DeliveryPartnerRepository {
   /** `campaignId` is passed when this order's referral came from a campaign
    *  code — a paid order is the only thing that should ever consume a
    *  capped campaign's usageLimit (an abandoned cart must not). */
+  /** Returns false (and writes nothing) when the referral is no longer
+   *  PENDING — the conditional status flip makes a concurrent or repeated
+   *  confirm credit the partner exactly once. */
   confirmReferralTx(
     orderId: string,
     partnerId: string,
     commissionCents: number,
     campaignId?: string | null,
-  ) {
-    return this.prisma.$transaction([
-      this.prisma.deliveryPartnerReferral.update({
-        where: { orderId },
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.deliveryPartnerReferral.updateMany({
+        where: { orderId, status: "PENDING" },
         data: { status: "CONFIRMED" },
-      }),
-      this.prisma.deliveryPartner.update({
+      });
+      if (count === 0) return false;
+      await tx.deliveryPartner.update({
         where: { id: partnerId },
         data: {
           pendingEarningsCents: { increment: commissionCents },
           totalEarningsCents: { increment: commissionCents },
         },
-      }),
-      ...(campaignId
-        ? [
-            this.prisma.deliveryPartnerCampaign.update({
-              where: { id: campaignId },
-              data: { usageCount: { increment: 1 } },
-            }),
-          ]
-        : []),
-    ]);
+      });
+      if (campaignId) {
+        await tx.deliveryPartnerCampaign.update({
+          where: { id: campaignId },
+          data: { usageCount: { increment: 1 } },
+        });
+      }
+      return true;
+    });
   }
 
   // ── campaigns (admin-created; see docs/FEATURE_FLOWS.md §5.2) ────────────

@@ -6,7 +6,7 @@ import type { OrderDto } from "@grslearning/shared";
 import { useMyOrders, useMyOrderStats } from "@/lib/api/hooks";
 import { downloadFile, fetchFile } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatUsd } from "@/lib/format";
+import { formatAud, formatMoney } from "@/lib/format";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -127,7 +127,7 @@ export default function BillingPage() {
                 <Skeleton className="mt-2 h-9 w-28" />
               ) : (
                 <>
-                  <div className="mt-1 text-3xl font-bold">{formatUsd(stats.totalSpentCents / 100)}</div>
+                  <div className="mt-1 text-3xl font-bold">{formatAud(stats.totalSpentCents / 100)}</div>
                   <p className="text-xs text-muted-foreground">
                     across {stats.paidCount} paid order{stats.paidCount !== 1 ? "s" : ""}
                   </p>
@@ -239,7 +239,7 @@ export default function BillingPage() {
                         </Badge>
                       </div>
                       <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
-                        <span className="font-medium">{formatUsd(o.totalCents / 100)}</span>
+                        <span className="font-medium">{formatMoney(o.totalCents / 100, o.currency)}</span>
                         <div
                           className="flex shrink-0 items-center gap-1"
                           onClick={(event) => event.stopPropagation()}
@@ -267,7 +267,7 @@ export default function BillingPage() {
                       </div>
                       {o.refundedCents > 0 && (
                         <p className="mt-2 text-xs text-muted-foreground">
-                          Credited back {formatUsd(o.refundedCents / 100)}
+                          Credited back {formatMoney(o.refundedCents / 100, o.currency)}
                         </p>
                       )}
                     </div>
@@ -321,14 +321,14 @@ export default function BillingPage() {
                           )}
                         </TableCell>
                         <TableCell className="font-medium">
-                          {formatUsd(o.totalCents / 100)}
+                          {formatMoney(o.totalCents / 100, o.currency)}
                           <Badge variant="secondary" className={`ml-2 ${badge.className}`}>
                             {badge.label}
                           </Badge>
                           {o.refundedCents > 0 && (
                             <div className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
                               <div>
-                                Credited back {formatUsd(o.refundedCents / 100)}
+                                Credited back {formatMoney(o.refundedCents / 100, o.currency)}
                               </div>
                               {/* Per-course refund breakdown so student sees
                                   exactly which item got credited and how much. */}
@@ -342,7 +342,7 @@ export default function BillingPage() {
                                       <span className="text-foreground">
                                         {i.title}
                                       </span>{" "}
-                                      ({formatUsd(i.refundedCents / 100)})
+                                      ({formatMoney(i.refundedCents / 100, o.currency)})
                                     </div>
                                   );
                                 })}
@@ -474,7 +474,7 @@ export default function BillingPage() {
                 <div>
                   <p className="text-muted-foreground">Total</p>
                   <p className="font-medium">
-                    {formatUsd(selectedOrder.totalCents / 100)}
+                    {formatMoney(selectedOrder.totalCents / 100, selectedOrder.currency)}
                   </p>
                 </div>
               </div>
@@ -486,7 +486,7 @@ export default function BillingPage() {
                     <div key={item.id} className="flex justify-between gap-4 text-sm">
                       <span>{item.title}</span>
                       <span className="shrink-0 font-medium">
-                        {formatUsd(item.priceCents / 100)}
+                        {formatMoney(item.priceCents / 100, selectedOrder.currency)}
                       </span>
                     </div>
                   ))}
@@ -498,13 +498,13 @@ export default function BillingPage() {
                   {selectedOrder.discountCents > 0 && (
                     <div className="flex justify-between">
                       <span>Coupon discount</span>
-                      <span>-{formatUsd(selectedOrder.discountCents / 100)}</span>
+                      <span>-{formatMoney(selectedOrder.discountCents / 100, selectedOrder.currency)}</span>
                     </div>
                   )}
                   {selectedOrder.creditAppliedCents > 0 && (
                     <div className="flex justify-between">
                       <span>Store credit</span>
-                      <span>-{formatUsd(selectedOrder.creditAppliedCents / 100)}</span>
+                      <span>-{formatMoney(selectedOrder.creditAppliedCents / 100, selectedOrder.currency)}</span>
                     </div>
                   )}
                 </div>

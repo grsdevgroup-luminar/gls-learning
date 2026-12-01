@@ -53,8 +53,11 @@ describe("regionalPriceCents", () => {
     // 4999 * 0.45 = 2249.55 -> floor to $22 -> 2299
     expect(regionalPriceCents(4999, { multiplier: 0.45 })).toBe(2299);
   });
-  it("never returns below zero", () => {
-    expect(regionalPriceCents(0, { multiplier: 0.3 })).toBe(99);
+  it("keeps free courses free", () => {
+    expect(regionalPriceCents(0, { multiplier: 0.3 })).toBe(0);
+  });
+  it("never exceeds the base price", () => {
+    expect(regionalPriceCents(50, { multiplier: 0.9 })).toBe(50);
   });
 });
 

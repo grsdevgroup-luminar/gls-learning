@@ -45,6 +45,10 @@ export class StripeGateway implements PaymentGateway {
     urls: PaymentUrls,
   ): Promise<StartPaymentResult> {
     const stripe = this.requireClient();
+    // Stripe rejects charges under 0.50 (AUD/USD); fail with a clear message
+    // instead of a provider 500. A zero total never needs a gateway.
+    if (order.totalCents < 50)
+      throw new BadRequestException("Order total is below the card minimum");
     const session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
@@ -52,14 +56,28 @@ export class StripeGateway implements PaymentGateway {
         cancel_url: urls.cancelUrl,
         client_reference_id: order.id,
         metadata: { orderId: order.id },
-        line_items: order.items.map((i) => ({
-          quantity: 1,
-          price_data: {
-            currency: order.currency.toLowerCase(),
-            unit_amount: i.priceCents,
-            product_data: { name: i.titleSnapshot },
+        // One line for exactly order.totalCents: per-item prices are
+        // pre-discount, so itemising would overcharge coupon/credit buyers.
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: order.currency.toLowerCase(),
+              unit_amount: order.totalCents,
+              product_data: {
+                name:
+                  order.items.length === 1
+                    ? order.items[0].titleSnapshot
+                    : `${order.items.length} courses`,
+              },
+            },
           },
-        })),
+        ],
+        // Charge in the order currency as displayed (AUD); Adaptive Pricing
+        // would bill the buyer's local currency and break the amount check.
+        adaptive_pricing: { enabled: false },
+        // Cards only: async methods (e.g. BECS) complete the session unpaid.
+        payment_method_types: ["card"],
       },
       // Stripe caches responses keyed by this value for 24h. Retries with the
       // same key return the exact same Checkout Session — no duplicate charge.
@@ -86,6 +104,8 @@ export class StripeGateway implements PaymentGateway {
           status: "PAID",
           providerPaymentId:
             typeof session.payment_intent === "string" ? session.payment_intent : undefined,
+          amountCents: session.amount_total ?? -1,
+          currency: session.currency ?? "",
         };
       }
       if (session.status === "expired") return { status: "ABANDONED" };
@@ -152,17 +172,27 @@ export class StripeGateway implements PaymentGateway {
       );
     }
 
-    const result: WebhookResult = { eventId: event.id };
     if (
       event.type === "checkout.session.completed" ||
       event.type === "checkout.session.async_payment_succeeded"
     ) {
       const session = event.data.object as Stripe.Checkout.Session;
-      result.orderId =
+      const orderId =
         session.metadata?.orderId ?? session.client_reference_id ?? undefined;
-      result.providerPaymentId =
-        (session.payment_intent as string | null) ?? undefined;
+      // `completed` also fires for still-unpaid async sessions; only `paid`
+      // means money moved.
+      if (orderId && session.payment_status === "paid")
+        return {
+          eventId: event.id,
+          orderId,
+          providerPaymentId:
+            typeof session.payment_intent === "string"
+              ? session.payment_intent
+              : undefined,
+          amountCents: session.amount_total ?? -1,
+          currency: session.currency ?? "",
+        };
     }
-    return result;
+    return { eventId: event.id };
   }
 }

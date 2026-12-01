@@ -8,7 +8,12 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { PayeeType } from "@prisma/client";
 import Stripe from "stripe";
-import type { PayoutStripeStatusDto, StripeOnboardLinkDto } from "@grslearning/shared";
+import {
+  BASE_CURRENCY,
+  formatAud,
+  type PayoutStripeStatusDto,
+  type StripeOnboardLinkDto,
+} from "@grslearning/shared";
 import type { Env } from "../../config/env";
 
 /**
@@ -21,8 +26,11 @@ import type { Env } from "../../config/env";
  *    them).
  *  - Report live account status so the UI can show verification gaps.
  *  - Push a `Transfer` from the platform Stripe balance to the connected
- *    account when a payout is approved. Uses Stripe's idempotency header so
- *    retries never double-pay.
+ *    account when a payout is approved. Payout money is AUD (the platform base
+ *    currency), so the platform Stripe account must hold an AUD balance.
+ *    Retries never double-pay: an existing transfer is looked up by
+ *    `transfer_group` (= payout id) first, and the create carries an
+ *    idempotency key.
  *
  * All methods refuse cleanly (`503`) when `STRIPE_SECRET_KEY` is unset so the
  * rest of the app stays bootable without Stripe in dev/test.
@@ -145,6 +153,15 @@ export class StripePayoutService {
     };
   }
 
+  /** The id of a transfer already sent for this payout, if any. Stripe
+   *  idempotency keys expire after 24h, so this lookup is what stops a later
+   *  retry from sending a second real transfer. */
+  async findTransfer(payoutId: string): Promise<string | null> {
+    const stripe = this.requireClient();
+    const existing = await stripe.transfers.list({ transfer_group: payoutId, limit: 1 });
+    return existing.data[0]?.id ?? null;
+  }
+
   /** Pushes money from the platform Stripe balance to the payee's connected
    *  account. `netCents` is the amount that lands in the instructor's
    *  account — the platform fee is already deducted upstream.
@@ -163,20 +180,23 @@ export class StripePayoutService {
     const stripe = this.requireClient();
 
     try {
+      const existing = await this.findTransfer(input.payoutId);
+      if (existing) return { providerRef: existing };
+
       // Checked up front rather than left to transfers.create: Stripe stores a
       // failed result against the idempotency key, so a transfer rejected for
       // insufficient funds would keep failing on retry even after the platform
       // balance is topped up.
       const balance = await stripe.balance.retrieve();
       const availableCents =
-        balance.available.find((b) => b.currency === "usd")?.amount ?? 0;
+        balance.available.find((b) => b.currency === BASE_CURRENCY.toLowerCase())?.amount ?? 0;
       if (availableCents < input.netCents)
         throw insufficientBalance(input.netCents, availableCents);
 
       const transfer = await stripe.transfers.create(
         {
           amount: input.netCents,
-          currency: "usd",
+          currency: BASE_CURRENCY.toLowerCase(),
           destination: input.destinationAccountId,
           transfer_group: input.payoutId,
           metadata: {
@@ -196,13 +216,11 @@ export class StripePayoutService {
   }
 }
 
-const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-
 function insufficientBalance(neededCents: number, availableCents?: number): HttpException {
   const available =
-    availableCents === undefined ? "" : ` (${usd(availableCents)} available)`;
+    availableCents === undefined ? "" : ` (${formatAud(availableCents)} available)`;
   return new BadRequestException(
-    `Insufficient funds in the platform Stripe balance to send ${usd(neededCents)}${available}. Add funds to Stripe, then approve again.`,
+    `Insufficient funds in the platform Stripe balance to send ${formatAud(neededCents)}${available}. Add funds to Stripe, then approve again.`,
   );
 }
 

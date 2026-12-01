@@ -168,7 +168,7 @@ export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerAppl
           </FormSection>}
 
           <FormSection step={reapplying ? 1 : 2} title="Your application" hint="Details that help us review you faster.">
-            <FormField label={<>Country <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.country}>
+            <FormField label={<>Country <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.country} hint="Can't be changed later">
               <div className="relative">
                 <Globe2 className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4.5 -translate-y-1/2 text-muted-foreground" />
                 <CountryField

@@ -37,28 +37,31 @@ function normalizeIp(raw: string): string {
   return ip.startsWith("::ffff:") ? ip.slice(7) : ip;
 }
 
-/** IP of the browser as seen by Railway in front of Next.js — not the web service egress. */
+// Client-controlled IP headers: never forwarded as sent — a browser could pick
+// its own GeoIP country (and so its regional price). We re-set the trusted ones.
+const CLIENT_IP_HEADERS = new Set([
+  "x-gls-client-ip",
+  "x-real-ip",
+  "x-forwarded-for",
+  "cf-connecting-ip",
+  "true-client-ip",
+  "x-client-ip",
+]);
+
+/**
+ * IP of the browser as seen by Railway in front of Next.js — not the web
+ * service egress. Only the rightmost public X-Forwarded-For hop is trusted:
+ * Railway's edge appends the address it accepted the connection from, while
+ * everything to its left is whatever the client sent. cf-connecting-ip is
+ * ignored — we are not behind Cloudflare, so anyone could forge it.
+ */
 function edgeClientIp(request: NextRequest): string | null {
-  const cf = request.headers.get("cf-connecting-ip")?.trim();
-  if (cf) {
-    const ip = normalizeIp(cf);
-    if (ip && !isPrivateOrLocalIp(ip)) return ip;
-  }
-
   const xff = request.headers.get("x-forwarded-for");
-  if (xff) {
-    for (const hop of xff.split(",")) {
-      const ip = normalizeIp(hop);
-      if (ip && !isPrivateOrLocalIp(ip)) return ip;
-    }
-  }
-
-  const real = request.headers.get("x-real-ip")?.trim();
-  if (real) {
-    const ip = normalizeIp(real);
+  if (!xff) return null;
+  for (const hop of xff.split(",").reverse()) {
+    const ip = normalizeIp(hop);
     if (ip && !isPrivateOrLocalIp(ip)) return ip;
   }
-
   return null;
 }
 
@@ -72,7 +75,8 @@ async function proxyToApi(
 
   const headers = new Headers();
   request.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
+    const lower = key.toLowerCase();
+    if (!HOP_BY_HOP.has(lower) && !CLIENT_IP_HEADERS.has(lower)) headers.set(key, value);
   });
 
   const ip = edgeClientIp(request);
