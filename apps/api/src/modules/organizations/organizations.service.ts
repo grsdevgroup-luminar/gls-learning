@@ -104,6 +104,29 @@ export class OrganizationsService {
     };
   }
 
+  /** Write to each current org admin's feed in the same transaction as the
+   * change. Queue email only after commit so rolled-back changes stay silent. */
+  private async notifyOrgAdmins(
+    orgId: string,
+    input: Omit<NotifyInput, "userId">,
+    tx: Prisma.TransactionClient,
+  ): Promise<NotifyInput[]> {
+    const members = await this.repo.findOrgAdminUserIds(orgId, tx);
+    const notifications: NotifyInput[] = [];
+    for (const userId of new Set(members.map((member) => member.userId).filter((id): id is string => !!id))) {
+      const notification = { ...input, userId };
+      await this.notifications.notify(notification, tx);
+      notifications.push(notification);
+    }
+    return notifications;
+  }
+
+  private sendOrgNotificationEmails(inputs: NotifyInput[]): void {
+    for (const input of inputs) {
+      void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
+    }
+  }
+
   private async uniqueSlug(base: string): Promise<string> {
     let slug = slugify(base) || "org";
     let n = 2;
@@ -162,8 +185,8 @@ export class OrganizationsService {
     const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
     const adminName = input.adminName?.trim() || adminEmail.split("@")[0];
 
-    const org = await this.prisma.$transaction((tx) =>
-      this.repo.createOrganizationWithAdmin(
+    const org = await this.prisma.$transaction(async (tx) => {
+      const created = await this.repo.createOrganizationWithAdmin(
         {
           name: input.name,
           slug,
@@ -174,8 +197,16 @@ export class OrganizationsService {
         },
         { email: adminEmail, name: adminName, passwordHash },
         tx,
-      ),
-    );
+      );
+      await this.notifyOrgAdmins(created.id, {
+        event: "ORG_INVITE_RECEIVED",
+        title: "Welcome to GRS Learning",
+        body: `${created.name} has invited you to manage its learning account. Your organization is ready.`,
+        href: `/org/${created.slug}`,
+        skipEmail: true, // the credentials email below already welcomes the new admin
+      }, tx);
+      return created;
+    });
 
     let credentialsEmailSent = true;
     try {
@@ -246,6 +277,7 @@ export class OrganizationsService {
       );
 
     const { suspensionMode, graceDays, ...rest } = input;
+    const previousOrg = input.status ? await this.getRow(orgId) : null;
     const data: Prisma.OrganizationUpdateInput = { ...rest };
     if (input.status === "SUSPENDED") {
       const mode = suspensionMode ?? "LOCK_NOW";
@@ -261,7 +293,26 @@ export class OrganizationsService {
       data.accessLocksAt = null;
     }
 
-    await this.repo.updateOrganization(orgId, data);
+    const notifications = await this.prisma.$transaction(async (tx) => {
+      await this.repo.updateOrganization(orgId, data, tx);
+      if (!input.status || input.status === previousOrg?.status) return [];
+      const statusCopy = input.status === "SUSPENDED"
+        ? {
+            title: "Organization suspended",
+            body: suspensionMode === "GRACE_PERIOD"
+              ? `${previousOrg!.name} is suspended. Access will lock in ${graceDays} days.`
+              : `${previousOrg!.name} is suspended. Access is now locked.`,
+          }
+        : input.status === "ACTIVE"
+          ? { title: "Organization active", body: `${previousOrg!.name} is now active.` }
+          : { title: "Organization trial", body: `${previousOrg!.name} is now on trial.` };
+      return this.notifyOrgAdmins(orgId, {
+        event: "ORG_STATUS_CHANGED",
+        ...statusCopy,
+        href: `/org/${previousOrg!.slug}`,
+      }, tx);
+    });
+    this.sendOrgNotificationEmails(notifications);
     return this.toDto(await this.getRow(orgId));
   }
 
@@ -612,7 +663,16 @@ export class OrganizationsService {
       throw new BadRequestException("Publish and restore this course before assigning it to an organization");
     if (await this.repo.findCourseInOrg(input.courseId, org.id))
       throw new BadRequestException("This course is already assigned to this organization");
-    await this.repo.assignCourseToOrg(input.courseId, org.id);
+    const notifications = await this.prisma.$transaction(async (tx) => {
+      await this.repo.assignCourseToOrg(input.courseId, org.id, tx);
+      return this.notifyOrgAdmins(org.id, {
+        event: "ORG_COURSE_ASSIGNED",
+        title: "Course assigned to your organization",
+        body: `${course.title} is now available to ${org.name}.`,
+        href: `/org/${org.slug}/courses`,
+      }, tx);
+    });
+    this.sendOrgNotificationEmails(notifications);
     return this.toDto(await this.getRow(org.id));
   }
 
@@ -626,7 +686,18 @@ export class OrganizationsService {
     const org = await this.assertPlatformAdmin(user, idOrSlug);
     const course = await this.repo.findCourseInOrg(courseId, org.id);
     if (!course) throw new NotFoundException("Course is not assigned to this organization");
-    await this.repo.unassignCourseFromOrg(courseId, org.id);
+    const courseDetails = await this.repo.findCourseStatus(courseId);
+    const notifications = await this.prisma.$transaction(async (tx) => {
+      const removed = await this.repo.unassignCourseFromOrg(courseId, org.id, tx);
+      if (removed.count === 0) return [];
+      return this.notifyOrgAdmins(org.id, {
+        event: "ORG_COURSE_UNASSIGNED",
+        title: "Course removed from your organization",
+        body: `${courseDetails?.title ?? "A course"} is no longer assigned to ${org.name}.`,
+        href: `/org/${org.slug}/courses`,
+      }, tx);
+    });
+    this.sendOrgNotificationEmails(notifications);
     return this.toDto(await this.getRow(org.id));
   }
 

@@ -62,7 +62,7 @@ export default function LegacyCertificatesPage() {
       await apiFetch<{ created: boolean }>("/admin/legacy-certificates", {
         method: "POST", body: form,
       });
-      toast.success("Legacy certificate added. Its Unique ID can now be verified.");
+      toast.success("Legacy certificate added. Its Certificate Number can now be verified.");
       setForm(empty);
       await refetch();
     } catch (cause) {
@@ -124,7 +124,7 @@ export default function LegacyCertificatesPage() {
                 <td className="p-2 font-mono text-xs">{certificate.serial}</td>
                 <td className="p-2">{certificate.standard}</td>
                 <td className="p-2">{certificate.issuedAt.slice(0, 10)}</td>
-                <td className="p-2"><Link className="text-primary underline" href={`/verify/${encodeURIComponent(certificate.uniqueId)}`}>Open</Link></td>
+                <td className="p-2"><Link className="text-primary underline" href={`/verify/${encodeURIComponent(certificate.serial)}`}>Open</Link></td>
               </tr>)}</tbody>
             </table>
           </div>

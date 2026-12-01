@@ -188,6 +188,16 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
             <div className="bg-secondary/20">
               <QuizPlayer key={current.id} courseId={course.id} lessonId={current.id} />
             </div>
+          ) : current.type === "ARTICLE" ? (
+            <div className="min-w-0 p-4 md:p-6">
+              <ProtectedPlayer
+                key={current.id}
+                courseId={course.id}
+                lessonId={current.id}
+                title={current.title}
+                watermark={user?.email ?? ""}
+              />
+            </div>
           ) : (
             <div className="relative z-0 flex min-h-0 shrink-0 flex-col items-stretch overflow-hidden p-1 lg:p-3">
               {current.pptx?.url && (

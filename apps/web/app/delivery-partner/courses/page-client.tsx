@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { partnerApi } from "@/lib/api/endpoints";
@@ -9,6 +10,7 @@ import { CourseArt } from "@/components/shared/course-art";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -157,7 +159,10 @@ export default function PartnerCoursesPage() {
                     <span className="text-muted-foreground">
                       {a.memberCap > 0 ? `${a.usedSeats} / ${a.memberCap} members` : `${a.usedSeats} members (unlimited)`}
                     </span>
-                    <ManageMembersDialog assignment={a} />
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button size="sm" variant="outline" render={<Link href={`/delivery-partner/courses/${encodeURIComponent(a.course.id)}`} />}>View course</Button>
+                      <ManageMembersDialog assignment={a} />
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -203,7 +208,10 @@ export default function PartnerCoursesPage() {
                         {a.memberCap > 0 ? `${a.usedSeats} / ${a.memberCap}` : `${a.usedSeats} (unlimited)`}
                       </TableCell>
                       <TableCell className="text-right">
-                        <ManageMembersDialog assignment={a} />
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="outline" render={<Link href={`/delivery-partner/courses/${encodeURIComponent(a.course.id)}`} />}>View course</Button>
+                          <ManageMembersDialog assignment={a} />
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

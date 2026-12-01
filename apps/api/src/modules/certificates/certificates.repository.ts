@@ -11,6 +11,12 @@ export class CertificatesRepository {
     });
   }
 
+  findLegacyBySerial(serial: string) {
+    return this.prisma.legacyCertificate.findFirst({
+      where: { serial: { equals: serial, mode: "insensitive" } },
+    });
+  }
+
   findBySerial(serial: string) {
     return this.prisma.certificate.findUnique({
       where: { serial },

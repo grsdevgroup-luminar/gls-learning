@@ -309,6 +309,16 @@ export class EnrollmentService {
     }
   }
 
+  async canPreviewPartnerCourse(userId: string, courseId: string): Promise<boolean> {
+    return !!(await this.repo.findPartnerPreviewAssignment(courseId, userId));
+  }
+
+  async assertPartnerAssignedCourseAccess(userId: string, courseId: string): Promise<void> {
+    if (!(await this.canPreviewPartnerCourse(userId, courseId))) {
+      throw new ForbiddenException("This course is not assigned to your approved delivery partner account");
+    }
+  }
+
   /** Thin wrapper so CoursesService can check delivery-partner course access
    *  without taking a dependency on the delivery-partner module — mirrors
    *  isOrgMemberOfAny, one level deeper (per course-assignment). */
