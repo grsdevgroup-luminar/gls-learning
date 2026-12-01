@@ -134,6 +134,7 @@ export default function CheckoutPage() {
   const {
     data: quote,
     isFetching: quoteFetching,
+    isError: quoteError,
     refetch: refetchQuote,
   } = useQuery({
     queryKey: ["quote", cart.join(","), code ?? "", region.code, applyCredit],
@@ -567,10 +568,11 @@ export default function CheckoutPage() {
                   <Button
                     className="sheen w-full"
                     size="lg"
-                    onClick={pay}
-                    disabled={processing || !selectedMethod || gatewaysLoading || gatewaysError || !quoteReady}
+                    onClick={quoteError && !quoteFetching ? () => void refetchQuote() : pay}
+                    disabled={processing || !selectedMethod || gatewaysLoading || gatewaysError || (!quoteReady && !(quoteError && !quoteFetching))}
                   >
                     {processing ? <><Loader2 className="animate-spin" /> Processing…</>
+                      : quoteError && !quoteFetching ? <>Couldn&apos;t load price — retry</>
                       : !quoteReady ? <><Loader2 className="animate-spin" /> Updating price…</>
                       : <><Lock /> Pay {money(total)} {currency}</>}
                   </Button>
