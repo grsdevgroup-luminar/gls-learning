@@ -23,11 +23,18 @@ export const applyInstructorSchema = z.object({
 });
 export type ApplyInstructorInput = z.infer<typeof applyInstructorSchema>;
 
+/** Attach a CV to an application that is still awaiting admin review. */
+export const attachInstructorCvSchema = z.object({
+  cvKey: z.string().min(1),
+  cvName: z.string().min(1).max(200),
+  cvSizeLabel: z.string().min(1).max(20),
+});
+export type AttachInstructorCvInput = z.infer<typeof attachInstructorCvSchema>;
+
 /** Creates the account and the instructor application in one step — the
  *  dedicated instructor signup journey, so applying never requires first
- *  creating (or logging into) a student account. No CV field: that's
- *  uploaded separately post-signup, once the applicant has an account to
- *  scope the upload to. */
+ *  creating (or logging into) a student account. The optional CV is uploaded
+ *  after signup, once the applicant has an account to scope the file to. */
 export const instructorSignupSchema = z.object({
   name: z.string().trim().min(1, "Full name is required.").max(120),
   email: emailSchema,
@@ -223,6 +230,7 @@ export interface InstructorApplicationDto {
   facebookUrl: string | null;
   otherUrl: string | null;
   cvName: string | null;
+  cvAttached: boolean;
   cvUrl: string | null;
   cvSizeLabel: string | null;
   status: InstructorStatus;

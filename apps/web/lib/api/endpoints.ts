@@ -35,6 +35,7 @@ import type {
   UpsertCouponInput,
   UpsertEmailTemplateInput,
   ApplyInstructorInput,
+  AttachInstructorCvInput,
   EnrollmentDto,
   InstructorApplicationDto,
   InstructorNameChangeRequestDto,
@@ -622,6 +623,8 @@ export const api = {
     form.append("file", file);
     return apiFetchMultipart<InstructorCvUploadDto>("/instructors/apply/cv", form);
   },
+  attachInstructorCv: (body: AttachInstructorCvInput) =>
+    apiFetch<InstructorApplicationDto>("/instructors/apply/cv", { method: "PATCH", body }),
   deleteInstructorCv: (key: string) =>
     apiFetch<{ ok: true }>(`/instructors/apply/cv${qs({ key })}`, { method: "DELETE" }),
   instructorProfile: () =>

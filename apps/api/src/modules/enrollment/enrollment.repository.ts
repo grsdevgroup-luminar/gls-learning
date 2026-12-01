@@ -187,6 +187,18 @@ export class EnrollmentRepository {
     });
   }
 
+  async findPublicPartnerPreviewCourse(courseId: string, userId: string) {
+    const partner = await this.prisma.deliveryPartner.findFirst({
+      where: { userId, status: "APPROVED" },
+      select: { id: true },
+    });
+    if (!partner) return null;
+    return this.prisma.course.findFirst({
+      where: { id: courseId, visibility: "PUBLIC", status: "PUBLISHED", archivedAt: null },
+      select: { id: true },
+    });
+  }
+
   async hasUnrefundedPurchase(userId: string, courseId: string) {
     const items = await this.prisma.orderItem.findMany({
       where: { courseId, order: { userId, status: { in: ["PAID", "PARTIALLY_REFUNDED"] } } },

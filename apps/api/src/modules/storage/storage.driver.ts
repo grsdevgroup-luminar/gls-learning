@@ -45,4 +45,6 @@ export interface StorageDriver {
   put(input: PutInput): Promise<StoredObject>;
   delete(key: string): Promise<void>;
   getUrl(key: string, options?: GetUrlOptions): Promise<string>;
+  /** Read a stored document for an authenticated API response. */
+  getBuffer(key: string): Promise<Buffer>;
 }

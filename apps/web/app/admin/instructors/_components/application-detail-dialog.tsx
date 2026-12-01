@@ -93,20 +93,22 @@ export function ApplicationDetailDialog({
               <div className="mt-1 max-h-40 overflow-y-auto rounded-md border border-border/60 bg-muted/20 p-2.5 pr-3 text-sm leading-relaxed break-words [overflow-wrap:anywhere]">{a.bio}</div>
             </div>
 
-            {a.cvUrl && (
+            {a.cvAttached && (
               <div className="mt-4">
                 <div className="text-xs text-muted-foreground">Résumé / CV</div>
-                <a
-                  href={a.cvUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-1.5 flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm hover:bg-muted"
-                >
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-border p-2.5 text-sm">
                   <FileText className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1 truncate">{a.cvName ?? "CV"}</span>
+                  <span className="min-w-0 flex-1 truncate" title={a.cvName ?? "CV"}>{a.cvName ?? "CV"}</span>
                   {a.cvSizeLabel && <span className="shrink-0 text-xs text-muted-foreground">{a.cvSizeLabel}</span>}
-                  <Download className="size-3.5 shrink-0 text-muted-foreground" />
-                </a>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" render={<a href={`/api/admin/instructor-applications/${encodeURIComponent(a.id)}/cv`} target="_blank" rel="noopener noreferrer" />}>
+                      <ExternalLink className="size-3.5" /> View
+                    </Button>
+                    <Button size="sm" variant="outline" render={<a href={`/api/admin/instructor-applications/${encodeURIComponent(a.id)}/cv?download=1`} download={a.cvName ?? "instructor-cv"} />}>
+                      <Download className="size-3.5" /> Download
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
 
