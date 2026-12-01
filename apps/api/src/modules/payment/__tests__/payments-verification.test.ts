@@ -65,6 +65,18 @@ describe("PaymentsService webhook verification", () => {
     expect(orders.fulfill).not.toHaveBeenCalled();
   });
 
+  it("fulfils a pre-cutover USD session that charged the undiscounted item sum", async () => {
+    const { svc, orders } = setup({ ...paid, amountCents: 5000, currency: "usd" });
+    orders.findById.mockResolvedValueOnce({
+      ...order,
+      currency: "USD",
+      totalCents: 4000,
+      items: [{ priceCents: 3000 }, { priceCents: 2000 }],
+    } as never);
+    await svc.handleStripeWebhook(Buffer.from(""), "sig");
+    expect(orders.fulfill).toHaveBeenCalledWith("ord_1", "pi_1");
+  });
+
   it("skips an event already processed", async () => {
     const { svc, orders } = setup(paid, { processed: true });
     await svc.handleStripeWebhook(Buffer.from(""), "sig");

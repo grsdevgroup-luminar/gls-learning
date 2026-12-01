@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { countryCodeSchema } from "./auth.js";
 import type { CouponScope, CouponType } from "../enums.js";
 import { CourseStatus, CourseVisibility, OrderStatus } from "../enums.js";
 import {
@@ -262,6 +263,10 @@ export type UpdatePlatformSettingsInput = z.infer<
  *  student's notification and their credit-history row. Each `items[]` entry
  *  targets one OrderItem; server validates that amountCents never exceeds
  *  (priceCents − prior refundedCents) for that item. */
+/** Admin correction of a student's pricing country (locked for the student). */
+export const adminSetStudentCountrySchema = z.object({ country: countryCodeSchema });
+export type AdminSetStudentCountryInput = z.infer<typeof adminSetStudentCountrySchema>;
+
 export const refundOrderSchema = z.object({
   comment: z.string().trim().min(3).max(500),
   items: z

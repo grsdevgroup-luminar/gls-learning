@@ -73,6 +73,14 @@ export class CheckoutService {
    *  country, else GeoIP of `ip`, else AU) — never taken from the client. */
   async quote(input: CheckoutQuoteInput, userId: string | undefined, ip: string | null): Promise<QuoteDto> {
     const ctx = await this.pricing.resolveContext({ userId, ip });
+    // Price the same course set createSession will charge: owned courses are
+    // dropped there, so quoting them would make expectedTotalCents 409 forever.
+    if (userId) {
+      const owned = new Set(
+        (await this.repo.findOwnedEnrollments(userId, input.courseIds)).map((o) => o.courseId),
+      );
+      if (owned.size) input = { ...input, courseIds: input.courseIds.filter((id) => !owned.has(id)) };
+    }
     return this.buildQuote(input, userId, ctx.region);
   }
 

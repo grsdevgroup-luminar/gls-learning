@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
-import { OrderStatus } from "@grslearning/shared";
+import { BASE_CURRENCY, OrderStatus, toBaseCents } from "@grslearning/shared";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -73,10 +73,17 @@ const GATEWAY_FILTERS = [
 ] as const;
 type GatewayFilter = (typeof GATEWAY_FILTERS)[number]["value"];
 
-/** Cap the refundable pool at the money-paid portion. Credit-applied cents
- *  can't be handed back as new credit without compounding the ledger. */
+/** Refundable pool = the money actually paid. totalCents is already net of
+ *  coupon and store credit — matches AdminService's refundableTotal. */
 function orderRefundablePool(order: OrderDto): number {
-  return Math.max(0, order.totalCents - order.creditAppliedCents);
+  return Math.max(0, order.totalCents);
+}
+
+/** Refund credit is always granted in AUD; legacy USD orders convert at the
+ *  cutover rate (AdminService uses the same toBaseCents). */
+function creditLabel(cents: number, currency: string): string {
+  if (currency.toUpperCase() === BASE_CURRENCY) return formatMoney(cents / 100, currency);
+  return `${formatAud(toBaseCents(cents, currency) / 100)} (refund of ${formatMoney(cents / 100, currency)})`;
 }
 
 function orderRemainingRefundable(order: OrderDto): number {
@@ -632,7 +639,7 @@ function RefundDialog({
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Total store credit</span>
                 <span className="text-lg font-bold">
-                  {formatMoney(totalCents / 100, order.currency)}
+                  {creditLabel(totalCents, order.currency)}
                 </span>
               </div>
               {isFullRemainder ? (
@@ -687,7 +694,7 @@ function RefundDialog({
           >
             {submitting
               ? "Issuing…"
-              : `Grant ${formatMoney(totalCents / 100, order?.currency ?? "AUD")} credit`}
+              : `Grant ${creditLabel(totalCents, order?.currency ?? BASE_CURRENCY)} credit`}
           </Button>
         </DialogFooter>
       </DialogContent>

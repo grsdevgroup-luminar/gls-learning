@@ -341,6 +341,12 @@ export class AdminService {
     };
   }
 
+  async setStudentCountry(userId: string, country: string): Promise<{ ok: true }> {
+    const { count } = await this.repo.setUserCountry(userId, country);
+    if (!count) throw new NotFoundException("Student not found");
+    return { ok: true };
+  }
+
   /** Global counts, independent of the students search/pagination above. */
   async studentStats(): Promise<AdminStudentStatsDto> {
     const [total, active] = await this.repo.studentStatsCounts();

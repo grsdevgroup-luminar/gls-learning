@@ -259,7 +259,8 @@ export class AuthService {
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserDto> {
     // The profile country sets the buyer's regional price, so a user may fill
-    // it in once but never change (or clear) it — admins edit it elsewhere.
+    // it in once but never change (or clear) it — admins correct it via
+    // PATCH /admin/students/:id/country.
     if (input.country !== undefined) {
       const current = await this.users.findById(userId);
       if (current?.country && input.country !== current.country) {

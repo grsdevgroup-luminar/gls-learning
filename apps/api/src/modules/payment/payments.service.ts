@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PaymentGateway as PaymentGatewayName } from "@prisma/client";
-import type { CheckoutSessionDto, OrderDto } from "@grslearning/shared";
+import { BASE_CURRENCY, type CheckoutSessionDto, type OrderDto } from "@grslearning/shared";
 import type { Env } from "../../config/env";
 import { OrdersService } from "../commerce/orders.service";
 import { PaymentGatewayFactory } from "./factory/payment-gateway.factory";
@@ -112,15 +112,27 @@ export class PaymentsService {
    * (tampering, Adaptive Pricing, a stale session) is logged and not fulfilled.
    */
   private paidMatchesOrder(
-    order: Pick<OrderRow, "id" | "totalCents" | "currency">,
+    order: Pick<OrderRow, "id" | "totalCents" | "currency" | "items">,
     paid: PaidAmount,
     source: string,
   ): boolean {
+    const sameCurrency = paid.currency.toUpperCase() === order.currency.toUpperCase();
+    if (sameCurrency && paid.amountCents === order.totalCents) return true;
+    // Pre-AUD-cutover (USD) Stripe sessions itemised line_items at list price,
+    // ignoring coupon/credit, so they collected the item sum. Fulfil those
+    // rather than strand a paid buyer.
+    // ponytail: drop once no pre-cutover session can still be completed (24h after deploy).
     if (
-      paid.amountCents === order.totalCents &&
-      paid.currency.toUpperCase() === order.currency.toUpperCase()
-    )
+      sameCurrency &&
+      order.currency.toUpperCase() !== BASE_CURRENCY &&
+      paid.amountCents === (order.items ?? []).reduce((s, i) => s + i.priceCents, 0)
+    ) {
+      this.logger.warn(
+        `Legacy ${order.currency} order=${order.id} paid at undiscounted item sum ` +
+          `${paid.amountCents}c (total ${order.totalCents}c) — fulfilling; review for refund.`,
+      );
       return true;
+    }
     // ponytail: log-only; no admin alert key exists for payment mismatches yet.
     this.logger.error(
       `PAYMENT AMOUNT MISMATCH (${source}) order=${order.id}: provider reported ` +

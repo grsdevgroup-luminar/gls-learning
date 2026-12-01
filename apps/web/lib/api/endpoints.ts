@@ -395,6 +395,11 @@ export const api = {
     apiFetch<AdminStudentMembershipsDto>(`/admin/students/${id}/memberships`),
   adminStudentActivity: (id: string) =>
     apiFetch<AdminStudentActivityEntryDto[]>(`/admin/students/${id}/activity`),
+  adminSetStudentCountry: (id: string, country: string) =>
+    apiFetch<{ ok: true }>(`/admin/students/${id}/country`, {
+      method: "PATCH",
+      body: { country },
+    }),
   adminRestoreOrgMembership: (id: string, orgId: string) =>
     apiFetch<{ ok: true }>(`/admin/students/${id}/org-memberships/${orgId}/restore`, {
       method: "POST",
@@ -1016,6 +1021,7 @@ export const adminApi = {
   studentProfile: (id: string) => api.adminStudentProfile(id),
   studentMemberships: (id: string) => api.adminStudentMemberships(id),
   studentActivity: (id: string) => api.adminStudentActivity(id),
+  setStudentCountry: (id: string, country: string) => api.adminSetStudentCountry(id, country),
   restoreOrgMembership: (id: string, orgId: string) =>
     api.adminRestoreOrgMembership(id, orgId),
   restorePartnerMembership: (id: string, courseAssignmentId: string) =>

@@ -516,6 +516,12 @@ export class PayoutsService {
     // An APPROVED Stripe payout has a transfer in flight (or already sent).
     if (payout.method === "STRIPE" && payout.status === "APPROVED")
       throw new ConflictException("Payout is already being processed");
+    // A failed approve releases the row to REQUESTED even if Stripe actually
+    // created the transfer (timeout). Rejecting would free money already sent.
+    if (payout.method === "STRIPE" && (await this.stripe.findTransfer(payout.id)))
+      throw new ConflictException(
+        "A Stripe transfer already exists for this payout — approve it again to record it as paid",
+      );
     const updated = await claimed(
       this.repo.updatePayoutWithPayee(
         id,

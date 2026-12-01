@@ -23,6 +23,10 @@ export class AdminRepository {
     return tx ?? this.prisma;
   }
 
+  setUserCountry(userId: string, country: string) {
+    return this.prisma.user.updateMany({ where: { id: userId }, data: { country } });
+  }
+
   // ── overview ──────────────────────────────────────────────────────────────
   overviewCounts() {
     return this.prisma.$transaction([

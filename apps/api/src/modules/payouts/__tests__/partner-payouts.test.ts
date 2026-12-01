@@ -328,6 +328,12 @@ describe("PayoutsService — double-pay guards", () => {
     );
   });
 
+  it("refuses to reject a released Stripe payout whose transfer actually went out", async () => {
+    const { service, repo } = makeService({}, { findTransfer: vi.fn().mockResolvedValue("tr_9") });
+    await expect(service.reject(admin, "payout_1", "no")).rejects.toMatchObject({ status: 409 });
+    expect(repo.updatePayoutWithPayee).not.toHaveBeenCalled();
+  });
+
   it("mark-paid on a stuck Stripe payout requires the transfer to exist", async () => {
     const stuck = makePayout({ status: "APPROVED" });
     const none = makeService({ findPayoutById: vi.fn().mockResolvedValue(stuck) });

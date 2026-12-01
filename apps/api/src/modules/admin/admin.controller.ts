@@ -14,6 +14,7 @@ import {
   adminCourseQuerySchema,
   adminOrderQuerySchema,
   adminReviewQuerySchema,
+  adminSetStudentCountrySchema,
   patchCouponSchema,
   refundOrderSchema,
   reviewStatusSchema,
@@ -27,6 +28,7 @@ import {
   type AutomationScheduleDto,
   type AdminOrderQuery,
   type AdminReviewQuery,
+  type AdminSetStudentCountryInput,
   type PatchCouponInput,
   type RefundOrderInput,
   type ReviewStatusInput,
@@ -90,6 +92,15 @@ export class AdminController {
   @Get("students/:id/activity")
   studentActivity(@Param("id") id: string) {
     return this.admin.studentActivity(id);
+  }
+
+  /** The student can't change their (pricing) country; support corrects it here. */
+  @Patch("students/:id/country")
+  setStudentCountry(
+    @Param("id") id: string,
+    @ZodBody(adminSetStudentCountrySchema) body: AdminSetStudentCountryInput,
+  ) {
+    return this.admin.setStudentCountry(id, body.country);
   }
 
   @Post("students/:id/org-memberships/:orgId/restore")
