@@ -37,6 +37,17 @@ export class InstructorRepository {
     return this.prisma.instructorApplication.create({ data });
   }
 
+  attachPendingCv(
+    applicationId: string,
+    userId: string,
+    data: Pick<Prisma.InstructorApplicationUpdateManyMutationInput, "cvKey" | "cvName" | "cvSizeLabel">,
+  ) {
+    return this.prisma.instructorApplication.updateMany({
+      where: { id: applicationId, userId, status: "PENDING" },
+      data,
+    });
+  }
+
   findPendingNameChangeRequest(userId: string, tx?: Db) {
     return this.db(tx).instructorNameChangeRequest.findFirst({
       where: { userId, status: "PENDING" },

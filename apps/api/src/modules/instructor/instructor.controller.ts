@@ -3,16 +3,20 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiTags } from "@nestjs/swagger";
 import { memoryStorage } from "multer";
+import type { Response } from "express";
 import {
   adminInstructorApplicationQuerySchema,
   adminInstructorQuerySchema,
@@ -21,6 +25,7 @@ import {
   requestInstructorNameChangeSchema,
   requestInstructorExpertiseChangeSchema,
   applyInstructorSchema,
+  attachInstructorCvSchema,
   rejectApplicationSchema,
   reviewApplicationSchema,
   updateInstructorProfileSchema,
@@ -31,6 +36,7 @@ import {
   type RequestInstructorNameChangeInput,
   type RequestInstructorExpertiseChangeInput,
   type ApplyInstructorInput,
+  type AttachInstructorCvInput,
   type RejectApplicationInput,
   type ReviewApplicationInput,
   type UpdateInstructorProfileInput,
@@ -73,6 +79,14 @@ export class InstructorController {
     @UploadedFile(CvFilePipe) file: ValidatedCvFile,
   ) {
     return this.instructor.uploadCv(user, file);
+  }
+
+  @Patch("instructors/apply/cv")
+  attachPendingCv(
+    @CurrentUser() user: RequestUser,
+    @ZodBody(attachInstructorCvSchema) body: AttachInstructorCvInput,
+  ) {
+    return this.instructor.attachPendingCv(user, body);
   }
 
   @Delete("instructors/apply/cv")
@@ -183,6 +197,22 @@ export class InstructorController {
     query: AdminInstructorApplicationQuery,
   ) {
     return this.instructor.listApplications(query);
+  }
+
+  @Roles("ADMIN")
+  @Get("admin/instructor-applications/:id/cv")
+  @Header("Cache-Control", "private, no-store")
+  async applicationCv(
+    @Param("id") id: string,
+    @Query("download") download: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { buffer, fileName, contentType } = await this.instructor.adminApplicationCv(id);
+    const disposition = download === "1" ? "attachment" : "inline";
+    const asciiName = fileName.replace(/[^\x20-\x7E]/g, "_");
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    return new StreamableFile(buffer);
   }
 
   @Roles("ADMIN")

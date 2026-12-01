@@ -30,6 +30,8 @@ export default function AdminOverview() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: adminApi.overview,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
   const { data: analytics } = useQuery({
     queryKey: ["admin", "analytics"],

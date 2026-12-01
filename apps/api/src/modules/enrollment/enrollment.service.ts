@@ -310,12 +310,13 @@ export class EnrollmentService {
   }
 
   async canPreviewPartnerCourse(userId: string, courseId: string): Promise<boolean> {
-    return !!(await this.repo.findPartnerPreviewAssignment(courseId, userId));
+    if (await this.repo.findPartnerPreviewAssignment(courseId, userId)) return true;
+    return !!(await this.repo.findPublicPartnerPreviewCourse(courseId, userId));
   }
 
-  async assertPartnerAssignedCourseAccess(userId: string, courseId: string): Promise<void> {
+  async assertPartnerCoursePreviewAccess(userId: string, courseId: string): Promise<void> {
     if (!(await this.canPreviewPartnerCourse(userId, courseId))) {
-      throw new ForbiddenException("This course is not assigned to your approved delivery partner account");
+      throw new ForbiddenException("This course is not available to your approved delivery partner account");
     }
   }
 

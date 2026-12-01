@@ -6,7 +6,7 @@ import type { NotificationsService } from "../../notifications/notifications.ser
 import type { Env } from "../../../config/env";
 import type { PrismaService } from "../../../prisma/prisma.service";
 import { EnrollmentService } from "../enrollment.service";
-import type { EnrollmentRepository } from "../enrollment.repository";
+import { EnrollmentRepository } from "../enrollment.repository";
 
 const userId = "user_1";
 const courseId = "course_1";
@@ -366,17 +366,51 @@ describe("EnrollmentService org-suspension gating", () => {
 });
 
 
-describe("delivery partner preview assignment access", () => {
+describe("delivery partner course preview access", () => {
+  it("checks approval and published public visibility before allowing an unassigned preview", async () => {
+    const findPartner = vi.fn().mockResolvedValue({ id: "partner_1" });
+    const findCourse = vi.fn().mockResolvedValue({ id: courseId });
+    const repo = new EnrollmentRepository({
+      deliveryPartner: { findFirst: findPartner },
+      course: { findFirst: findCourse },
+    } as unknown as PrismaService);
+
+    await expect(repo.findPublicPartnerPreviewCourse(courseId, userId)).resolves.toEqual({ id: courseId });
+    expect(findPartner).toHaveBeenCalledWith({ where: { userId, status: "APPROVED" }, select: { id: true } });
+    expect(findCourse).toHaveBeenCalledWith({
+      where: { id: courseId, visibility: "PUBLIC", status: "PUBLISHED", archivedAt: null },
+      select: { id: true },
+    });
+
+    findPartner.mockResolvedValue(null);
+    findCourse.mockClear();
+    await expect(repo.findPublicPartnerPreviewCourse(courseId, userId)).resolves.toBeNull();
+    expect(findCourse).not.toHaveBeenCalled();
+  });
+
   it("allows an approved assigned partner without creating an enrollment", async () => {
     const findPartnerPreviewAssignment = vi.fn().mockResolvedValue({ id: "assignment_1" });
     const service = makeService({ findPartnerPreviewAssignment });
-    await expect(service.assertPartnerAssignedCourseAccess(userId, courseId)).resolves.toBeUndefined();
+    await expect(service.assertPartnerCoursePreviewAccess(userId, courseId)).resolves.toBeUndefined();
     expect(findPartnerPreviewAssignment).toHaveBeenCalledWith(courseId, userId);
   });
 
-  it("rejects missing, removed, or inactive assignments", async () => {
-    const service = makeService({ findPartnerPreviewAssignment: vi.fn().mockResolvedValue(null) });
-    await expect(service.assertPartnerAssignedCourseAccess(userId, courseId)).rejects.toThrow(ForbiddenException);
+  it("allows an approved partner to preview an unassigned public course", async () => {
+    const findPublicPartnerPreviewCourse = vi.fn().mockResolvedValue({ id: courseId });
+    const service = makeService({
+      findPartnerPreviewAssignment: vi.fn().mockResolvedValue(null),
+      findPublicPartnerPreviewCourse,
+    });
+    await expect(service.assertPartnerCoursePreviewAccess(userId, courseId)).resolves.toBeUndefined();
+    expect(findPublicPartnerPreviewCourse).toHaveBeenCalledWith(courseId, userId);
+  });
+
+  it("rejects unassigned private courses and public courses for inactive partners", async () => {
+    const service = makeService({
+      findPartnerPreviewAssignment: vi.fn().mockResolvedValue(null),
+      findPublicPartnerPreviewCourse: vi.fn().mockResolvedValue(null),
+    });
+    await expect(service.assertPartnerCoursePreviewAccess(userId, courseId)).rejects.toThrow(ForbiddenException);
     await expect(service.canPreviewPartnerCourse(userId, courseId)).resolves.toBe(false);
   });
 });

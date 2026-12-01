@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRegisterInstructor } from "@/lib/api/session";
 import { useCategories } from "@/lib/api/hooks";
@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { ArrowRight, Briefcase, Globe2, GraduationCap, Link2, Loader2, Mail, User } from "lucide-react";
+import { ArrowRight, Briefcase, CloudUpload, FileText, Globe2, GraduationCap, Link2, Loader2, Mail, Trash2, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   AuthCard,
@@ -40,6 +40,8 @@ import { ApplySocialLinks, type SocialLinkField } from "./apply-social-links";
 import { PasswordRequirements } from "@/components/shared/password-requirements";
 
 const OTHER_EXPERTISE = "__other__";
+const CV_MAX_BYTES = 5 * 1024 * 1024;
+const CV_ACCEPT = ".pdf,.doc,.docx";
 
 type FieldErrors = Partial<Record<keyof ReturnType<typeof buildPayload>, string>>;
 
@@ -100,6 +102,9 @@ export function InstructorSignupForm() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [facebookUrl, setFacebookUrl] = useState("");
   const [otherUrl, setOtherUrl] = useState("");
+  const [cvFile, setCvFile] = useState<File | null>(null);
+  const [cvError, setCvError] = useState<string | null>(null);
+  const cvInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [apiError, setApiError] = useState<FormError>(null);
@@ -124,8 +129,25 @@ export function InstructorSignupForm() {
     });
   }
 
+  function selectCv(file: File | undefined) {
+    if (!file) return;
+    if (!/\.(pdf|doc|docx)$/i.test(file.name)) {
+      setCvFile(null);
+      setCvError("Choose a PDF, DOC, or DOCX file.");
+      return;
+    }
+    if (file.size > CV_MAX_BYTES) {
+      setCvFile(null);
+      setCvError("CV must be 5 MB or smaller.");
+      return;
+    }
+    setCvFile(file);
+    setCvError(null);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (cvError) return;
     const form = e.currentTarget as HTMLFormElement;
     const payload = buildPayload({
       name, email, password, country, phone,
@@ -150,8 +172,14 @@ export function InstructorSignupForm() {
     setSubmitting(true);
     try {
       setExistingAccount(false);
-      await registerInstructor.mutateAsync(result.data);
-      toast.success("Application submitted! 🎉", { description: "We'll review it within 1–2 business days." });
+      const { cvUploadError } = await registerInstructor.mutateAsync({ input: result.data, cvFile });
+      if (cvUploadError) {
+        toast.warning("Application submitted, but the CV was not attached", {
+          description: "Please contact support if you need the CV added to this application.",
+        });
+      } else {
+        toast.success("Application submitted! 🎉", { description: "We'll review it within 1–2 business days." });
+      }
       router.push("/instructor");
     } catch (err) {
       const message = err instanceof ApiError ? err.displayMessage : "Could not submit your application";
@@ -282,6 +310,42 @@ export function InstructorSignupForm() {
                 aria-invalid={!!fieldErrors.bio}
               />
             </FormField>
+            <FormField label="Resume / CV" hint="optional" error={cvError ?? undefined}>
+              <input
+                ref={cvInputRef}
+                type="file"
+                accept={CV_ACCEPT}
+                className="hidden"
+                onChange={(e) => {
+                  selectCv(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              {cvFile ? (
+                <div className="flex min-w-0 items-center gap-3 rounded-xl border bg-background/60 p-3 dark:bg-input/20">
+                  <FileText className="size-5 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 truncate text-sm">{cvFile.name}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => cvInputRef.current?.click()} disabled={submitting}>Replace</Button>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove CV" onClick={() => setCvFile(null)} disabled={submitting}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => cvInputRef.current?.click()}
+                    disabled={submitting}
+                    className="flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed border-input bg-background/40 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 dark:bg-input/10"
+                  >
+                    <CloudUpload className="size-5 text-primary" />
+                    <span className="text-sm font-medium">Select your CV</span>
+                    <span className="text-xs text-muted-foreground">PDF, DOC, or DOCX — up to 5 MB</span>
+                  </button>
+                  {cvError && <Button type="button" variant="ghost" size="sm" onClick={() => setCvError(null)}>Continue without CV</Button>}
+                </>
+              )}
+            </FormField>
           </FormSection>
 
           <ApplySocialLinks
@@ -309,7 +373,7 @@ export function InstructorSignupForm() {
           </Button>
         </Magnetic>
         <p className="mt-4 text-center text-xs leading-relaxed text-muted-foreground">
-          By continuing you agree to our Terms &amp; Privacy Policy. A CV can be added afterward from your application status page.
+          By continuing you agree to our Terms &amp; Privacy Policy.
         </p>
       </form>
     </AuthCard>

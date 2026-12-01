@@ -114,6 +114,12 @@ export class S3Driver implements StorageDriver {
       { expiresIn: this.ttlSec },
     );
   }
+
+  async getBuffer(key: string): Promise<Buffer> {
+    const result = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    if (!result.Body) throw new Error("Stored document has no content");
+    return Buffer.from(await result.Body.transformToByteArray());
+  }
 }
 
 /** ASCII-fold + quote-strip to keep `filename="..."` header parseable. RFC

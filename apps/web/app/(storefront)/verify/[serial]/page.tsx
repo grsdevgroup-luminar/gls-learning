@@ -17,9 +17,16 @@ export default async function VerifyCertificatePage({
 }: {
   params: Promise<{ serial: string }>;
 }) {
-  const { serial } = await params;
+  const { serial: routeSerial } = await params;
+  let serial = routeSerial;
+  try {
+    // Next may pass an encoded dynamic segment such as GTO%2FG63Y%2F09.
+    serial = decodeURIComponent(routeSerial);
+  } catch {
+    // Leave malformed input untouched so the normal not-found state can render.
+  }
   const cert = await serverApiOptional<CertificateVerificationDto>(
-    `/certificates/${encodeURIComponent(serial)}`,
+    `/certificates/verify?number=${encodeURIComponent(serial)}`,
   );
 
   return (
@@ -55,8 +62,8 @@ export default async function VerifyCertificatePage({
                     timeZone: "UTC",
                   })}
                 />
-                <Row label="Certificate ID / Number" value={cert.serial} mono />
-                <Row label="Unique ID Number" value={cert.uniqueId} mono />
+                <Row label="Certificate Number" value={cert.serial} mono />
+                {!cert.legacy && <Row label="Unique ID Number" value={cert.uniqueId} mono />}
               </dl>
               <div className="flex flex-wrap justify-center gap-2">
                 {!cert.legacy && (
