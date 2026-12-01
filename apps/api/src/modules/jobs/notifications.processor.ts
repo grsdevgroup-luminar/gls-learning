@@ -3,7 +3,7 @@ import { Logger } from "@nestjs/common";
 import { ReminderChannel } from "@prisma/client";
 import { Job } from "bullmq";
 import { EmailService } from "../email/email.service";
-import { SmsService } from "../email/sms.service";
+// import { SmsService } from "../email/sms.service"; // SMS reminders are paused.
 import { NotificationPreferencesService } from "../notifications/notification-preferences.service";
 import { NOTIFICATIONS_QUEUE } from "./jobs.constants";
 import { NotificationsRepository } from "./notifications.repository";
@@ -27,8 +27,8 @@ export interface ReminderJobData {
 /**
  * Sends engagement reminders AND Phase 1's transactional-event emails — one
  * worker for both, since they're the same shape of problem (retry with
- * backoff, respect opt-outs, log what was sent). EMAIL goes out via Resend
- * (EmailService); SMS has no provider wired yet and is logged only. Delivery
+ * backoff, respect opt-outs, log what was sent). EMAIL uses the configured
+ * EmailService provider. SMS reminder delivery is paused. Delivery
  * is recorded in ReminderLog *after* a successful send, so a send failure
  * throws and BullMQ retries without marking the reminder sent (and without
  * starting its cooldown).
@@ -40,7 +40,7 @@ export class NotificationsProcessor extends WorkerHost {
   constructor(
     private readonly repo: NotificationsRepository,
     private readonly email: EmailService,
-    private readonly sms: SmsService,
+    // private readonly sms: SmsService,
     private readonly prefs: NotificationPreferencesService,
   ) {
     super();
@@ -49,6 +49,9 @@ export class NotificationsProcessor extends WorkerHost {
   async process(job: Job<ReminderJobData>): Promise<unknown> {
     if (job.name !== "reminder") return undefined;
     const { userId, channel, trigger, subject, body, href, ctaLabel, ruleId } = job.data;
+
+    // Ignore SMS jobs already queued before SMS reminders were paused.
+    if (channel !== "EMAIL") return { ok: false, reason: "SMS reminders paused" };
 
     const user = await this.repo.findUserForReminder(userId);
     if (!user) return { ok: false, reason: "user gone" };
@@ -61,18 +64,14 @@ export class NotificationsProcessor extends WorkerHost {
       return { ok: false, reason: "opted out" };
     }
 
-    if (channel === "EMAIL") {
-      if (body) {
-        await this.email.sendNotificationEmail(trigger, user.email, user.name, subject, body, href);
-      } else {
-        await this.email.sendReminder(user.email, user.name, subject, { href, ctaLabel });
-      }
+    if (body) {
+      await this.email.sendNotificationEmail(trigger, user.email, user.name, subject, body, href);
     } else {
-      // No number on file is a dead end, not a failure — don't log it as sent
-      // and don't let BullMQ retry it.
-      const sent = await this.sms.send(user.phone, subject);
-      if (!sent) return { ok: false, reason: "no phone number" };
+      await this.email.sendReminder(user.email, user.name, subject, { href, ctaLabel });
     }
+    // SMS delivery remains paused until the SMS provider and UI are enabled:
+    // const sent = await this.sms.send(user.phone, subject);
+    // if (!sent) return { ok: false, reason: "no phone number" };
 
     await this.repo.createReminderLog({ userId, channel, trigger, subject, ruleId });
     this.logger.log(`reminder sent (${channel}/${trigger}) to ${userId}`);

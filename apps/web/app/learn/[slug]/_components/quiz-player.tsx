@@ -14,6 +14,7 @@ import { toast } from "sonner";
 /** Server-graded quiz: questions come without answers; grading, best-score
  *  tracking and lesson auto-completion all happen in the API. */
 export function QuizPlayer({
+  courseId,
   lessonId,
   onPassed,
 }: {
@@ -26,6 +27,7 @@ export function QuizPlayer({
   const [writtenAnswers, setWrittenAnswers] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState<QuizAttemptResultDto | null>(null);
   const [showRetake, setShowRetake] = useState(false);
+  const [showMissingAnswers, setShowMissingAnswers] = useState(false);
 
   const { data: quiz, isLoading } = useQuery({
     queryKey: ["quiz", lessonId],
@@ -50,9 +52,10 @@ export function QuizPlayer({
       void qc.invalidateQueries({ queryKey: ["quiz-result", lessonId] });
       // Passing may auto-complete the lesson (and even finish the course).
       void qc.invalidateQueries({ queryKey: ["enrollments"] });
+      if (courseId) void qc.invalidateQueries({ queryKey: ["learning-course", courseId] });
       if (result.reviewStatus === "PENDING_REVIEW") {
         toast.info("Quiz submitted for review", {
-          description: "Your written answer will be graded by an instructor or admin.",
+          description: "You can continue to the next lesson. Your score and course completion will update after grading.",
         });
       } else if (result.passed) {
         toast.success("Quiz passed!", { description: `Scored ${result.score}%` });
@@ -71,6 +74,7 @@ export function QuizPlayer({
     setWrittenAnswers({});
     setAttempt(null);
     setShowRetake(true);
+    setShowMissingAnswers(false);
   }
 
   if (isLoading) {
@@ -89,7 +93,28 @@ export function QuizPlayer({
     );
   }
 
-  const allAnswered = quiz.questions?.every((q) => q.questionType === "WRITTEN" ? !!writtenAnswers[q.id]?.trim() : (answers[q.id]?.length ?? 0) > 0) ?? false;
+  const unanswered = quiz.questions.filter((q) =>
+    q.questionType === "WRITTEN"
+      ? !writtenAnswers[q.id]?.trim()
+      : (answers[q.id]?.length ?? 0) === 0,
+  );
+  const unansweredIds = new Set(unanswered.map((q) => q.id));
+
+  function handleSubmit() {
+    if (unanswered.length > 0) {
+      setShowMissingAnswers(true);
+      const first = unanswered[0];
+      const questionNumber = quiz!.questions.findIndex((q) => q.id === first.id) + 1;
+      toast.error("Answer every question before submitting", {
+        description: `${unanswered.length} unanswered question${unanswered.length === 1 ? "" : "s"}. Start with question ${questionNumber}.`,
+      });
+      const element = document.getElementById(`quiz-question-${first.id}`);
+      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+      element?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")?.focus({ preventScroll: true });
+      return;
+    }
+    submitMutation.mutate();
+  }
 
   const reviewedAttempt = existing?.latestAttempt;
   if (
@@ -181,7 +206,7 @@ export function QuizPlayer({
                         {q.group.label}{q.group.title ? ` · ${q.group.title}` : ""}{q.group.marks != null ? ` · ${q.group.marks} marks` : ""}
                       </p>
                     )}
-                    {(q.group?.scenario || q.scenario) && (startsGroup || !q.group) && (
+                    {(q.group?.scenario || q.scenario) && (
                       <p className="mb-2 whitespace-pre-wrap rounded-md bg-muted/50 p-2 text-xs leading-relaxed text-muted-foreground">
                         {q.group?.scenario || q.scenario}
                       </p>
@@ -251,13 +276,19 @@ export function QuizPlayer({
 
       <div className="mt-6 space-y-6">
         {quiz.questions?.map((q, i) => (
-          <div key={q.id}>
+          <div
+            key={q.id}
+            id={`quiz-question-${q.id}`}
+            className={showMissingAnswers && unansweredIds.has(q.id)
+              ? "scroll-mt-24 rounded-lg border border-destructive p-3"
+              : "scroll-mt-24"}
+          >
             {q.group?.id !== quiz.questions[i - 1]?.group?.id && q.group?.label && (
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-primary">
                 {q.group.label}{q.group.title ? ` · ${q.group.title}` : ""}{q.group.marks != null ? ` · ${q.group.marks} marks` : ""}
               </p>
             )}
-            {(q.group?.scenario || q.scenario) && (q.group?.id !== quiz.questions[i - 1]?.group?.id || !q.group) && (
+            {(q.group?.scenario || q.scenario) && (
               <p className="mb-2 whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
                 {q.group?.scenario || q.scenario}
               </p>
@@ -267,7 +298,7 @@ export function QuizPlayer({
             </p>
             {q.questionType === "WRITTEN" && (
               <div className="mt-3">
-                <textarea value={q.id in writtenAnswers ? writtenAnswers[q.id] : ""} onChange={(e) => setWrittenAnswers((current) => ({ ...current, [q.id]: e.target.value }))} placeholder="Write your answer here..." className="min-h-32 w-full rounded-lg border bg-background p-3 text-sm" />
+                <textarea value={q.id in writtenAnswers ? writtenAnswers[q.id] : ""} onChange={(e) => setWrittenAnswers((current) => ({ ...current, [q.id]: e.target.value }))} placeholder="Write your answer here..." aria-invalid={showMissingAnswers && unansweredIds.has(q.id)} className="min-h-32 w-full rounded-lg border bg-background p-3 text-sm" />
                 <p className="mt-1 text-xs text-muted-foreground">{writtenAnswers[q.id]?.trim().split(/\s+/).filter(Boolean).length ?? 0} words</p>
               </div>
             )}
@@ -286,6 +317,7 @@ export function QuizPlayer({
                       type={q.multipleAnswers ? "checkbox" : "radio"}
                       name={`answer-${q.id}`}
                       checked={selected}
+                      aria-invalid={showMissingAnswers && unansweredIds.has(q.id)}
                       onChange={() =>
                         setAnswers((current) => {
                           const existing = current[q.id] ?? [];
@@ -304,14 +336,17 @@ export function QuizPlayer({
                 );
               })}
             </div>}
+            {showMissingAnswers && unansweredIds.has(q.id) && (
+              <p className="mt-2 text-xs font-medium text-destructive">Answer this question before submitting.</p>
+            )}
           </div>
         ))}
       </div>
 
       <Button
         className="mt-6 w-full"
-        disabled={!allAnswered || submitMutation.isPending}
-        onClick={() => submitMutation.mutate()}
+        disabled={submitMutation.isPending}
+        onClick={handleSubmit}
       >
         {submitMutation.isPending ? (
           <>

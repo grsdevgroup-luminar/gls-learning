@@ -51,8 +51,9 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
     findAdminMembership: vi.fn(),
     findOrgMembership: vi.fn(),
     findOrgCourses: vi.fn().mockResolvedValue([]),
-    findCourseStatus: vi.fn().mockResolvedValue({ status: "PUBLISHED" }),
+    findCourseStatus: vi.fn().mockResolvedValue({ title: "Intro to React", status: "PUBLISHED" }),
     findCourseInOrg: vi.fn().mockResolvedValue(null),
+    findOrgAdminUserIds: vi.fn().mockResolvedValue([]),
     ...repoOverrides,
   } as unknown as OrganizationsRepository;
 
@@ -64,7 +65,10 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
     sendOrgAdminCredentials: vi.fn().mockResolvedValue(undefined),
   } as unknown as EmailService;
 
-  const notifications = {} as NotificationsService;
+  const notifications = {
+    notify: vi.fn().mockResolvedValue(undefined),
+    notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined),
+  } as unknown as NotificationsService;
   const admin = {} as AdminService;
   const audit = { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService;
 
@@ -78,7 +82,7 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
     { getUrl: vi.fn().mockResolvedValue("") } as never,
     { organizationPreview: vi.fn().mockResolvedValue({ id: "course_1" }) } as never,
   );
-  return { service, repo, email };
+  return { service, repo, email, notifications, prisma };
 }
 
 describe("OrganizationsService.create", () => {
@@ -127,6 +131,27 @@ describe("OrganizationsService.create", () => {
     expect(result.tempPassword).toBeTruthy();
     expect(result.credentialsEmailSent).toBe(true);
     expect(email.sendOrgAdminCredentials).toHaveBeenCalled();
+  });
+
+  it("creates an in-app welcome notification for the new org admin before the transaction commits", async () => {
+    const createOrganizationWithAdmin = vi.fn().mockResolvedValue(makeOrgRow());
+    const findOrgAdminUserIds = vi.fn().mockResolvedValue([{ userId: orgAdminUser.id }]);
+    const { service, notifications } = makeService({ createOrganizationWithAdmin, findOrgAdminUserIds });
+
+    await service.create({ name: "TechCorp", adminEmail: "admin@techcorp.io", seatCount: 10 });
+
+    expect(findOrgAdminUserIds).toHaveBeenCalledWith("org_1", expect.anything());
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: orgAdminUser.id,
+        event: "ORG_INVITE_RECEIVED",
+        title: "Welcome to GRS Learning",
+        href: "/org/techcorp",
+        skipEmail: true,
+      }),
+      expect.anything(),
+    );
+    expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
   });
 
   it("still returns the org and temp password if the credentials email fails to send", async () => {
@@ -219,6 +244,78 @@ describe("OrganizationsService.update — suspension", () => {
   });
 });
 
+describe("organization admin change notifications", () => {
+  const admins = [{ userId: "org_admin_1" }, { userId: "org_admin_2" }, { userId: null }];
+
+  it.each([
+    ["TRIAL", "ACTIVE"],
+    ["ACTIVE", "SUSPENDED"],
+    ["SUSPENDED", "TRIAL"],
+  ] as const)("notifies current admins when status changes from %s to %s", async (before, after) => {
+    const { service, repo, notifications } = makeService({
+      updateOrganization: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ status: before }));
+
+    await service.update(platformAdmin, "org_1", { status: after });
+
+    expect(notifications.notify).toHaveBeenCalledTimes(2);
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "org_admin_1", event: "ORG_STATUS_CHANGED", href: "/org/techcorp",
+    }), expect.anything());
+    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not notify on an unchanged status or a branding-only edit", async () => {
+    const { service, repo, notifications } = makeService({
+      updateOrganization: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ status: "ACTIVE" }));
+
+    await service.update(platformAdmin, "org_1", { status: "ACTIVE" });
+    await service.update(platformAdmin, "org_1", { name: "New name" });
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
+  });
+
+  it("notifies only the target organization's admins after assignment", async () => {
+    const { service, repo, notifications } = makeService({
+      assignCourseToOrg: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow());
+
+    await service.assignCourse(platformAdmin, "org_1", { courseId: "course_1" });
+
+    expect(repo.findOrgAdminUserIds).toHaveBeenCalledWith("org_1", expect.anything());
+    expect(notifications.notify).toHaveBeenCalledTimes(2);
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "org_admin_1", event: "ORG_COURSE_ASSIGNED",
+      body: "Intro to React is now available to TechCorp.", href: "/org/techcorp/courses",
+    }), expect.anything());
+    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("notifies the same admins when a course is removed", async () => {
+    const { service, repo, notifications } = makeService({
+      findCourseInOrg: vi.fn().mockResolvedValue({ id: "assignment_1" }),
+      unassignCourseFromOrg: vi.fn().mockResolvedValue({ count: 1 }),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow());
+
+    await service.unassignCourse(platformAdmin, "org_1", "course_1");
+
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "org_admin_1", event: "ORG_COURSE_UNASSIGNED",
+      body: "Intro to React is no longer assigned to TechCorp.",
+    }), expect.anything());
+  });
+});
+
 describe("OrganizationsService — lock enforcement", () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -302,7 +399,7 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     vi.mocked(repo.findCourseStatus).mockResolvedValue({ status: "PUBLISHED" });
 
     await service.assignCourse(platformAdmin, "org_1", { courseId: "course_1" });
-    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_1");
+    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_1", expect.anything());
   });
 
   it("lets the platform ADMIN assign a published PRIVATE course — no visibility precondition", async () => {
@@ -312,7 +409,7 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     vi.mocked(repo.findCourseStatus).mockResolvedValue({ status: "PUBLISHED" });
 
     await service.assignCourse(platformAdmin, "org_1", { courseId: "course_1" });
-    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_1");
+    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_1", expect.anything());
   });
 
   it("rejects assigning a course that isn't Published yet", async () => {
@@ -352,11 +449,11 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     vi.mocked(repo.findCourseStatus).mockResolvedValue({ status: "PUBLISHED" });
 
     await service.assignCourse(platformAdmin, "org_2", { courseId: "course_1" });
-    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_2");
+    expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_2", expect.anything());
   });
 
   it("lets the platform ADMIN unassign a course", async () => {
-    const unassignCourseFromOrg = vi.fn().mockResolvedValue(undefined);
+    const unassignCourseFromOrg = vi.fn().mockResolvedValue({ count: 1 });
     const { service, repo } = makeService({
       findCourseInOrg: vi.fn().mockResolvedValue({ id: "course_1" }),
       unassignCourseFromOrg,
@@ -364,7 +461,7 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow());
 
     await service.unassignCourse(platformAdmin, "org_1", "course_1");
-    expect(unassignCourseFromOrg).toHaveBeenCalledWith("course_1", "org_1");
+    expect(unassignCourseFromOrg).toHaveBeenCalledWith("course_1", "org_1", expect.anything());
   });
 
   it("unassignCourse never touches visibility — a Private course stays Private after unassignment", async () => {
@@ -373,7 +470,7 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     // regression this guards against is a future edit routing unassignment
     // through assignCourseToOrg or some other course-mutating call instead
     // of the plain deleteMany the repo does today.
-    const unassignCourseFromOrg = vi.fn().mockResolvedValue(undefined);
+    const unassignCourseFromOrg = vi.fn().mockResolvedValue({ count: 1 });
     const assignCourseToOrg = vi.fn().mockResolvedValue(undefined);
     const { service, repo } = makeService({
       findCourseInOrg: vi.fn().mockResolvedValue({ id: "course_1" }),
@@ -385,7 +482,7 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     await service.unassignCourse(platformAdmin, "org_1", "course_1");
 
     expect(unassignCourseFromOrg).toHaveBeenCalledTimes(1);
-    expect(unassignCourseFromOrg).toHaveBeenCalledWith("course_1", "org_1");
+    expect(unassignCourseFromOrg).toHaveBeenCalledWith("course_1", "org_1", expect.anything());
     expect(assignCourseToOrg).not.toHaveBeenCalled();
   });
 });

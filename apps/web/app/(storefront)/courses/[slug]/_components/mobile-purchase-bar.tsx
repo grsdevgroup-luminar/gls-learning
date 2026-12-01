@@ -24,7 +24,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
   const isInstructor = !isLoading && role === "INSTRUCTOR";
   const hasPendingApplication =
     user?.instructorStatus === "PENDING" ||
-    user?.deliveryPartnerStatus === "PENDING";
+    user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED";
   const isCartRestricted =
     isLoading ||
     role === "ORG_ADMIN" ||

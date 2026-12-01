@@ -29,6 +29,10 @@ export class UsersService {
     return this.repo.hasPendingRoleApplication(userId);
   }
 
+  hasDeliveryPartnerApplicantStatus(userId: string): Promise<boolean> {
+    return this.repo.hasDeliveryPartnerApplicantStatus(userId);
+  }
+
   /** Full user with the role-specific profile needed for /auth/me. */
   findWithProfiles(id: string) {
     return this.repo.findWithProfiles(id);

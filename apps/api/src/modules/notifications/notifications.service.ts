@@ -27,13 +27,26 @@ export interface NotifyInput {
   skipEmail?: boolean;
 }
 
+/** Resolve links at read time so notifications saved before a route change still open the right view. */
+export function notificationHref(row: Pick<Notification, "event" | "href">): string | null {
+  switch (row.event) {
+    case "DELIVERY_PARTNER_APPLICATION_APPROVED":
+      return "/delivery-partner/campaigns";
+    case "DELIVERY_PARTNER_MEMBER_JOINED":
+    case "DELIVERY_PARTNER_INVITE_DECLINED":
+      return "/delivery-partner/referrals?tab=direct-invites";
+    default:
+      return row.href;
+  }
+}
+
 function toDto(row: Notification): NotificationDto {
   return {
     id: row.id,
     event: row.event,
     title: row.title,
     body: row.body,
-    href: row.href,
+    href: notificationHref(row),
     readAt: row.readAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };

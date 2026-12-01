@@ -176,6 +176,17 @@ export class EnrollmentRepository {
     });
   }
 
+  findPartnerPreviewAssignment(courseId: string, userId: string) {
+    return this.prisma.deliveryPartnerCourseAssignment.findFirst({
+      where: {
+        courseId,
+        partner: { userId, status: "APPROVED" },
+        course: { status: "PUBLISHED", archivedAt: null },
+      },
+      select: { id: true },
+    });
+  }
+
   async hasUnrefundedPurchase(userId: string, courseId: string) {
     const items = await this.prisma.orderItem.findMany({
       where: { courseId, order: { userId, status: { in: ["PAID", "PARTIALLY_REFUNDED"] } } },
@@ -308,6 +319,22 @@ export class EnrollmentRepository {
       where: {
         userId,
         passed: true,
+        lesson: {
+          type: "QUIZ",
+          archivedAt: null,
+          section: { courseId: { in: courseIds }, archivedAt: null },
+        },
+      },
+      select: { lessonId: true, lesson: { select: { section: { select: { courseId: true } } } } },
+    });
+  }
+
+  /** Submitted written quizzes can unlock the next lesson while grading is pending. */
+  findPendingReviewQuizLessons(userId: string, courseIds: string[]) {
+    return this.prisma.quizResult.findMany({
+      where: {
+        userId,
+        reviewStatus: "PENDING_REVIEW",
         lesson: {
           type: "QUIZ",
           archivedAt: null,

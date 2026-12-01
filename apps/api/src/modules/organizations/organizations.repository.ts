@@ -293,7 +293,7 @@ export class OrganizationsRepository {
   findCourseStatus(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-        select: { status: true, archivedAt: true },
+      select: { title: true, status: true, archivedAt: true },
     });
   }
 
@@ -301,8 +301,8 @@ export class OrganizationsRepository {
    *  Assignment is pure distribution: for a PUBLIC course it's curation (the
    *  course was already open to everyone); for a PRIVATE course this row is
    *  what actually grants that org's members access. */
-  assignCourseToOrg(courseId: string, orgId: string) {
-    return this.prisma.courseOrgAssignment.create({ data: { courseId, orgId } });
+  assignCourseToOrg(courseId: string, orgId: string, tx?: Db) {
+    return this.db(tx).courseOrgAssignment.create({ data: { courseId, orgId } });
   }
 
   findCourseInOrg(courseId: string, orgId: string) {
@@ -315,8 +315,8 @@ export class OrganizationsRepository {
    *  zero remaining assignments) until an admin deliberately flips it back to
    *  PUBLIC via course CRUD (AuthoringService.update, blocked while any
    *  assignment remains). */
-  unassignCourseFromOrg(courseId: string, orgId: string) {
-    return this.prisma.courseOrgAssignment.deleteMany({ where: { courseId, orgId } });
+  unassignCourseFromOrg(courseId: string, orgId: string, tx?: Db) {
+    return this.db(tx).courseOrgAssignment.deleteMany({ where: { courseId, orgId } });
   }
 
   findActiveInvitations(orgId: string) {

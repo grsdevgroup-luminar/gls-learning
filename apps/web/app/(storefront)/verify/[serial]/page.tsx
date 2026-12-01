@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: "Check that a GRS Learning certificate of completion is genuine.",
 };
 
-/** Public — new Unique IDs and legacy certificate numbers can both be verified. */
+/** Public — certificate numbers and previously issued Unique IDs can both be verified. */
 export default async function VerifyCertificatePage({
   params,
 }: {
@@ -55,7 +55,7 @@ export default async function VerifyCertificatePage({
                     timeZone: "UTC",
                   })}
                 />
-                <Row label="Certificate Number" value={cert.serial} mono />
+                <Row label="Certificate ID / Number" value={cert.serial} mono />
                 <Row label="Unique ID Number" value={cert.uniqueId} mono />
               </dl>
               <div className="flex flex-wrap justify-center gap-2">

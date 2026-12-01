@@ -1,11 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { OrganizationDto } from "@grslearning/shared";
 import { orgApi } from "@/lib/api/endpoints";
 import { Button } from "@/components/ui/button";
 import { LockKeyhole } from "lucide-react";
+import { NotificationBell } from "@/components/shared/notification-bell";
 
 export function OrgAccessGate({
   slug,
@@ -18,6 +21,7 @@ export function OrgAccessGate({
   initialOrganization: OrganizationDto | null;
   children: ReactNode;
 }) {
+  const pathname = usePathname();
   const { data: org, isLoading, isError, refetch } = useQuery({
     queryKey: ["org", slug],
     queryFn: () => orgApi.bySlug(slug),
@@ -53,6 +57,9 @@ export function OrgAccessGate({
   }
 
   if (org.accessLocked) {
+    // Admins must be able to read the suspension notice even while the rest
+    // of the organization portal remains locked.
+    if (pathname === `/org/${slug}/notifications`) return children;
     return (
       <main className="grid min-h-screen place-items-center p-6">
         <section className="w-full max-w-md space-y-4 rounded-xl border bg-card p-6 text-center">
@@ -61,6 +68,12 @@ export function OrgAccessGate({
           <p className="text-sm text-muted-foreground">
             Organization portal and assigned-course access are paused. Contact your GRS Learning administrator to restore access.
           </p>
+          <div className="flex items-center justify-center gap-2">
+            <NotificationBell size="icon-sm" />
+            <Button variant="outline" render={<Link href={`/org/${slug}/notifications`} />}>
+              View notifications
+            </Button>
+          </div>
           <Button variant="outline" render={<a href="/">Back to GRS Learning</a>} />
         </section>
       </main>

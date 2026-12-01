@@ -36,6 +36,8 @@ export class QuizService {
       throw new NotFoundException("No quiz for this lesson");
 
     const orgAdminReadOnly = userRole === "ORG_ADMIN";
+    const partnerReadOnly = userRole === "DELIVERY_PARTNER" &&
+      await this.enrollment.canPreviewPartnerCourse(userId, lesson.section.courseId);
     if (orgAdminReadOnly) {
       await this.enrollment.assertOrgAdminAssignedCourseAccess(
         userId,
@@ -46,9 +48,9 @@ export class QuizService {
       userId,
       lesson.section.courseId,
     );
-    if (!enrolled && !lesson.preview && !orgAdminReadOnly)
+    if (!enrolled && !lesson.preview && !orgAdminReadOnly && !partnerReadOnly)
       throw new ForbiddenException("Enroll to access this quiz");
-    if (enrolled && !orgAdminReadOnly) {
+    if (enrolled && !orgAdminReadOnly && !partnerReadOnly) {
       await this.enrollment.assertLessonAccessible(userId, lessonId);
     }
 

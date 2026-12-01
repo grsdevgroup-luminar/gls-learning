@@ -65,7 +65,7 @@ export default function OrgOverview() {
         <Stat icon={Users} label="Members" value={`${org.usedSeats} / ${org.seatCount}`} tint="var(--tint-indigo)" />
         <Stat icon={BookOpen} label="Assigned courses" value={assigned.length} tint="var(--tint-sky)" />
         <Stat icon={Layers} label="Seats available" value={org.seatCount - org.usedSeats} tint="var(--tint-emerald)" />
-        <Stat icon={Mail} label="Admin" value={org.adminEmail.split("@")[0]} tint="var(--tint-amber)" />
+        <Stat icon={Mail} label="Admin" value={<span className="block text-base leading-snug [overflow-wrap:anywhere] sm:text-lg">{org.adminEmail}</span>} tint="var(--tint-amber)" />
       </StatStrip>
 
       <section className="space-y-4">
@@ -155,7 +155,7 @@ export default function OrgOverview() {
                 </Avatar>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{m.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">{m.email}</div>
+                  <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                 </div>
                 <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
                   {m.role.toLowerCase()}

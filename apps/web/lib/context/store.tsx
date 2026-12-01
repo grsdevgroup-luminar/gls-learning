@@ -156,7 +156,7 @@ function wipeGuestCart() {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const { user } = useSession();
-  const cartRestricted = user?.role === "ORG_ADMIN" || user?.role === "DELIVERY_PARTNER" || user?.role === "INSTRUCTOR";
+  const cartRestricted = user?.role === "ORG_ADMIN" || user?.role === "DELIVERY_PARTNER" || user?.role === "INSTRUCTOR" || user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED";
   const serverCartKey = useMemo(() => ["store", "cart", user?.id ?? "guest"] as const, [user?.id]);
   const [mounted, setMounted] = useState(false);
 
@@ -617,7 +617,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleLesson: (courseId, lessonId) => {
       void api
         .toggleLesson(courseId, lessonId)
-        .then(refetchEnrollments)
+        .then(async () => {
+          await Promise.all([
+            refetchEnrollments(),
+            qc.invalidateQueries({ queryKey: ["learning-course", courseId] }),
+          ]);
+        })
         .catch((err) => toast.error(getApiErrorMessage(err)));
     },
     isLessonDone: (courseId, lessonId) =>

@@ -34,6 +34,16 @@ export class UsersRepository {
     );
   }
 
+  /** Rejected applicants remain applicants until approved or reapplying. */
+  async hasDeliveryPartnerApplicantStatus(userId: string): Promise<boolean> {
+    const latest = await this.prisma.deliveryPartnerApplication.findFirst({
+      where: { userId },
+      orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+      select: { status: true },
+    });
+    return latest?.status === "PENDING" || latest?.status === "REJECTED";
+  }
+
   findWithProfiles(id: string) {
     return this.prisma.user.findUnique({
       where: { id },

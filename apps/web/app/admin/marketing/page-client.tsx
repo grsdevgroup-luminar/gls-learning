@@ -151,7 +151,7 @@ export default function AdminMarketing() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Automation & reminders</h1>
         <p className="text-muted-foreground">
-          Win back idle learners automatically over email & SMS. Rules are evaluated {sweepFrequency}.
+          Win back idle learners automatically with email reminders. Rules are evaluated {sweepFrequency}.
         </p>
       </div>
 
@@ -199,11 +199,14 @@ export default function AdminMarketing() {
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="flex items-center gap-2">
-                      {r.channels.map((c) => (
+                      {r.channels.filter((c) => c === "EMAIL").map((c) => (
                         <Badge key={c} variant="secondary" className="gap-1 capitalize">
                           <ChannelIcon channel={c} /> {humanize(c)}
                         </Badge>
                       ))}
+                      {!r.channels.includes("EMAIL") && (
+                        <Badge variant="secondary">Email disabled for this rule</Badge>
+                      )}
                       <span className="ml-auto text-xs text-muted-foreground">
                         {r.sentCount.toLocaleString()} sent
                       </span>

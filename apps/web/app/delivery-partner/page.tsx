@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { formatCountry } from "@/lib/countries";
 import type { DeliveryPartnerDto } from "@grslearning/shared";
 import {
   useMyDeliveryPartner, useMyPartnerReferrals, useMyPartnerCampaigns,
@@ -40,16 +41,14 @@ function PartnerBlocked({
         </Button>
       ),
     },
-    // No self-service re-apply (see DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md
-    // §2.4) — a rejected applicant contacts support instead.
     REJECTED: {
       icon: XCircle,
       cls: "text-destructive",
       title: "Application not approved",
-      body: "Your application wasn't approved this time. Contact support if you have questions.",
+      body: "Your application wasn't approved this time. You can update your details and reapply.",
       action: (
-        <Button render={<a href="mailto:support@grslearning.dev" />} variant="outline" className="mt-5">
-          <Mail /> Contact support
+        <Button render={<Link href="/partner" />} variant="outline" className="mt-5">
+          Reapply
         </Button>
       ),
     },
@@ -134,7 +133,7 @@ export default function DeliveryPartnerOverview() {
           Welcome back, {partner.name.split(" ")[0]}
         </h1>
         <p className="mt-1 text-muted-foreground">
-          Region: {partner.region} · Commission: {partner.commissionPercent}%
+          {partner.region ? `Country: ${formatCountry(partner.region)} · ` : ""}Commission: {partner.commissionPercent}%
         </p>
       </header>
 

@@ -39,6 +39,7 @@ import type {
   PartnerDocumentDto,
   PartnerGrantedCourseDto,
   PartnerInvitationInfoDto,
+  ReapplyDeliveryPartnerInput,
   ReviewPartnerApplicationInput,
   UpdatePartnerCampaignInput,
   UpdatePartnerCourseAssignmentInput,
@@ -162,10 +163,7 @@ export class DeliveryPartnerService {
   }
 
   // ── application ──────────────────────────────────────────────────────────
-  /** The only way to create an application — always as part of the combined
-   *  signup+apply step (`createSignupApplication`, called right after a brand
-   *  new account is created). An existing account cannot self-initiate one;
-   *  see DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2 for why. */
+  /** Initial application, created as part of account signup. */
   private async createApplicationRecord(
     userId: string,
     name: string,
@@ -202,6 +200,49 @@ export class DeliveryPartnerService {
     input: DeliveryPartnerSignupInput,
   ): Promise<void> {
     await this.createApplicationRecord(userId, name, email, input);
+  }
+
+  /** Only the owner of a rejected application can submit a fresh version.
+   * Old decisions and documents remain untouched for the audit trail. */
+  async reapply(user: RequestUser, input: ReapplyDeliveryPartnerInput): Promise<DeliveryPartnerApplicationDto> {
+    if (user.role !== "STUDENT") throw new ForbiddenException("Only rejected applicants can reapply");
+    const account = await this.repo.findUserByIdOrThrow(user.id);
+    if (account.role !== "STUDENT" || await this.repo.findPartnerByUserId(user.id)) {
+      throw new ForbiddenException("Only rejected applicants can reapply");
+    }
+
+    let application: DeliveryPartnerApplication;
+    try {
+      application = await this.repo.runTransaction(async (tx) => {
+        const latest = await this.repo.findLatestApplicationByUser(user.id, tx);
+        if (!latest || latest.status !== "REJECTED") {
+          throw new ConflictException("Reapplication is available only after your latest application was rejected");
+        }
+        return this.repo.createApplication({
+          userId: user.id,
+          name: account.name,
+          email: account.email,
+          country: input.country,
+          customFields: input.customFields as Prisma.InputJsonValue,
+          expectedCommissionPercent: input.expectedCommissionPercent ?? null,
+          status: "PENDING",
+        }, tx);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        throw new ConflictException("Another application was submitted. Refresh to see its status.");
+      }
+      throw error;
+    }
+
+    void this.notifications.notifyAdmins({
+      event: "DELIVERY_PARTNER_APPLICATION_SUBMITTED",
+      title: "Delivery partner reapplication",
+      body: `${account.name} reapplied to become a delivery partner.`,
+      href: "/admin/delivery-partners",
+    }).catch(() => undefined);
+    void this.email.sendPartnerApplicationSubmitted(account.email, account.name).catch(() => undefined);
+    return this.toAppDto(application);
   }
 
   /** The caller's own latest application, in full (customFields + resolved
@@ -266,7 +307,13 @@ export class DeliveryPartnerService {
    *  frontend would show the apply form again instead of their status. */
   async me(user: RequestUser): Promise<DeliveryPartnerDto | null> {
     const a = await this.repo.findPartnerByUserId(user.id);
-    if (a) return this.toDto(a);
+    if (a) {
+      if (a.region) return this.toDto(a);
+      // Older approvals left region empty even though the application saved a
+      // country. Resolve it for display without changing historical records.
+      const approvedApplication = await this.repo.findLatestApprovedApplicationByUser(user.id);
+      return this.toDto({ ...a, region: approvedApplication?.country ?? "" });
+    }
 
     const app = await this.repo.findLatestApplicationByUser(user.id);
     if (!app || app.status === "APPROVED") return null;
@@ -641,7 +688,7 @@ export class DeliveryPartnerService {
             event: "DELIVERY_PARTNER_MEMBER_JOINED",
             title: "New member joined",
             body: `${dbUser.name} joined ${current.course.title} through your invite.`,
-            href: "/delivery-partner/courses",
+            href: "/delivery-partner/referrals?tab=direct-invites",
             skipEmail: true,
           },
           tx,
@@ -675,7 +722,7 @@ export class DeliveryPartnerService {
           event: "DELIVERY_PARTNER_INVITE_DECLINED",
           title: "Invitation declined",
           body: `${invite.email} declined the invitation to join ${assignment.course.title}.`,
-          href: "/delivery-partner/courses",
+          href: "/delivery-partner/referrals?tab=direct-invites",
         })
         .catch(() => undefined);
     }
@@ -780,6 +827,7 @@ export class DeliveryPartnerService {
   ): Promise<DeliveryPartnerApplicationDto> {
     const app = await this.repo.findApplicationById(appId);
     if (!app) throw new NotFoundException("Application not found");
+    if (app.status !== "PENDING") throw new ConflictException("This application has already been reviewed");
 
     const result = await this.repo.runTransaction(async (tx) => {
       const updated = await this.repo.updateApplication(
@@ -792,6 +840,7 @@ export class DeliveryPartnerService {
         await this.repo.upsertDeliveryPartner(
           app.userId,
           input.commissionPercent ?? 10,
+          app.country ?? "",
           tx,
         );
       }
@@ -813,7 +862,7 @@ export class DeliveryPartnerService {
           // The schema requires `note` on a REJECTED review, so this is
           // always the admin's actual reason, never a generic fallback.
           body: approved ? approvedBody : (result.note ?? ""),
-          href: approved ? "/delivery-partner/referrals" : "/partner",
+          href: approved ? "/delivery-partner/campaigns" : "/partner",
         })
         .catch(() => undefined);
     }

@@ -273,3 +273,31 @@ describe("mixed quiz review", () => {
     expect(notifications.notify).toHaveBeenCalledOnce();
   });
 });
+
+
+describe("delivery partner read-only quiz access", () => {
+  const lesson = { preview: false, section: { courseId: "course_1" }, quiz: { passScore: 70, questions: [{ id: "q1", scenario: "Question scenario", group: { id: "g1", label: "Section A", title: "Audit", scenario: "Shared scenario" }, questionType: "MCQ", marks: 1, prompt: "Question", order: 0, options: [{ id: "o1", text: "Option", isCorrect: true }] }] } };
+
+  function setup(assigned: boolean, enrolled = false) {
+    const enrollment = { canPreviewPartnerCourse: vi.fn().mockResolvedValue(assigned), isEnrolled: vi.fn().mockResolvedValue(enrolled), assertLessonAccessible: vi.fn().mockRejectedValue(new Error("Sequential gate")) };
+    const repo = { findLessonContext: vi.fn().mockResolvedValue(lesson) };
+    return { service: new QuizService(repo as unknown as QuizRepository, enrollment as unknown as EnrollmentService, {} as NotificationsService), enrollment };
+  }
+
+  it("returns scenarios and section headings without correctness or learner sequencing", async () => {
+    const { service, enrollment } = setup(true, true);
+    const result = await service.getForPlay("partner_1", "lesson_1", "DELIVERY_PARTNER");
+    expect(enrollment.canPreviewPartnerCourse).toHaveBeenCalledWith("partner_1", "course_1");
+    expect(enrollment.assertLessonAccessible).not.toHaveBeenCalled();
+    expect(result.questions[0]).toMatchObject({ scenario: "Question scenario", group: { title: "Audit", scenario: "Shared scenario" }, options: [{ id: "o1", text: "Option" }] });
+    expect(result.questions[0].options[0]).not.toHaveProperty("isCorrect");
+  });
+
+  it("rejects a protected quiz when the partner has no assignment or enrollment", async () => {
+    await expect(setup(false).service.getForPlay("partner_1", "lesson_1", "DELIVERY_PARTNER")).rejects.toThrow("Enroll to access this quiz");
+  });
+
+  it("preserves the learner gate for personal enrollments outside partner assignments", async () => {
+    await expect(setup(false, true).service.getForPlay("partner_1", "lesson_1", "DELIVERY_PARTNER")).rejects.toThrow("Sequential gate");
+  });
+});

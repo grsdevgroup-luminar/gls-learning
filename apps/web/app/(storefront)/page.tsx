@@ -247,6 +247,7 @@ export default async function HomePage() {
       <SectionGrid title="Popular right now" courses={popular} />
 
       {/* ── Instructors ────────────────────────────────────────── */}
+      {instructors.length > 0 && (
       <Section tinted size="lg">
           <SectionHeading
             eyebrow="Taught by practitioners"
@@ -257,12 +258,13 @@ export default async function HomePage() {
           {instructors?.slice(0, 5)?.map((i) => (
               <StaggerItem key={i.id} className="group text-center" y={16}>
                 <Link href={`/instructors/${i.id}`}>
-                  <Avatar className="mx-auto size-16 ring-1 ring-border transition-all duration-300 group-hover:-translate-y-1 group-hover:ring-2 group-hover:ring-primary/40">
-                    <AvatarFallback className="brand-gradient text-lg text-white">
-                      {initials(i.name)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <h3 className="mt-3 font-semibold group-hover:underline">{i.name}</h3>
+                  {i.avatar && (
+                    <Avatar className="mx-auto size-16 ring-1 ring-border transition-all duration-300 group-hover:-translate-y-1 group-hover:ring-2 group-hover:ring-primary/40">
+                      <AvatarImage src={i.avatar} alt={`${i.name} profile`} />
+                      <AvatarFallback className="brand-gradient text-lg text-white">{initials(i.name)}</AvatarFallback>
+                    </Avatar>
+                  )}
+                  <h3 className={`font-semibold group-hover:underline ${i.avatar ? "mt-3" : ""}`}>{i.name}</h3>
                 </Link>
                 <p className="text-xs text-muted-foreground">{i.title}</p>
                 <div className="mt-2 flex items-center justify-center">
@@ -275,6 +277,7 @@ export default async function HomePage() {
             ))}
           </Stagger>
       </Section>
+      )}
 
       {/* ── Testimonials ───────────────────────────────────────── */}
       {testimonials.length > 0 && (

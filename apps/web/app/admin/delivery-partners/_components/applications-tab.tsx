@@ -18,7 +18,7 @@ import {
 import { Check, X, Eye, Search, FileText, Globe2 } from "lucide-react";
 import { toast } from "sonner";
 import { initials } from "@/lib/format";
-import { flagFor } from "@grslearning/shared";
+import { flagFor, PARTNER_REJECTION_REASON_MAX_LENGTH } from "@grslearning/shared";
 import {
   AdminPagination,
   AdminRowsPerPage,
@@ -46,6 +46,7 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
   const [approveNote, setApproveNote] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [reasonLimitReached, setReasonLimitReached] = useState(false);
   const [viewingId, setViewingId] = useState<string | null>(null);
 
   useEffect(() => setPage(1), [q, status, pageSize]);
@@ -94,6 +95,7 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
       toast("Application rejected", { description: app?.name });
       setRejectingId(null);
       setRejectReason("");
+      setReasonLimitReached(false);
       setViewingId(null);
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -201,8 +203,8 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
             </DialogTitle>
           </DialogHeader>
           <div className="mt-2 w-full space-y-4">
-            <div className="space-y-1">
-              <label htmlFor="partner-commission" className="text-sm font-medium">Commission %</label>
+            <div className="flex flex-col gap-2.5">
+              <label htmlFor="partner-commission" className="block text-sm font-medium">Commission %</label>
               <Input
                 id="partner-commission"
                 type="number"
@@ -216,8 +218,8 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
                 <p className="text-xs text-muted-foreground">Applicant requested {approvingApp.expectedCommissionPercent}%.</p>
               )}
             </div>
-            <div className="space-y-1">
-              <label htmlFor="partner-approve-note" className="text-sm font-medium">Note (optional)</label>
+            <div className="flex flex-col gap-2.5">
+              <label htmlFor="partner-approve-note" className="block text-sm font-medium">Note (optional)</label>
               <Input
                 id="partner-approve-note"
                 value={approveNote}
@@ -249,7 +251,7 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
         open={!!rejectingId}
         onOpenChange={(open) => {
           setRejectingId(open ? rejectingId : null);
-          if (!open) setRejectReason("");
+          if (!open) { setRejectReason(""); setReasonLimitReached(false); }
         }}
       >
         <DialogContent className="w-[calc(100%-2rem)] max-w-lg overflow-hidden">
@@ -259,18 +261,32 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
             </DialogTitle>
           </DialogHeader>
           <div className="mt-2 w-full space-y-4">
-            <div className="space-y-1">
-              <label htmlFor="partner-rejection-reason" className="text-sm font-medium">Rejection reason</label>
+            <div className="flex flex-col gap-2.5">
+              <label htmlFor="partner-rejection-reason" className="block text-sm font-medium">Rejection reason</label>
               <Textarea
                 id="partner-rejection-reason"
                 value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (value.length > PARTNER_REJECTION_REASON_MAX_LENGTH) {
+                    if (!reasonLimitReached) toast.error("Rejection reason is too long", { description: "Use 1,000 characters or fewer." });
+                    setReasonLimitReached(true);
+                    setRejectReason(value.slice(0, PARTNER_REJECTION_REASON_MAX_LENGTH));
+                  } else {
+                    setRejectReason(value);
+                    if (value.length < PARTNER_REJECTION_REASON_MAX_LENGTH) setReasonLimitReached(false);
+                  }
+                }}
+                aria-describedby="partner-rejection-reason-count"
                 placeholder="Explain why this application wasn't approved — the applicant will see this."
                 className="field-sizing-fixed h-24 min-h-24 max-h-40 w-full min-w-0 max-w-full resize-y overflow-y-auto whitespace-pre-wrap break-all"
               />
+              <p id="partner-rejection-reason-count" className="text-right text-xs text-muted-foreground">
+                {rejectReason.length}/{PARTNER_REJECTION_REASON_MAX_LENGTH} characters
+              </p>
             </div>
             <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
-              <Button variant="outline" className="w-full sm:w-auto" onClick={() => setRejectingId(null)}>
+              <Button variant="outline" className="w-full sm:w-auto" onClick={() => { setRejectingId(null); setRejectReason(""); setReasonLimitReached(false); }}>
                 Cancel
               </Button>
               <Button

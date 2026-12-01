@@ -411,7 +411,7 @@ export default function DashboardClient() {
               Stay on track with smart reminders
             </h3>
             <p className="text-sm text-muted-foreground">
-              We&apos;ll nudge you by email or SMS if you go idle — manage
+              We&apos;ll nudge you by email if you go idle — manage
               exactly how in your account.
             </p>
           </div>

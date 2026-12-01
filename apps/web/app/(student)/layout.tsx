@@ -23,9 +23,8 @@ export default async function StudentLayout({ children }: { children: React.Reac
   // DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2.1), so it would otherwise pass
   // straight through to the full student portal on direct navigation — a
   // delivery-partner applicant isn't a student, so send them to their
-  // application-status page instead. A rejected applicant is deliberately
-  // excluded here: per plan §2.4 they go through support and continue as a
-  // normal student, so they keep full dashboard access.
+  // application-status page instead. Rejected applicants retain only their
+  // account settings and application link, not the student dashboard.
   if (user?.deliveryPartnerStatus === "PENDING") {
     redirect("/delivery-partner");
   }
@@ -33,6 +32,7 @@ export default async function StudentLayout({ children }: { children: React.Reac
   // routes are gated by dashboard/layout.tsx.
   const isInstructorApplicant =
     user?.instructorStatus === "PENDING" || user?.instructorStatus === "REJECTED";
+  const isDeliveryApplicant = user?.deliveryPartnerStatus === "REJECTED";
   // Org admins have their own portal — keep them out of the student shell
   // (proxy.ts also redirects /dashboard, but this catches /account too).
   if (user?.role === "ORG_ADMIN") {
@@ -61,11 +61,16 @@ export default async function StudentLayout({ children }: { children: React.Reac
         { href: "/instructor", label: "Instructor application", icon: "GraduationCap" },
         { href: "/account", label: "Account", icon: "Settings" },
       ]
-    : studentItems;
+    : isDeliveryApplicant
+      ? [
+          { href: "/delivery-partner", label: "Delivery partner application", icon: "Handshake" },
+          { href: "/account", label: "Account", icon: "Settings" },
+        ]
+      : studentItems;
   return (
     <PortalShell
       items={items}
-      badge={isInstructorApplicant ? "Applicant" : "Student"}
+      badge={isInstructorApplicant || isDeliveryApplicant ? "Applicant" : "Student"}
       showMobileJumpToTop
       user={{ name, email, initials: initials(name), avatar: user?.avatar ?? null }}
     >

@@ -84,7 +84,7 @@ export default function CertificatesPage() {
   const earned = certs ?? [];
 
   const verificationUrl = (cert: CertificateDto) =>
-    certificateVerificationUrl(cert.uniqueId);
+    certificateVerificationUrl(cert.serial);
 
   const copyVerificationLink = async (cert: CertificateDto) => {
     const url = verificationUrl(cert);
@@ -354,7 +354,7 @@ function templateData(cert: CertificateDto) {
     courseStartDate: formatDate(cert.courseStartDate),
     courseEndDate: formatDate(cert.courseEndDate),
     issueDate: formatDate(cert.issuedAt),
-    verificationUrl: certificateVerificationUrl(cert.uniqueId),
+    verificationUrl: certificateVerificationUrl(cert.serial),
   };
 }
 

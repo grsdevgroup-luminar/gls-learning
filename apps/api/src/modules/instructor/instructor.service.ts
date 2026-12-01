@@ -230,6 +230,7 @@ export class InstructorService {
     const courses = await this.repo.findPublishedCourseStatsByInstructorIds(
       rows.map((u) => u.id),
     );
+    const instructorIdsWithPublicCourses = new Set(courses.map((course) => course.instructorId));
     const stats = new Map<
       string,
       { studentCount: number; ratingSum: number; weight: number }
@@ -251,7 +252,7 @@ export class InstructorService {
       });
     }
     const mapped = await Promise.all(
-      rows.map(async (u) => {
+      rows.filter((u) => instructorIdsWithPublicCourses.has(u.id)).map(async (u) => {
         const aggregate = stats.get(u.id);
         const live = {
           studentCount: aggregate?.studentCount ?? 0,

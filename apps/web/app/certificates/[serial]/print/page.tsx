@@ -82,7 +82,7 @@ export default async function CertificatePrintPage({
             courseStartDate: formatDate(cert.courseStartDate),
             courseEndDate: formatDate(cert.courseEndDate),
             issueDate: formatDate(cert.issuedAt),
-            verificationUrl: certificateVerificationUrl(cert.uniqueId),
+            verificationUrl: certificateVerificationUrl(cert.serial),
             isoStandard: cert.isoStandard,
           }}
         />
