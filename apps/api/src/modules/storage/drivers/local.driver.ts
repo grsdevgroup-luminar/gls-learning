@@ -78,6 +78,14 @@ export class LocalDriver implements StorageDriver {
     const encoded = key.split("/").map(encodeURIComponent).join("/");
     return `${this.publicBase}/uploads/${encoded}`;
   }
+
+  async getBuffer(key: string): Promise<Buffer> {
+    const target = path.resolve(this.root, key);
+    if (!target.startsWith(`${this.root}${path.sep}`)) {
+      throw new Error("Refusing to read outside storage root");
+    }
+    return fs.readFile(target);
+  }
 }
 
 async function streamToBuffer(

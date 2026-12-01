@@ -53,7 +53,7 @@ function makeService(repoOverrides: Partial<CoursesRepository> = {}) {
     isPartnerMemberOfCourse: vi.fn().mockResolvedValue(false),
     hasActiveEnrollment: vi.fn().mockResolvedValue(false),
     assertOrgAdminCourseNotSuspended: vi.fn().mockResolvedValue(undefined),
-    assertPartnerAssignedCourseAccess: vi.fn().mockResolvedValue(undefined),
+    assertPartnerCoursePreviewAccess: vi.fn().mockResolvedValue(undefined),
     completedLessonIds: vi.fn().mockResolvedValue([]),
     progressionLessonIds: vi.fn().mockResolvedValue([]),
   } as unknown as EnrollmentService;
@@ -265,6 +265,17 @@ describe("CoursesService.list — admin storefront visibility", () => {
   });
 });
 describe("CoursesService.list — member private-course visibility", () => {
+  it("limits the partner public catalogue to public published courses", async () => {
+    const listAndCount = vi.fn().mockResolvedValue([[], 0]);
+    const { service, repo } = makeService({ listAndCount });
+    const partner: RequestUser = { id: "partner_1", email: "partner@example.test", role: "DELIVERY_PARTNER", mustChangePassword: false };
+
+    await service.list({ visibility: "PUBLIC", sort: "popular", page: 1, pageSize: 12 }, partner);
+
+    const where = vi.mocked(repo.listAndCount).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(where).toMatchObject({ status: "PUBLISHED", archivedAt: null, visibility: "PUBLIC" });
+  });
+
   it("includes only private courses assigned to the current active org or partner membership", async () => {
     const listAndCount = vi.fn().mockResolvedValue([[], 0]);
     const { service, repo } = makeService({ listAndCount });
@@ -336,14 +347,14 @@ describe("delivery partner full course preview", () => {
     const row = makeCourseRow({ visibility: "PRIVATE", sections: [{ id: "section_1", title: "Section title", order: 0, lessons: [{ id: "lesson_1", title: "Article", type: "ARTICLE", durationSec: 0, order: 0, preview: false, quiz: null, cfVideoUid: null, resources: [], articleContent: "Full article body" }] }] });
     const { service, enrollment } = makeService({ findById: vi.fn().mockResolvedValue(row) });
     const result = await service.partnerPreview(partner, "course_1");
-    expect(enrollment.assertPartnerAssignedCourseAccess).toHaveBeenCalledWith(partner.id, "course_1");
+    expect(enrollment.assertPartnerCoursePreviewAccess).toHaveBeenCalledWith(partner.id, "course_1");
     expect(result.sections[0]).toMatchObject({ title: "Section title", lessons: [{ articleContent: "Full article body" }] });
   });
 
   it("rejects other roles and partners whose assignment was removed", async () => {
     const { service, enrollment, repo } = makeService({ findById: vi.fn() });
     await expect(service.partnerPreview(member, "course_1")).rejects.toThrow(ForbiddenException);
-    vi.mocked(enrollment.assertPartnerAssignedCourseAccess).mockRejectedValue(new ForbiddenException("Assignment removed"));
+    vi.mocked(enrollment.assertPartnerCoursePreviewAccess).mockRejectedValue(new ForbiddenException("Assignment removed"));
     await expect(service.partnerPreview(partner, "course_1")).rejects.toThrow("Assignment removed");
     expect(repo.findById).not.toHaveBeenCalled();
   });

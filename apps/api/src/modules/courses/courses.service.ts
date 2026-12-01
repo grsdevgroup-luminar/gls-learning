@@ -103,6 +103,7 @@ export class CoursesService {
       archivedAt: null,
       ...visibilityFilter,
     };
+    if (query.visibility) where.visibility = query.visibility;
     if (query.category) {
       where.category = Array.isArray(query.category)
         ? { in: query.category }
@@ -282,12 +283,12 @@ export class CoursesService {
 
   async partnerPreview(user: RequestUser, courseId: string): Promise<CourseDetailDto> {
     if (user.role !== "DELIVERY_PARTNER") throw new ForbiddenException("Delivery partner access required");
-    await this.enrollment.assertPartnerAssignedCourseAccess(user.id, courseId);
+    await this.enrollment.assertPartnerCoursePreviewAccess(user.id, courseId);
     return this.organizationPreview(courseId);
   }
 
   /** Full course content for an authorized organization admin or partner. The caller
-   * must validate the org assignment first; this method only maps/signs the
+   * must validate its preview access first; this method only maps/signs the
    * read-only content and never reads or writes enrollment progress. */
   async organizationPreview(courseId: string): Promise<CourseDetailDto> {
     const row = await this.repo.findById(courseId);

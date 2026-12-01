@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Header,
   Param,
+  Query,
   Res,
   StreamableFile,
 } from "@nestjs/common";
@@ -12,6 +14,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiProduces,
+  ApiQuery,
   ApiTags,
 } from "@nestjs/swagger";
 import type { Response } from "express";
@@ -24,6 +27,21 @@ export class CertificatesController {
   constructor(
     private readonly certificates: CertificatesService,
   ) {}
+
+  /** A query parameter preserves certificate numbers containing slashes through
+   * proxies that decode %2F before matching API path segments. */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Get("verify")
+  @ApiOperation({ summary: "Verify a certificate by its printed number" })
+  @ApiQuery({ name: "number", required: true, description: "Certificate Number, including any printed slashes" })
+  verifyByNumber(@Query("number") number?: string) {
+    const identifier = typeof number === "string" ? number.trim() : "";
+    if (!identifier || identifier.length > 300) {
+      throw new BadRequestException("Enter a Certificate Number of at most 300 characters.");
+    }
+    return this.certificates.verify(identifier);
+  }
 
   /** Private download; the public serial is checked against the authenticated user. */
   @ApiBearerAuth()

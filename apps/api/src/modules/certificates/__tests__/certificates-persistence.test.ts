@@ -1,7 +1,9 @@
 import type { ConfigService } from "@nestjs/config";
+import { Test } from "@nestjs/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../../../config/env";
 import { CertificatesService } from "../certificates.service";
+import { CertificatesController } from "../certificates.controller";
 import type { CertificatesRepository } from "../certificates.repository";
 import type { CertificatePdfService } from "../certificate-pdf.service";
 
@@ -53,6 +55,28 @@ function makeService(repo: Partial<CertificatesRepository>) {
 }
 
 describe("CertificatesService persistence after progress changes", () => {
+  it("verifies a slash-containing legacy number through the query endpoint", async () => {
+    const legacy = {
+      serial: "GTO/G63Y/09",
+      uniqueId: "OLD-UNIQUE-09",
+      learnerName: "Example Holder",
+      standard: "ISO 39001:2012",
+      courseNumber: "G63Y",
+      courseStartDate: new Date("2026-11-02T00:00:00.000Z"),
+      courseEndDate: new Date("2026-11-06T00:00:00.000Z"),
+      issuedAt: new Date("2026-11-17T00:00:00.000Z"),
+    };
+    const { service, repository } = makeService({
+      findLegacyBySerial: vi.fn().mockResolvedValue(legacy),
+    });
+    const controller = new CertificatesController(service);
+
+    const result = await controller.verifyByNumber(" GTO/G63Y/09 ");
+    expect(repository.findLegacyBySerial).toHaveBeenCalledWith(legacy.serial);
+    expect(result).toMatchObject({ legacy: true, serial: legacy.serial });
+    expect(result.verificationUrl).toBe("https://app.example/verify/GTO%2FG63Y%2F09");
+  });
+
   it("verify resolves a certificate by serial after it would have been retained", async () => {
     const { service, repository } = makeService({});
 
@@ -150,5 +174,28 @@ describe("CertificatesService persistence after progress changes", () => {
 
     expect(pdf.length).toBeGreaterThan(0);
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("certificate verification HTTP route", () => {
+  it("passes a slash-containing certificate number intact through the query route", async () => {
+    const verify = vi.fn().mockResolvedValue({ valid: true, serial: "GTO/G63Y/09" });
+    const moduleRef = await Test.createTestingModule({
+      controllers: [CertificatesController],
+      providers: [{ provide: CertificatesService, useValue: { verify } }],
+    }).compile();
+    // Vitest does not emit constructor parameter metadata for Nest injection.
+    Object.assign(moduleRef.get(CertificatesController), { certificates: { verify } });
+    const app = moduleRef.createNestApplication();
+    app.setGlobalPrefix("api");
+    try {
+      await app.listen(0, "127.0.0.1");
+      const response = await fetch(`${await app.getUrl()}/api/certificates/verify?number=GTO%2FG63Y%2F09`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ valid: true, serial: "GTO/G63Y/09" });
+      expect(verify).toHaveBeenCalledWith("GTO/G63Y/09");
+    } finally {
+      await app.close();
+    }
   });
 });

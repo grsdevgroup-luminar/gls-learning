@@ -10,6 +10,7 @@ import type {
   AdminInstructorApplicationQuery,
   AdminInstructorQuery,
   ApplyInstructorInput,
+  AttachInstructorCvInput,
   InstructorApplicationDto,
   InstructorNameChangeRequestDto,
   InstructorExpertiseChangeRequestDto,
@@ -91,6 +92,7 @@ export class InstructorService {
       facebookUrl: a.facebookUrl,
       otherUrl: a.otherUrl,
       cvName: a.cvName,
+      cvAttached: Boolean(a.cvKey),
       cvUrl,
       cvSizeLabel: a.cvSizeLabel,
       status: a.status,
@@ -214,6 +216,27 @@ export class InstructorService {
       url: stored.url,
       sizeLabel: humanSize(file.size),
     };
+  }
+
+  async attachPendingCv(
+    user: RequestUser,
+    input: AttachInstructorCvInput,
+  ): Promise<InstructorApplicationDto> {
+    if (!input.cvKey.startsWith(`${CV_KEY_PREFIX}/${user.id}/`)) {
+      throw new BadRequestException("Invalid CV reference");
+    }
+    const pending = await this.repo.findPendingApplication(user.id);
+    if (!pending) throw new BadRequestException("No pending instructor application");
+
+    const result = await this.repo.attachPendingCv(pending.id, user.id, input);
+    if (result.count === 0) {
+      throw new BadRequestException("This application is no longer awaiting review");
+    }
+    if (pending.cvKey && pending.cvKey !== input.cvKey) {
+      void this.storage.delete(pending.cvKey).catch(() => undefined);
+    }
+    const updated = await this.repo.findApplicationById(pending.id);
+    return this.toAppDto(updated!);
   }
 
   async deleteCv(user: RequestUser, key: string): Promise<{ ok: true }> {
@@ -858,6 +881,31 @@ export class InstructorService {
       total,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
+  }
+
+  async adminApplicationCv(appId: string): Promise<{ buffer: Buffer; fileName: string; contentType: string }> {
+    const application = await this.repo.findApplicationById(appId);
+    const key = application?.cvKey;
+    if (!key || !key.startsWith(`${CV_KEY_PREFIX}/`)) {
+      throw new NotFoundException("This application has no CV to open");
+    }
+    const extension = key.split(".").at(-1)?.toLowerCase();
+    const contentType = extension === "pdf" ? "application/pdf"
+      : extension === "doc" ? "application/msword"
+      : extension === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "application/octet-stream";
+    let buffer: Buffer;
+    try {
+      buffer = await this.storage.getBuffer(key);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as Error).name === "NoSuchKey") {
+        throw new NotFoundException("The CV file is no longer available");
+      }
+      throw error;
+    }
+    const rawName = application.cvName || `instructor-cv.${extension ?? "pdf"}`;
+    const fileName = rawName.replace(/[\\/\r\n"]/g, "_").trim() || "instructor-cv.pdf";
+    return { buffer, fileName, contentType };
   }
 
   async applicationStats(): Promise<InstructorApplicationStatsDto> {

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { partnerApi } from "@/lib/api/endpoints";
+import { api, partnerApi } from "@/lib/api/endpoints";
 import { useMyDeliveryPartner } from "@/lib/api/delivery-partner-hooks";
 import { PartnerMissingState, PartnerPageLoading, PartnerStatusState } from "../_components/partner-page-state";
 import { CourseArt } from "@/components/shared/course-art";
@@ -47,8 +47,16 @@ export default function PartnerCoursesPage() {
   const [sort, setSort] = useState<SortKey>("recent");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(ADMIN_PAGE_SIZE_OPTIONS[0]);
+  const [publicSearchInput, setPublicSearchInput] = useState("");
+  const publicSearch = useDebouncedSearch(publicSearchInput);
+  const [publicPage, setPublicPage] = useState(1);
+  const { data: publicCourses, isLoading: publicCoursesLoading, isError: publicCoursesError } = useQuery({
+    queryKey: ["delivery-partner", "public-courses", publicSearch, publicPage],
+    queryFn: () => api.courses({ visibility: "PUBLIC", q: publicSearch || undefined, page: publicPage, pageSize: 12 }),
+    enabled: partner?.status === "APPROVED",
+  });
 
-  const all = assignments ?? [];
+  const all = useMemo(() => assignments ?? [], [assignments]);
   const categories = useMemo(
     () => [...new Set(all.map((a) => a.course.category))].sort(),
     [all],
@@ -74,12 +82,8 @@ export default function PartnerCoursesPage() {
   }, [all, q, category, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  useEffect(() => setPage(1), [q, category, sort, pageSize]);
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   if (partnerLoading || coursesLoading) return <PartnerPageLoading />;
   if (!partner) return <PartnerMissingState />;
@@ -90,23 +94,25 @@ export default function PartnerCoursesPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Courses</h1>
         <p className="text-muted-foreground">
-          Courses you're approved to redistribute — invite members to give them free access.
+          Preview public courses and manage courses assigned to you for redistribution.
         </p>
       </div>
+
+      <h2 className="text-lg font-semibold">Assigned courses</h2>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative sm:max-w-xs sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search courses…" className="search-input border-input bg-background pl-9 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 dark:bg-input/30" />
+          <Input value={qInput} onChange={(e) => { setQInput(e.target.value); setPage(1); }} placeholder="Search courses…" className="search-input border-input bg-background pl-9 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 dark:bg-input/30" />
         </div>
-        <Select value={category} onValueChange={(v) => v && setCategory(v)}>
+        <Select value={category} onValueChange={(v) => { if (v) { setCategory(v); setPage(1); } }}>
           <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
             <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
             {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={sort} onValueChange={(v) => v && setSort(v as SortKey)}>
+        <Select value={sort} onValueChange={(v) => { if (v) { setSort(v as SortKey); setPage(1); } }}>
           <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
             <SelectItem value="recent">Recently assigned</SelectItem>
@@ -115,7 +121,7 @@ export default function PartnerCoursesPage() {
           </SelectContent>
         </Select>
         <div className="sm:ml-auto">
-          <AdminRowsPerPage value={pageSize} onChange={setPageSize} />
+          <AdminRowsPerPage value={pageSize} onChange={(value) => { setPageSize(value); setPage(1); }} />
         </div>
       </div>
 
@@ -222,7 +228,43 @@ export default function PartnerCoursesPage() {
         </>
       )}
 
-      <AdminPagination page={page} totalPages={totalPages} onPageChange={setPage} />
+      <AdminPagination page={currentPage} totalPages={totalPages} onPageChange={setPage} />
+
+      <section className="space-y-4 border-t pt-6" aria-labelledby="public-courses-heading">
+        <div>
+          <h2 id="public-courses-heading" className="text-lg font-semibold">Public courses</h2>
+          <p className="text-sm text-muted-foreground">Browse and preview published public courses. Only assigned courses can be shared with members.</p>
+        </div>
+        <div className="relative max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={publicSearchInput} onChange={(e) => { setPublicSearchInput(e.target.value); setPublicPage(1); }} placeholder="Search public courses…" aria-label="Search public courses" className="pl-9" />
+        </div>
+        {publicCoursesLoading ? (
+          <p className="text-sm text-muted-foreground">Loading public courses…</p>
+        ) : publicCoursesError ? (
+          <p role="alert" className="text-sm text-destructive">Public courses could not be loaded. Please try again.</p>
+        ) : publicCourses?.items.length ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {publicCourses.items.map((course) => (
+              <Card key={course.id} className="min-w-0">
+                <CardContent className="flex min-w-0 items-center gap-3 p-4">
+                  <CourseArt seed={course.thumbnail} title={course.title} className="h-12 w-12 shrink-0 rounded-lg" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium" title={course.title}>{course.title}</div>
+                    <div className="truncate text-xs text-muted-foreground">{course.category} · {course.level}</div>
+                  </div>
+                  <Button size="sm" variant="outline" render={<Link href={`/delivery-partner/courses/${encodeURIComponent(course.id)}`} />}>View</Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No public courses match this search.</p>
+        )}
+        {publicCourses && publicCourses.totalPages > 1 && (
+          <AdminPagination page={publicPage} totalPages={publicCourses.totalPages} onPageChange={setPublicPage} />
+        )}
+      </section>
     </div>
   );
 }

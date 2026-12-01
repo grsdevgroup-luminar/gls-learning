@@ -16,7 +16,7 @@ import type {
 } from "@grslearning/shared";
 import { authApi } from "./auth";
 import { api } from "./endpoints";
-import { ApiError } from "./errors";
+import { ApiError, getApiErrorMessage } from "./errors";
 
 export const SESSION_QUERY_KEY = ["session", "me"] as const;
 
@@ -85,7 +85,28 @@ export function useRegister() {
 export function useRegisterInstructor() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: InstructorSignupInput) => authApi.registerInstructor(input),
+    // Keep the signup form mounted until the selected CV has been attached.
+    mutationFn: async ({ input, cvFile }: { input: InstructorSignupInput; cvFile: File | null }) => {
+      await authApi.registerInstructor(input);
+      if (!cvFile) return { cvUploadError: null };
+
+      let uploadedKey: string | null = null;
+      try {
+        const uploaded = await api.uploadInstructorCv(cvFile);
+        uploadedKey = uploaded.key;
+        await api.attachInstructorCv({
+          cvKey: uploaded.key,
+          cvName: uploaded.name,
+          cvSizeLabel: uploaded.sizeLabel,
+        });
+        return { cvUploadError: null };
+      } catch (error) {
+        if (uploadedKey) {
+          await api.deleteInstructorCv(uploadedKey).catch(() => undefined);
+        }
+        return { cvUploadError: getApiErrorMessage(error) };
+      }
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY }),
   });
 }
