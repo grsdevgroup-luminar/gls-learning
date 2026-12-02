@@ -111,12 +111,66 @@ export class OrdersRepository {
     ]);
   }
 
+  /** Paid (incl. partially refunded) totals per currency — legacy USD and
+   *  AUD orders must never be summed as one number. */
   aggregatePaidByUser(userId: string) {
-    return this.prisma.order.aggregate({
-      where: { userId, status: "PAID" },
-      _sum: { totalCents: true },
+    return this.prisma.order.groupBy({
+      by: ["currency"],
+      where: { userId, status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
+      _sum: { totalCents: true, refundedCents: true },
       _count: { _all: true },
     });
+  }
+
+  /** Credit promised to the user's still-open checkouts (debited at fulfil).
+   *  Orders covering `excludeCourseIds` are left out — those are the checkout
+   *  being quoted, which createSession will resume or fail. Orders older than
+   *  the gateway session TTL (Stripe 24h) can't be paid any more, so they
+   *  stop holding credit even if nothing reconciled them. */
+  findPendingCreditHolds(userId: string, excludeCourseIds: string[] = []) {
+    return this.prisma.order.findMany({
+      where: {
+        userId,
+        status: "PENDING",
+        creditAppliedCents: { gt: 0 },
+        createdAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        ...(excludeCourseIds.length
+          ? { items: { none: { courseId: { in: excludeCourseIds } } } }
+          : {}),
+      },
+      select: { creditAppliedCents: true, currency: true },
+    });
+  }
+
+  /** Atomic PENDING|FAILED → PAID claim. Exactly one concurrent caller gets
+   *  count 1; a FAILED order is claimable so a late real payment on an
+   *  abandoned checkout still delivers. */
+  claimForPayment(orderId: string, providerPaymentId: string | undefined, tx: Db) {
+    return tx.order.updateMany({
+      where: { id: orderId, status: { in: ["PENDING", "FAILED"] } },
+      data: { status: "PAID", paidAt: new Date(), providerPaymentId },
+    });
+  }
+
+  /** Course ids the user already holds through a different paid order. */
+  async findCoursesPaidElsewhere(
+    userId: string,
+    courseIds: string[],
+    excludeOrderId: string,
+    tx: Db,
+  ): Promise<Set<string>> {
+    const rows = await tx.orderItem.findMany({
+      where: {
+        courseId: { in: courseIds },
+        order: {
+          userId,
+          id: { not: excludeOrderId },
+          status: { in: ["PAID", "PARTIALLY_REFUNDED"] },
+        },
+      },
+      select: { courseId: true },
+    });
+    return new Set(rows.map((r) => r.courseId));
   }
 
   updateOrder(orderId: string, data: Prisma.OrderUpdateInput, tx?: Db) {

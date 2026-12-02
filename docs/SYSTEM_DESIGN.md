@@ -123,7 +123,7 @@ known value) rather than crash or emit bad data:
 |---|---|---|
 | Consistency rollup | hourly | Reconciles derived counters (course student counts, ratings) against source rows |
 | Marketing automation sweep | hourly | Evaluates `AutomationRule` triggers against real activity, respects per-trigger cooldown, sends via email/SMS, logs to `ReminderLog` |
-| FX rate refresh | daily | Refreshes `Region.fxRate` from `FX_RATES_URL`; on failure keeps the last rate (checkout always charges in USD, so a stale *display* rate is cosmetic) |
+| FX rate refresh | daily | Refreshes AUD→X rates (`FxRate` table + `Region.fxRate`) from `FX_RATES_URL`; on failure keeps the last rate (checkout always charges in AUD, so a stale *display* estimate is cosmetic) |
 | Admin digest | daily | `dailyRevenue`/`atRiskDigest` emails, gated by `PlatformSettings.notifications` |
 
 Redis is optional for local dev in the sense that the app still boots without
@@ -175,17 +175,19 @@ URLs are signed in-process instead of one Cloudflare API call per lesson play.
 - **Referral capture**: a `?ref=CODE` query param is captured client-side into
   `localStorage` and survives navigation to checkout (`FEATURE_FLOWS.md` §2.2).
 - **Regional/PPP pricing vs. raw price — a standing gotcha**: `Course.basePriceCents`
-  is always the raw, undiscounted USD price. The region a visitor has selected
-  (`lib/context/store.tsx`, manual dropdown + `localStorage`, no IP geolocation)
-  applies a per-region `multiplier` **client-side, at render time**
-  (`regionalUsd`/`Price` in `lib/pricing.ts` and `components/shared/price.tsx`) —
+  is always the raw, undiscounted AUD price (AUD is the platform base currency;
+  see `docs/AUD_CUTOVER.md`). The pricing region is resolved **server-side** by
+  `GET /pricing/context`: signed-in user's (locked) profile country, else GeoIP,
+  else `AU`. Countries without a Region row pay the full AUD price. The region's
+  `multiplier` is applied at render time
+  (`Price` in `components/shared/price.tsx`) —
   it is never baked into the stored value, and the API's `GET /courses` filters
   (`minPriceCents`/`maxPriceCents`/sort-by-price) operate on the raw value too.
   **Any UI that compares a price against a threshold — filters, "under $X"
   labels, promo eligibility — must convert that threshold through the active
   region first**, or the comparison silently disagrees with the price the user
-  is actually looking at (e.g. a card showing "$22.99" after an India PPP
-  discount failing an "under $30" filter because its raw price is $64.99). Use
+  is actually looking at (e.g. a card showing "A$22.99" after an India PPP
+  discount failing an "under A$30" filter because its raw price is A$64.99). Use
   `rawPriceCentsForRegionalBound()` in `packages/shared/src/pricing.ts` — the
   exact inverse of `regionalPriceCents()` — rather than re-deriving this math
   ad hoc. See `apps/web/app/(storefront)/courses/_components/catalog-client.tsx`

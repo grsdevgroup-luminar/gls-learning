@@ -127,6 +127,10 @@ export const DeliveryPartnerReferralDto = z.object({
   studentName: z.string(),
   courseTitle: z.string(),
   orderTotalCents: z.number(),
+  /** Currency of orderTotalCents — "USD" on pre-cutover orders. Commission
+   *  and reversed amounts are always BASE_CURRENCY (AUD): legacy commission
+   *  rows were converted at the cutover. */
+  currency: z.string(),
   commissionCents: z.number(),
   // Cumulative amount reversed off commissionCents by refunds — 0 unless the
   // order (or part of it) was refunded after this commission was earned.

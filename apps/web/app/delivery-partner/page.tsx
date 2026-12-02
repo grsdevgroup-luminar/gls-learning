@@ -6,7 +6,7 @@ import type { DeliveryPartnerDto } from "@grslearning/shared";
 import {
   useMyDeliveryPartner, useMyPartnerReferrals, useMyPartnerCampaigns,
 } from "@/lib/api/delivery-partner-hooks";
-import { formatUsd, relativeDate } from "@/lib/format";
+import { formatAud, relativeDate } from "@/lib/format";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -138,9 +138,9 @@ export default function DeliveryPartnerOverview() {
       </header>
 
       <StatStrip className="grid-cols-2 lg:grid-cols-4">
-        <Stat icon={DollarSign} label="Lifetime earnings" value={formatUsd(partner.totalEarningsCents / 100)} tint="var(--tint-emerald)" />
-        <Stat icon={Clock} label="Pending" value={formatUsd(partner.pendingEarningsCents / 100)} tint="var(--tint-amber)" />
-        <Stat icon={Wallet} label="Paid out" value={formatUsd(partner.paidEarningsCents / 100)} tint="var(--tint-indigo)" />
+        <Stat icon={DollarSign} label="Lifetime earnings" value={formatAud(partner.totalEarningsCents / 100)} tint="var(--tint-emerald)" />
+        <Stat icon={Clock} label="Pending" value={formatAud(partner.pendingEarningsCents / 100)} tint="var(--tint-amber)" />
+        <Stat icon={Wallet} label="Paid out" value={formatAud(partner.paidEarningsCents / 100)} tint="var(--tint-indigo)" />
         <Stat icon={Link2} label="Total referrals" value={partner.referralCount} tint="var(--tint-sky)" />
       </StatStrip>
 
@@ -195,7 +195,7 @@ export default function DeliveryPartnerOverview() {
                     </Badge>
                     <span className={`font-mono font-medium ${r.reversedCents > 0 ? "text-destructive" : "text-success"}`}>
                       {r.reversedCents > 0 ? "−" : "+"}
-                      {formatUsd((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
+                      {formatAud((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
                     </span>
                   </div>
                 </div>

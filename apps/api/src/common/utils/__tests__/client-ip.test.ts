@@ -46,14 +46,14 @@ describe("clientIp", () => {
   });
 
   it("skips private X-Forwarded-For hops", () => {
-    expect(clientIp(req({ "x-forwarded-for": "10.1.2.3, 1.2.3.4" }))).toBe(
+    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4, 10.1.2.3" }))).toBe(
       "1.2.3.4",
     );
   });
 
-  it("falls back to the first public X-Forwarded-For hop", () => {
+  it("takes the rightmost (edge-appended) public X-Forwarded-For hop, not a client-forged leftmost", () => {
     expect(clientIp(req({ "x-forwarded-for": " 1.2.3.4 , 9.9.9.9" }))).toBe(
-      "1.2.3.4",
+      "9.9.9.9",
     );
   });
 

@@ -114,7 +114,7 @@ export interface Course {
     students?: number;
     courses?: number;
   };
-  basePrice: number; // USD
+  basePrice: number; // AUD
   originalPrice?: number; // for "sale" display
   rating: number;
   reviewCount: number;
@@ -175,7 +175,7 @@ export interface Student {
 export interface Coupon {
   code: string;
   type: 'percent' | 'fixed' | 'free';
-  value: number; // percent (0-100) or fixed USD
+  value: number; // percent (0-100) or fixed AUD
   description: string;
   minSpend?: number;
   scope: 'global' | 'course';
@@ -208,7 +208,7 @@ export interface Region {
   flag: string;
   currency: string;
   symbol: string;
-  rate: number; // USD -> local conversion (for display)
+  rate: number; // AUD -> local conversion (for display)
 }
 
 export interface Order {
@@ -276,8 +276,8 @@ export interface DeliveryPartnerReferral {
   orderId: string;
   studentName: string;
   courseTitle: string;
-  orderTotal: number; // USD
-  commissionEarned: number; // USD
+  orderTotal: number; // AUD
+  commissionEarned: number; // AUD
   status: 'pending' | 'confirmed' | 'paid';
   date: string; // ISO
 }
@@ -295,9 +295,9 @@ export interface DeliveryPartner {
   commissionPercent: number;
   status: DeliveryPartnerStatus;
   joinedAt: string; // ISO
-  totalEarnings: number; // USD lifetime confirmed commissions
-  pendingEarnings: number; // USD awaiting confirmation
-  paidEarnings: number; // USD already paid out
+  totalEarnings: number; // AUD lifetime confirmed commissions
+  pendingEarnings: number; // AUD awaiting confirmation
+  paidEarnings: number; // AUD already paid out
   referralCount: number; // total referred orders
 }
 

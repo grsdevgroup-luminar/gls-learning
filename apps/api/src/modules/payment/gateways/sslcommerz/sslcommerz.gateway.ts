@@ -13,7 +13,7 @@ import type {
   WebhookInput,
   WebhookResult,
 } from "../../interfaces/payment-gateway.interface";
-import type { OrderRow } from "../../types";
+import { toCents, type OrderRow } from "../../types";
 import { gatewaySignal } from "../gateway-timeout";
 
 /** Session-init response (relevant fields). */
@@ -32,6 +32,10 @@ interface SslcValidationResponse {
   bank_tran_id?: string;
   amount?: string;
   currency?: string;
+  /** Currency/amount the merchant sent at session init. `amount`/`currency`
+   *  can be the BDT-converted figure, so these are what we verify. */
+  currency_type?: string;
+  currency_amount?: string;
 }
 
 /**
@@ -96,6 +100,9 @@ export class SslcommerzGateway implements PaymentGateway {
     params.set("store_id", store_id);
     params.set("store_passwd", store_passwd);
     params.set("total_amount", (order.totalCents / 100).toFixed(2));
+    // Orders are charged in AUD. The merchant account must be enabled to
+    // accept AUD (SSLCommerz settles in BDT) — verify on sandbox and live
+    // before go-live; disable the gateway for AUD if init is rejected.
     params.set("currency", order.currency);
     params.set("tran_id", order.id);
     params.set("success_url", urls.successUrl);
@@ -129,6 +136,10 @@ export class SslcommerzGateway implements PaymentGateway {
         body: params.toString(),
       },
     );
+    if (!res.ok)
+      throw new ServiceUnavailableException(
+        `SSLCommerz session init failed (${res.status})`,
+      );
     const json = (await res.json()) as SslcSessionResponse;
     if (json.status !== "SUCCESS" || !json.GatewayPageURL) {
       throw new BadRequestException(
@@ -189,13 +200,24 @@ export class SslcommerzGateway implements PaymentGateway {
     url.searchParams.set("format", "json");
 
     const res = await fetch(url.toString(), { signal: gatewaySignal() });
+    if (!res.ok)
+      throw new ServiceUnavailableException(
+        `SSLCommerz validation failed (${res.status})`,
+      );
     const json = (await res.json()) as SslcValidationResponse;
 
-    const result: WebhookResult = { eventId: valId };
-    if (json.status === "VALID" || json.status === "VALIDATED") {
-      result.orderId = json.tran_id ?? tranId;
-      result.providerPaymentId = json.bank_tran_id ?? valId;
-    }
-    return result;
+    if (json.status !== "VALID" && json.status !== "VALIDATED")
+      return { eventId: valId };
+    // Trust only the validator's tran_id: the IPN body is forgeable, so a
+    // valid val_id must not be replayable against another order.
+    if (!json.tran_id || json.tran_id !== tranId)
+      throw new BadRequestException("SSLCommerz validation tran_id mismatch");
+    return {
+      eventId: valId,
+      orderId: json.tran_id,
+      providerPaymentId: json.bank_tran_id ?? valId,
+      amountCents: toCents(json.currency_amount),
+      currency: json.currency_type ?? "",
+    };
   }
 }

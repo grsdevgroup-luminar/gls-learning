@@ -369,7 +369,7 @@ side:
 2. Available balance = lifetime earned − already paid − currently in flight
    (requested/approved but not yet paid).
 3. Request a payout for the *entire* available balance once it's at least
-   **$50** — one open request at a time.
+   **A$50** — one open request at a time.
 4. Admin approves → marks paid (or rejects, releasing the hold).
 
 ---
@@ -716,11 +716,15 @@ amount is checked server-side per item and per order.
 
 ### 7.11 Pricing
 Regional pricing tiers (a multiplier) and per-country regions (currency, FX
-rate, optional per-region override). Editing a tier's multiplier cascades to
+rate, optional per-region override). Prices are AUD; the multiplier applies only
+to countries with a Region row — everyone else pays the full AUD price. The
+pricing country is resolved server-side (profile country, else GeoIP, else `AU`),
+never taken from the client. Editing a tier's multiplier cascades to
 every region on that tier that hasn't been manually overridden. A daily
 background job refreshes FX rates from a public feed; on failure it keeps the
 last known rate rather than guessing — and since checkout always actually
-charges in USD, stale FX display is cosmetic, never a mischarging risk.
+charges in AUD (the local-currency figure is an estimate only), stale FX
+display is cosmetic, never a mischarging risk.
 
 ### 7.12 Payouts — the unified instructor + delivery-partner system
 The most involved admin feature; shared ledger for both payee types.
@@ -740,7 +744,7 @@ REQUESTED | APPROVED --reject--> REJECTED  (terminal, releases the balance)
    lifetime earnings, or partner's lifetime commission) minus everything
    already paid minus everything currently in flight, **floored at 0**. A
    request always asks for the *entire* available balance, must be at least
-   $50, and only one request can be open at a time. The floor-at-0 clamp is
+   A$50, and only one request can be open at a time. The floor-at-0 clamp is
    also what makes commission-reversal-on-refund (§7.10) work as a clawback:
    reversing a `PAID` referral only decrements the partner's lifetime-earned
    figure (never what was already paid out), so if that drops below what's

@@ -35,6 +35,17 @@ export class CreditsService {
     );
   }
 
+  /** Returns a duplicate payment (every course on the order was already paid
+   *  for elsewhere) as store credit — system-issued, so no admin user. */
+  grantDuplicatePayment(
+    input: { userId: string; amountCents: number; currency: string; orderId: string; comment: string },
+    tx?: Db,
+  ) {
+    if (input.amountCents <= 0)
+      throw new BadRequestException("Grant amount must be positive");
+    return this.repo.createEntry({ ...input, reason: "ADJUST_MANUAL" }, tx);
+  }
+
   /** Records credit spent at checkout. Negative signed row. */
   spendAtCheckout(
     input: {

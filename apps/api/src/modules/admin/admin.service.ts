@@ -1,4 +1,11 @@
-import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { AutomationRule, Coupon, PlatformSettings, Prisma } from "@prisma/client";
 import type {
   AdminAnalyticsDto,
@@ -26,7 +33,10 @@ import type {
   UpsertCouponInput,
 } from "@grslearning/shared";
 import {
+  BASE_CURRENCY,
   DEFAULT_AUTOMATION_PARAMS,
+  formatMoney,
+  toBaseCents,
   automationConditionFromParams,
   parseAutomationRuleParams,
 } from "@grslearning/shared";
@@ -60,6 +70,27 @@ interface RefundPlan {
   status: "PARTIALLY_REFUNDED" | "REFUNDED";
 }
 
+/** Paid revenue net of partial refunds, in AUD (legacy USD converted). */
+function netAud(o: { totalCents: number; refundedCents: number; currency: string }) {
+  return toBaseCents(o.totalCents - o.refundedCents, o.currency);
+}
+
+/** Sums a per-currency groupBy of paid orders into one AUD figure. */
+function netRevenueAud(
+  groups: { currency: string; _sum: { totalCents: number | null; refundedCents: number | null } }[],
+) {
+  return groups.reduce(
+    (sum, g) =>
+      sum +
+      netAud({
+        currency: g.currency,
+        totalCents: g._sum.totalCents ?? 0,
+        refundedCents: g._sum.refundedCents ?? 0,
+      }),
+    0,
+  );
+}
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -91,7 +122,7 @@ export class AdminService {
       : 0;
 
     return {
-      revenueCents: revenue._sum.totalCents ?? 0,
+      revenueCents: netRevenueAud(revenue),
       enrollments,
       students,
       instructors,
@@ -154,7 +185,7 @@ export class AdminService {
     for (const o of recentOrders) {
       const key = (o.paidAt ?? new Date()).toISOString().slice(0, 10);
       const row = byDate.get(key);
-      if (row) row.revenueCents += o.totalCents;
+      if (row) row.revenueCents += netAud(o);
     }
     for (const e of recentEnrollments) {
       const key = e.enrolledAt.toISOString().slice(0, 10);
@@ -173,7 +204,7 @@ export class AdminService {
       // New orders use the checkout region. Fall back to the buyer profile for
       // historical orders created before region attribution was persisted.
       const country = order.country?.trim() || order.user.country?.trim() || "Unknown";
-      totals.set(country, (totals.get(country) ?? 0) + order.totalCents);
+      totals.set(country, (totals.get(country) ?? 0) + netAud(order));
     }
 
     return [...totals]
@@ -204,7 +235,7 @@ export class AdminService {
     return [
       ...latestOrders.map((o) => ({
         type: "order" as const,
-        label: `${o.user.name} paid $${(o.totalCents / 100).toFixed(2)}`,
+        label: `${o.user.name} paid ${formatMoney(o.totalCents, o.currency)}`,
         at: (o.paidAt ?? new Date()).toISOString(),
       })),
       ...latestEnrollments.map((e) => ({
@@ -308,6 +339,12 @@ export class AdminService {
       },
       courses,
     };
+  }
+
+  async setStudentCountry(userId: string, country: string): Promise<{ ok: true }> {
+    const { count } = await this.repo.setUserCountry(userId, country);
+    if (!count) throw new NotFoundException("Student not found");
+    return { ok: true };
   }
 
   /** Global counts, independent of the students search/pagination above. */
@@ -476,7 +513,7 @@ export class AdminService {
     const [total, paidAgg, refundCount] = await this.repo.orderStatsCounts();
     return {
       total,
-      grossPaidCents: paidAgg._sum.totalCents ?? 0,
+      grossPaidCents: netRevenueAud(paidAgg),
       refundCount,
     };
   }
@@ -643,6 +680,9 @@ export class AdminService {
     if (!order) throw new NotFoundException("Order not found");
     if (order.status === "REFUNDED")
       throw new BadRequestException("Order already fully refunded");
+    // An unpaid order was never charged — refunding it would mint credit.
+    if (order.status !== "PAID" && order.status !== "PARTIALLY_REFUNDED")
+      throw new BadRequestException("Only paid orders can be refunded");
     return order;
   }
 
@@ -693,9 +733,11 @@ export class AdminService {
 
     const total = entries.reduce((sum, e) => sum + e.amountCents, 0);
     // Cap refund at the portion of the order that was actually money-paid.
-    // The credit-applied portion is not returnable as fresh credit (it would
-    // compound the balance without a corresponding money movement).
-    const refundableTotal = order.totalCents - order.creditAppliedCents;
+    // totalCents is already net of coupon AND store credit (checkout quote:
+    // total = subtotal - discount - creditApplied), so it is exactly what the
+    // gateway charged; the credit-applied portion is not returnable as fresh
+    // credit (it would compound the balance without a money movement).
+    const refundableTotal = order.totalCents;
     const alreadyRefunded = order.refundedCents;
     if (alreadyRefunded + total > refundableTotal)
       throw new BadRequestException(
@@ -722,7 +764,8 @@ export class AdminService {
           `${e.titleSnapshot} (${order.currency} ${(e.amountCents / 100).toFixed(2)})`,
       )
       .join(", ");
-    const amount = `${order.currency} ${(plan.total / 100).toFixed(2)}`;
+    // The credit itself is always AUD (converted for legacy USD orders).
+    const amount = formatMoney(toBaseCents(plan.total, order.currency), BASE_CURRENCY);
     const isFullOrder = plan.status === "REFUNDED";
     return {
       userId: order.userId,
@@ -739,33 +782,48 @@ export class AdminService {
     comment: string,
     adminUserId: string,
   ): Promise<void> {
+    // Order amounts stay in the order's own currency; every balance (earnings,
+    // revenue, totalSpent, store credit) is AUD, so a legacy USD order's
+    // refund is converted at the fixed cutover rate.
+    const base = (cents: number) => toBaseCents(cents, order.currency);
     await this.repo.runTransaction(async (tx) => {
+      // Optimistic lock first: the plan was built from a read outside this tx,
+      // so a concurrent refund that committed in between makes this match 0
+      // rows and the whole refund rolls back instead of over-refunding.
+      const claimed = await this.repo.updateOrderRefundState(
+        order.id,
+        order.refundedCents,
+        { status: plan.status, refundedCents: plan.newOrderRefunded },
+        tx,
+      );
+      if (claimed.count === 0)
+        throw new ConflictException(
+          "This order was just refunded by someone else — reload and try again",
+        );
+
       const fullyRefundedCourseIds: string[] = [];
 
       for (const entry of plan.entries) {
         await this.repo.incrementOrderItemRefunded(entry.itemId, entry.amountCents, tx);
         const course = await this.repo.decrementCourseOnRefund(
           entry.courseId,
-          entry.amountCents,
+          base(entry.amountCents),
           entry.fullyRefundedAfter,
           tx,
         );
         await this.repo.decrementInstructorOnRefund(
           course.instructorId,
-          entry.amountCents,
+          base(entry.amountCents),
           entry.fullyRefundedAfter,
           tx,
         );
         if (entry.fullyRefundedAfter) fullyRefundedCourseIds.push(entry.courseId);
       }
 
-      await this.repo.updateOrderRefundState(
-        order.id,
-        { status: plan.status, refundedCents: plan.newOrderRefunded },
-        tx,
-      );
-      await this.repo.decrementStudentTotalSpent(order.userId, plan.total, tx);
+      await this.repo.decrementStudentTotalSpent(order.userId, base(plan.total), tx);
       await this.repo.deleteEnrollmentsForRefund(order.userId, fullyRefundedCourseIds, tx);
+      // Commission rows are AUD and the refund/total ratio is currency-free,
+      // so the proportional reversal needs no conversion.
       await this.reversePartnerCommissionOnRefund(order.id, order.totalCents, plan.total, tx);
 
       // Ledger row + in-app notification inside the same tx so the credit,
@@ -773,11 +831,14 @@ export class AdminService {
       await this.credits.grantRefund(
         {
           userId: order.userId,
-          amountCents: plan.total,
-          currency: order.currency,
+          amountCents: base(plan.total),
+          currency: BASE_CURRENCY,
           orderId: order.id,
           adminUserId,
-          comment,
+          comment:
+            order.currency === BASE_CURRENCY
+              ? comment
+              : `${comment} (refund of ${order.currency} ${(plan.total / 100).toFixed(2)})`,
         },
         tx,
       );

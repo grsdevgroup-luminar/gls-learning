@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { courseArticleCount, courseResourceCount } from "@/lib/course-stats";
 import { formatDurationSec } from "@/lib/format";
+import { regionalAud } from "@/lib/pricing";
 import { toast } from "sonner";
 import { useSession } from "@/lib/api/session";
 import { useEnrollFree } from "@/lib/api/hooks";
@@ -30,7 +31,11 @@ import { useEnrollFree } from "@/lib/api/hooks";
  *  cart membership, add/buy) comes from client-only store state, so it
  *  takes just the static `course` and reads the rest itself. */
 export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
-  const { inCart, addToCart, isEnrolled } = useStore();
+  const { inCart, addToCart, isEnrolled, region } = useStore();
+  // Badge from the same regional figures the Price above shows.
+  const nowAud = regionalAud(course.basePriceCents / 100, region);
+  const wasAud = course.originalPriceCents ? regionalAud(course.originalPriceCents / 100, region) : 0;
+  const pctOff = wasAud > nowAud ? Math.round((1 - nowAud / wasAud) * 100) : 0;
   const { user, role, isLoading } = useSession();
   const isInstructor = !isLoading && role === "INSTRUCTOR";
   const hasPendingApplication =
@@ -120,12 +125,9 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
           }
           size="lg"
         />
-        {course.originalPriceCents && (
+        {pctOff > 0 && (
           <Badge variant="secondary" className="text-success">
-            {Math.round(
-              (1 - course.basePriceCents / course.originalPriceCents) * 100,
-            )}
-            % off · limited time
+            {pctOff}% off · limited time
           </Badge>
         )}
 

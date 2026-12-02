@@ -236,10 +236,10 @@ addSection={addSection}
                 <CardTitle className="text-base">Pricing</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Label>Base price (USD) <span className="text-destructive" aria-hidden="true">*</span></Label>
+                <Label>Base price (AUD) <span className="text-destructive" aria-hidden="true">*</span></Label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                    $
+                    A$
                   </span>
                   <Input
                     value={price}
@@ -247,7 +247,7 @@ addSection={addSection}
                     required
                     aria-required="true"
                     placeholder="Enter base price"
-                    className="pl-7"
+                    className="pl-9"
                     inputMode="decimal"
                     min="0.01"
                     step="0.01"

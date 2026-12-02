@@ -22,7 +22,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeletionRequestsTab } from "./_components/deletion-requests-tab";
 import { RevisionRequestsTab } from "./_components/revision-requests-tab";
-import { formatUsd, compactNumber, relativeDate } from "@/lib/format";
+import { formatAud, compactNumber, relativeDate } from "@/lib/format";
 import {
   Plus, Search, MoreHorizontal, Pencil, Eye, Trash2, Rocket, Lock, Globe, ClipboardCheck, Archive, RotateCcw,
 } from "lucide-react";
@@ -283,8 +283,8 @@ export default function AdminCourses() {
                   </TableCell>
                   <TableCell>{compactNumber(c.studentCount)}</TableCell>
                   <TableCell>{c.ratingAvg > 0 ? <Stars rating={c.ratingAvg} size={12} showValue /> : <span className="text-muted-foreground">—</span>}</TableCell>
-                  <TableCell>{formatUsd(c.basePriceCents / 100)}</TableCell>
-                  <TableCell className="font-medium">{formatUsd(c.revenueCents / 100).replace(".00", "")}</TableCell>
+                  <TableCell>{formatAud(c.basePriceCents / 100)}</TableCell>
+                  <TableCell className="font-medium">{formatAud(c.revenueCents / 100).replace(".00", "")}</TableCell>
                   <TableCell className="pr-6 text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" />}><MoreHorizontal className="h-4 w-4" /></DropdownMenuTrigger>

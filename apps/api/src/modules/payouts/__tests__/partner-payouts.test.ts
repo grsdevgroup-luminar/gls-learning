@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 import type { ConfigService } from "@nestjs/config";
-import type { Payout } from "@prisma/client";
+import { Prisma, type Payout } from "@prisma/client";
 import type { Env } from "../../../config/env";
 import type { PrismaService } from "../../../prisma/prisma.service";
 import type { NotificationsService } from "../../notifications/notifications.service";
@@ -71,6 +71,7 @@ function makeService(
   } as unknown as NotificationsService;
   const stripe = {
     executeTransfer: vi.fn().mockResolvedValue({ providerRef: "tr_1" }),
+    findTransfer: vi.fn().mockResolvedValue(null),
     getAccountStatus: vi.fn().mockResolvedValue({ payoutsEnabled: true }),
     ensureConnectedAccount: vi.fn().mockResolvedValue("acct_123"),
     createOnboardingLink: vi.fn().mockResolvedValue({ url: "https://x", expiresAt: "" }),
@@ -230,16 +231,16 @@ describe("StripePayoutService — executeTransfer errors", () => {
     payeeUserId: "u_1",
   };
 
-  function stripeWith(availableCents: number, create = vi.fn()) {
+  function stripeWith(availableCents: number, create = vi.fn(), existing: { id: string }[] = []) {
     const config = { get: vi.fn(() => "sk_test") } as unknown as ConfigService<Env, true>;
     const svc = new StripePayoutService(config);
     (svc as unknown as { client: unknown }).client = {
       balance: {
         retrieve: vi.fn().mockResolvedValue({
-          available: [{ currency: "usd", amount: availableCents }],
+          available: [{ currency: "aud", amount: availableCents }],
         }),
       },
-      transfers: { create },
+      transfers: { create, list: vi.fn().mockResolvedValue({ data: existing }) },
     };
     return { svc, create };
   }
@@ -248,7 +249,7 @@ describe("StripePayoutService — executeTransfer errors", () => {
     const { svc, create } = stripeWith(1200);
     await expect(svc.executeTransfer(input)).rejects.toMatchObject({
       status: 400,
-      message: expect.stringContaining("$12.00 available"),
+      message: expect.stringContaining("A$12.00 available"),
     });
     expect(create).not.toHaveBeenCalled();
   });
@@ -288,5 +289,81 @@ describe("StripePayoutService — executeTransfer errors", () => {
     );
     const { svc } = stripeWith(10_000, create);
     await expect(svc.executeTransfer(input)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+const prismaError = (code: string) =>
+  new Prisma.PrismaClientKnownRequestError("x", { code, clientVersion: "6" });
+
+describe("PayoutsService — double-pay guards", () => {
+  it("maps the one-open-payout unique index to a 400", async () => {
+    const { service } = makeService({
+      createPayout: vi.fn().mockRejectedValue(prismaError("P2002")),
+    });
+    await expect(service.request(user, { amountCents: 10000 })).rejects.toMatchObject({
+      status: 400,
+      message: "You already have a payout request in progress",
+    });
+  });
+
+  it("a lost approve claim is a 409 and never transfers", async () => {
+    const { service, stripe } = makeService({
+      updatePayoutWithPayee: vi.fn().mockRejectedValue(prismaError("P2025")),
+    });
+    await expect(service.approve(admin, "payout_1")).rejects.toMatchObject({ status: 409 });
+    expect(stripe.executeTransfer).not.toHaveBeenCalled();
+  });
+
+  it("releases the claim when the transfer fails", async () => {
+    const { service, repo } = makeService(
+      {},
+      { executeTransfer: vi.fn().mockRejectedValue(new Error("stripe down")) },
+    );
+    await expect(service.approve(admin, "payout_1")).rejects.toThrow("stripe down");
+    expect(repo.updatePayoutWithPayee).toHaveBeenLastCalledWith(
+      "payout_1",
+      { status: "REQUESTED", processedBy: null },
+      undefined,
+      "APPROVED",
+    );
+  });
+
+  it("refuses to reject a released Stripe payout whose transfer actually went out", async () => {
+    const { service, repo } = makeService({}, { findTransfer: vi.fn().mockResolvedValue("tr_9") });
+    await expect(service.reject(admin, "payout_1", "no")).rejects.toMatchObject({ status: 409 });
+    expect(repo.updatePayoutWithPayee).not.toHaveBeenCalled();
+  });
+
+  it("mark-paid on a stuck Stripe payout requires the transfer to exist", async () => {
+    const stuck = makePayout({ status: "APPROVED" });
+    const none = makeService({ findPayoutById: vi.fn().mockResolvedValue(stuck) });
+    await expect(none.service.markPaid(admin, "payout_1")).rejects.toMatchObject({ status: 409 });
+
+    const found = makeService(
+      { findPayoutById: vi.fn().mockResolvedValue(stuck) },
+      { findTransfer: vi.fn().mockResolvedValue("tr_9") },
+    );
+    const dto = await found.service.markPaid(admin, "payout_1");
+    expect(dto.providerRef).toBe("tr_9");
+  });
+});
+
+describe("StripePayoutService — transfer reuse", () => {
+  it("returns an existing transfer for the payout instead of sending another", async () => {
+    const config = { get: vi.fn(() => "sk_test") } as unknown as ConfigService<Env, true>;
+    const svc = new StripePayoutService(config);
+    const create = vi.fn();
+    (svc as unknown as { client: unknown }).client = {
+      transfers: { create, list: vi.fn().mockResolvedValue({ data: [{ id: "tr_old" }] }) },
+    };
+    await expect(
+      svc.executeTransfer({
+        payoutId: "po_1",
+        destinationAccountId: "acct_1",
+        netCents: 5000,
+        payeeUserId: "u_1",
+      }),
+    ).resolves.toEqual({ providerRef: "tr_old" });
+    expect(create).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,15 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { PayeeType, Payout } from "@prisma/client";
+import { PayeeType, Payout, Prisma } from "@prisma/client";
 import {
   MIN_PAYOUT_CENTS,
+  formatAud,
   STRIPE_CONNECTED_ACCOUNT_RE,
   type AdminPayoutQuery,
   type PayoutAccountDto,
@@ -32,6 +34,21 @@ import { PayoutsRepository } from "./payouts.repository";
 import { StripePayoutService } from "./stripe-payout.service";
 
 const OPEN = ["REQUESTED", "APPROVED"] as const;
+
+function isPrismaCode(err: unknown, code: string): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
+}
+
+/** Runs a status-guarded update; losing the race (P2025) becomes a 409. */
+async function claimed<T>(update: Promise<T>): Promise<T> {
+  try {
+    return await update;
+  } catch (err) {
+    if (isPrismaCode(err, "P2025"))
+      throw new ConflictException("Payout is already being processed");
+    throw err;
+  }
+}
 
 /** Where a payout notification should deep-link, by payee role. */
 function payoutHref(payeeType: PayeeType): string {
@@ -276,7 +293,7 @@ export class PayoutsService {
       throw new BadRequestException("Amount exceeds available balance");
     if (requestedCents < MIN_PAYOUT_CENTS)
       throw new BadRequestException(
-        `Minimum payout is $${(MIN_PAYOUT_CENTS / 100).toFixed(0)}`,
+        `Minimum payout is ${formatAud(MIN_PAYOUT_CENTS)}`,
       );
 
     // Connected account must be ready to receive payouts.
@@ -289,27 +306,36 @@ export class PayoutsService {
     const breakdown = calculatePayoutBreakdown(requestedCents, this.feeConfig());
     if (!breakdown.meetsMinimum)
       throw new BadRequestException(
-        `After fees you would receive less than the $${(breakdown.minNetCents / 100).toFixed(2)} minimum`,
+        `After fees you would receive less than the ${formatAud(breakdown.minNetCents)} minimum`,
       );
 
-    const payout = await this.repo.createPayout({
-      payeeUserId: user.id,
-      payeeType: balance.payeeType,
-      amountCents: requestedCents,
-      netCents: breakdown.netCents,
-      platformFeeCents: breakdown.platformFeeCents,
-      stripeFeeCents: breakdown.stripeFeeCents,
-      method: account.method,
-      destination: account.details,
-      status: "REQUESTED",
-    });
+    // The hasOpenRequest check above is check-then-insert; the partial unique
+    // index "Payout_one_open_per_payee" is what actually stops two concurrent
+    // requests from both draining the same balance.
+    const payout = await this.repo
+      .createPayout({
+        payeeUserId: user.id,
+        payeeType: balance.payeeType,
+        amountCents: requestedCents,
+        netCents: breakdown.netCents,
+        platformFeeCents: breakdown.platformFeeCents,
+        stripeFeeCents: breakdown.stripeFeeCents,
+        method: account.method,
+        destination: account.details,
+        status: "REQUESTED",
+      })
+      .catch((err: unknown) => {
+        if (isPrismaCode(err, "P2002"))
+          throw new BadRequestException("You already have a payout request in progress");
+        throw err;
+      });
 
     void this.notifications
       .notify({
         userId: user.id,
         event: "PAYOUT_REQUESTED",
         title: "Payout requested",
-        body: `Your $${(requestedCents / 100).toFixed(2)} payout is pending admin review.`,
+        body: `Your ${formatAud(requestedCents)} payout is pending admin review.`,
         href: payoutHref(balance.payeeType),
       })
       .catch(() => undefined);
@@ -318,7 +344,7 @@ export class PayoutsService {
       .notifyAdmins({
         event: "PAYOUT_REQUESTED_ADMIN",
         title: "New payout request",
-        body: `${user.email} requested a $${(requestedCents / 100).toFixed(2)} payout.`,
+        body: `${user.email} requested a ${formatAud(requestedCents)} payout.`,
         href: "/admin/payouts",
       })
       .catch(() => undefined);
@@ -340,7 +366,12 @@ export class PayoutsService {
   /** Approves a payout. For STRIPE payouts this also executes the Stripe
    *  Transfer synchronously — a successful Transfer transitions the row
    *  straight to PAID and writes back the Stripe transfer id. For legacy
-   *  PAYPAL/BANK payouts the row goes to APPROVED and awaits `markPaid`. */
+   *  PAYPAL/BANK payouts the row goes to APPROVED and awaits `markPaid`.
+   *
+   *  A STRIPE payout is claimed (REQUESTED → APPROVED) before the transfer,
+   *  so a concurrent approve gets a 409 instead of a second transfer. A failed
+   *  transfer releases the claim; a crash after a successful transfer leaves
+   *  the row APPROVED, and `markPaid` reconciles it from Stripe. */
   async approve(admin: RequestUser, id: string): Promise<PayoutDto> {
     const payout = await this.getInStatus(id, "REQUESTED");
 
@@ -349,27 +380,49 @@ export class PayoutsService {
         userId: payout.payeeUserId,
         event: "PAYOUT_PAID",
         title: "Payout sent",
-        body: `Your $${(payout.netCents / 100).toFixed(2)} payout was sent to your Stripe account.`,
+        body: `Your ${formatAud(payout.netCents)} payout was sent to your Stripe account.`,
         href: payoutHref(payout.payeeType),
       };
 
-      const transfer = await this.stripe.executeTransfer({
-        payoutId: payout.id,
-        destinationAccountId: payout.destination,
-        netCents: payout.netCents,
-        payeeUserId: payout.payeeUserId,
-      });
+      await claimed(
+        this.repo.updatePayoutWithPayee(
+          id,
+          { status: "APPROVED", processedBy: admin.id },
+          undefined,
+          "REQUESTED",
+        ),
+      );
+
+      let transfer: { providerRef: string };
+      try {
+        transfer = await this.stripe.executeTransfer({
+          payoutId: payout.id,
+          destinationAccountId: payout.destination,
+          netCents: payout.netCents,
+          payeeUserId: payout.payeeUserId,
+        });
+      } catch (err) {
+        // Release the claim so approve can be retried. Even if the transfer
+        // actually went through (timeout), the retry finds it by transfer_group.
+        await this.repo
+          .updatePayoutWithPayee(id, { status: "REQUESTED", processedBy: null }, undefined, "APPROVED")
+          .catch(() => undefined);
+        throw err;
+      }
 
       const updated = await this.prisma.$transaction(async (tx) => {
-        const paid = await this.repo.updatePayoutWithPayee(
-          id,
-          {
-            status: "PAID",
-            processedAt: new Date(),
-            processedBy: admin.id,
-            providerRef: transfer.providerRef,
-          },
-          tx,
+        const paid = await claimed(
+          this.repo.updatePayoutWithPayee(
+            id,
+            {
+              status: "PAID",
+              processedAt: new Date(),
+              processedBy: admin.id,
+              providerRef: transfer.providerRef,
+            },
+            tx,
+            "APPROVED",
+          ),
         );
         await this.settlePayee(payout, tx);
         await this.notifications.notify(notifyInput, tx);
@@ -381,16 +434,20 @@ export class PayoutsService {
       return this.toDto(updated, updated.payee);
     }
 
-    const updated = await this.repo.updatePayoutWithPayee(id, {
-      status: "APPROVED",
-      processedBy: admin.id,
-    });
+    const updated = await claimed(
+      this.repo.updatePayoutWithPayee(
+        id,
+        { status: "APPROVED", processedBy: admin.id },
+        undefined,
+        "REQUESTED",
+      ),
+    );
     void this.notifications
       .notify({
         userId: payout.payeeUserId,
         event: "PAYOUT_APPROVED",
         title: "Payout approved",
-        body: `Your $${(payout.amountCents / 100).toFixed(2)} payout was approved and is being processed.`,
+        body: `Your ${formatAud(payout.amountCents)} payout was approved and is being processed.`,
         href: payoutHref(payout.payeeType),
       })
       .catch(() => undefined);
@@ -398,28 +455,48 @@ export class PayoutsService {
   }
 
   /** Confirms the transfer has been sent — used to close out legacy
-   *  PAYPAL/BANK payouts that were approved before payouts went Stripe-only. */
+   *  PAYPAL/BANK payouts that were approved before payouts went Stripe-only,
+   *  and to reconcile a STRIPE payout left APPROVED by a crash after its
+   *  transfer (the transfer is looked up, never sent from here). */
   async markPaid(admin: RequestUser, id: string): Promise<PayoutDto> {
     const payout = await this.repo.findPayoutById(id);
     if (!payout) throw new NotFoundException("Payout not found");
     if (payout.status !== "REQUESTED" && payout.status !== "APPROVED")
       throw new BadRequestException("Only open payouts can be marked paid");
 
+    let providerRef: string | undefined;
+    if (payout.method === "STRIPE" && payout.status === "APPROVED") {
+      const ref = await this.stripe.findTransfer(payout.id);
+      if (!ref)
+        throw new ConflictException(
+          "No Stripe transfer found for this payout yet — it may still be processing",
+        );
+      providerRef = ref;
+    }
+
     const notifyInput: NotifyInput = {
       userId: payout.payeeUserId,
       event: "PAYOUT_PAID",
       title: "Payout sent",
-      body: `Your $${(payout.amountCents / 100).toFixed(2)} payout has been paid.`,
+      body: `Your ${formatAud(payout.amountCents)} payout has been paid.`,
       href: payoutHref(payout.payeeType),
     };
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await this.settlePayee(payout, tx);
-      const paid = await this.repo.updatePayoutWithPayee(
-        id,
-        { status: "PAID", processedAt: new Date(), processedBy: admin.id },
-        tx,
+      const paid = await claimed(
+        this.repo.updatePayoutWithPayee(
+          id,
+          {
+            status: "PAID",
+            processedAt: new Date(),
+            processedBy: admin.id,
+            ...(providerRef && { providerRef }),
+          },
+          tx,
+          payout.status,
+        ),
       );
+      await this.settlePayee(payout, tx);
       await this.notifications.notify(notifyInput, tx);
       return paid;
     });
@@ -436,12 +513,23 @@ export class PayoutsService {
     if (!payout) throw new NotFoundException("Payout not found");
     if (payout.status === "PAID")
       throw new BadRequestException("Paid payouts cannot be rejected");
-    const updated = await this.repo.updatePayoutWithPayee(id, {
-      status: "REJECTED",
-      note,
-      processedAt: new Date(),
-      processedBy: admin.id,
-    });
+    // An APPROVED Stripe payout has a transfer in flight (or already sent).
+    if (payout.method === "STRIPE" && payout.status === "APPROVED")
+      throw new ConflictException("Payout is already being processed");
+    // A failed approve releases the row to REQUESTED even if Stripe actually
+    // created the transfer (timeout). Rejecting would free money already sent.
+    if (payout.method === "STRIPE" && (await this.stripe.findTransfer(payout.id)))
+      throw new ConflictException(
+        "A Stripe transfer already exists for this payout — approve it again to record it as paid",
+      );
+    const updated = await claimed(
+      this.repo.updatePayoutWithPayee(
+        id,
+        { status: "REJECTED", note, processedAt: new Date(), processedBy: admin.id },
+        undefined,
+        payout.status,
+      ),
+    );
     void this.notifications
       .notify({
         userId: payout.payeeUserId,

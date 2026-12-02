@@ -1,13 +1,15 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../../config/env";
-import { fetchUsdRates, rateFromFeed } from "./fx-feed";
+import { BASE_CURRENCY } from "@grslearning/shared";
+import { fetchRates, rateFromFeed } from "./fx-feed";
 import { FxRepository } from "./fx.repository";
 
 /**
- * Refreshes `Region.fxRate` (USD -> local) from a public rates feed.
+ * Refreshes the `FxRate` table (every feed currency) and `Region.fxRate` for
+ * listed regions — both AUD -> local — from a public rates feed.
  *
- * The rate is display-only: every order is charged in USD (see
+ * The rate is display-only: every order is charged in AUD (see
  * `checkout.service.ts`), so a stale rate misprints the "≈ ৳5,850" hint but can
  * never mischarge anyone. That's why a failed fetch keeps the last known rate
  * rather than falling back to something synthetic — an old rate is a far better
@@ -27,20 +29,30 @@ export class FxService {
 
     let rates: Record<string, unknown>;
     try {
-      rates = await fetchUsdRates(url);
+      rates = await fetchRates(url);
     } catch (err) {
       const error = (err as Error).message;
       this.logger.warn(`FX refresh failed, keeping last known rates: ${error}`);
       return { error };
     }
 
+    const now = new Date();
+    const all: { currency: string; rate: number }[] = [];
+    for (const currency of Object.keys(rates)) {
+      const code = currency.toUpperCase();
+      if (code === BASE_CURRENCY) continue;
+      const rate = rateFromFeed(rates, code);
+      if (rate !== undefined) all.push({ currency: code, rate });
+    }
+    await this.repo.upsertFxRates(all, now);
+
     const regions = await this.repo.findAllRegions();
 
     let updated = 0;
     const skipped: string[] = [];
     for (const region of regions) {
-      // USD is the base — always exactly 1, never worth a feed round-trip.
-      if (region.currency === "USD") continue;
+      // AUD is the base — always exactly 1, never worth a feed round-trip.
+      if (region.currency === BASE_CURRENCY) continue;
       const rate = rateFromFeed(rates, region.currency);
       if (rate === undefined) {
         skipped.push(region.currency);
@@ -49,7 +61,7 @@ export class FxService {
       // Always stamp fxUpdatedAt on a successful check. Skipping the write when
       // the number hasn't moved left the old timestamp in place, so a healthy
       // feed still looked stale after FX_STALE_AFTER_MS.
-      await this.repo.updateRegionRate(region.code, rate, new Date());
+      await this.repo.updateRegionRate(region.code, rate, now);
       if (Math.abs(rate - region.fxRate) / region.fxRate >= 0.0001) {
         updated += 1;
       }

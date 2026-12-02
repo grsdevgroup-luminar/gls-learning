@@ -23,16 +23,27 @@ export class PaymentsRepository {
     });
   }
 
-  createWebhookEvent(provider: string, eventId: string) {
-    return this.prisma.webhookEvent.create({
-      data: { provider, eventId, payload: {} as Prisma.InputJsonValue },
+  /** Dedupe on processedAt, not on receipt: an event whose handling threw
+   *  must stay retryable when the provider redelivers it. */
+  async isWebhookProcessed(provider: string, eventId: string): Promise<boolean> {
+    const row = await this.prisma.webhookEvent.findUnique({
+      where: { provider_eventId: { provider, eventId } },
+      select: { processedAt: true },
     });
+    return !!row?.processedAt;
   }
 
   markWebhookProcessed(provider: string, eventId: string) {
-    return this.prisma.webhookEvent.updateMany({
-      where: { provider, eventId },
-      data: { processedAt: new Date() },
+    const processedAt = new Date();
+    return this.prisma.webhookEvent.upsert({
+      where: { provider_eventId: { provider, eventId } },
+      create: {
+        provider,
+        eventId,
+        payload: {} as Prisma.InputJsonValue,
+        processedAt,
+      },
+      update: { processedAt },
     });
   }
 }

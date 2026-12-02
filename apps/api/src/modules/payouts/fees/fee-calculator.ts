@@ -10,13 +10,12 @@
  * before allowing the withdrawal.
  */
 
-/** Stripe Connect Standard/Express Transfers to a connected account. This
- *  covers the destination-account portion; Stripe's Cross-Border Payouts add
- *  0.25% + 0.25 USD for foreign accounts, so the formula matches those and is
- *  a safe over-estimate for domestic USD transfers (Stripe absorbs the gap).
+/** Stripe Connect per-payout fee. Payout amounts are AUD cents, and Stripe's
+ *  Australian Connect pricing is 0.25% + A$0.25 per payout sent, so the
+ *  numbers carry over unchanged from the old USD schedule (0.25% + US$0.25).
  *  Update in one place if Stripe's schedule changes. */
 export const STRIPE_FEE_BPS = 25; // 0.25%
-export const STRIPE_FEE_FLAT_CENTS = 25; // $0.25
+export const STRIPE_FEE_FLAT_CENTS = 25; // A$0.25
 
 export interface FeeConfig {
   platformFeeBps: number;

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMyPartnerReferrals } from "@/lib/api/delivery-partner-hooks";
-import { formatUsd, relativeDate } from "@/lib/format";
+import { formatAud, formatMoney, relativeDate } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
@@ -122,13 +122,13 @@ export function PurchasesTab() {
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Order total</span>
-                    <span>{formatUsd(r.orderTotalCents / 100)}</span>
+                    <span>{formatMoney(r.orderTotalCents / 100, r.currency)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Commission</span>
                     <span className={`font-mono font-medium ${r.reversedCents > 0 ? "text-destructive" : "text-success"}`}>
                       {r.reversedCents > 0 ? "−" : "+"}
-                      {formatUsd((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
+                      {formatAud((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
@@ -161,10 +161,10 @@ export function PurchasesTab() {
                       <TableCell className="font-medium">{r.studentName}</TableCell>
                       <TableCell className="text-muted-foreground">{r.courseTitle}</TableCell>
                       <TableCell className="font-mono text-xs">{r.campaignCode ?? "—"}</TableCell>
-                      <TableCell>{formatUsd(r.orderTotalCents / 100)}</TableCell>
+                      <TableCell>{formatMoney(r.orderTotalCents / 100, r.currency)}</TableCell>
                       <TableCell className={`font-mono font-medium ${r.reversedCents > 0 ? "text-destructive" : "text-success"}`}>
                         {r.reversedCents > 0 ? "−" : "+"}
-                        {formatUsd((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
+                        {formatAud((r.reversedCents > 0 ? r.reversedCents : r.commissionCents) / 100)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{relativeDate(r.createdAt)}</TableCell>
                       <TableCell>

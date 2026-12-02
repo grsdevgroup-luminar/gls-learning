@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, type InstructorProfileDto } from "@/lib/api/endpoints";
 import { useCategories } from "@/lib/api/hooks";
+import { formatAud } from "@/lib/format";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
@@ -86,11 +87,7 @@ export function RosterTab() {
       );
     }
   }
-  const formatUsd = (cents: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(cents / 100);
+  const formatCents = (cents: number) => formatAud(cents / 100);
   const pageEarnings = roster.reduce(
     (totals, instructor) => {
       totals.earned += instructor.earningsCents;
@@ -245,16 +242,16 @@ export function RosterTab() {
                     )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">
-                    {formatUsd(i.earningsCents)}
+                    {formatCents(i.earningsCents)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">
-                    {formatUsd(paidByInstructor.get(i.userId) ?? 0)}
+                    {formatCents(paidByInstructor.get(i.userId) ?? 0)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">
-                    {formatUsd(inFlightByInstructor.get(i.userId) ?? 0)}
+                    {formatCents(inFlightByInstructor.get(i.userId) ?? 0)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">
-                    {formatUsd(
+                    {formatCents(
                       Math.max(
                         0,
                         i.earningsCents -

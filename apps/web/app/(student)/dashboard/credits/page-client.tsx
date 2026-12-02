@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CreditLedgerReason } from "@grslearning/shared";
 import { useMyCreditBalances, useMyCreditHistory } from "@/lib/api/hooks";
-import { formatUsd } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +65,7 @@ export default function CreditsPage() {
                 balances.map((b) => (
                   <div key={b.currency}>
                     <div className="text-3xl font-bold">
-                      {formatUsd(b.amountCents / 100)}
+                      {formatMoney(b.amountCents / 100, b.currency)}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {b.currency}
@@ -117,7 +117,7 @@ export default function CreditsPage() {
                           </div>
                         </div>
                         <span className={`shrink-0 font-medium ${positive ? "text-success" : "text-destructive"}`}>
-                          {positive ? "+" : "−"}{formatUsd(Math.abs(e.amountCents) / 100)}
+                          {positive ? "+" : "−"}{formatMoney(Math.abs(e.amountCents) / 100, e.currency)}
                         </span>
                       </div>
                       <p className="mt-2 break-words text-sm text-muted-foreground">
@@ -163,7 +163,7 @@ export default function CreditsPage() {
                             }`}
                           >
                             {positive ? "+" : "−"}
-                            {formatUsd(Math.abs(e.amountCents) / 100)}
+                            {formatMoney(Math.abs(e.amountCents) / 100, e.currency)}
                           </TableCell>
                         </TableRow>
                       );

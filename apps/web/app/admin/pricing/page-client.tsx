@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BASE_CURRENCY,
+  DEFAULT_REGION,
   regionalPriceCents,
   formatLocal,
   type AdminPricingDto,
@@ -11,7 +13,7 @@ import {
 } from "@grslearning/shared";
 import { pricingAdminApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatUsd, relativeDate } from "@/lib/format";
+import { formatAud, relativeDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -173,6 +175,7 @@ export default function AdminPricing() {
                   <TableCell>
                     <Select
                       value={r.tierId ?? ""}
+                      disabled={r.code === DEFAULT_REGION}
                       onValueChange={(tierId) => { if (tierId) saveRegion.mutate({ code: r.code, tierId }); }}
                     >
                       <SelectTrigger className="h-8 w-40"><SelectValue placeholder="Unassigned" /></SelectTrigger>
@@ -213,8 +216,8 @@ export default function AdminPricing() {
           <CardDescription className="flex items-center gap-2">
             <span>For a base price of</span>
             <span className="relative inline-flex w-28">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-              <Input value={base} onChange={(e) => setBase(e.target.value)} className="h-7 pl-6" inputMode="decimal" />
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground">A$</span>
+              <Input value={base} onChange={(e) => setBase(e.target.value)} className="h-7 pl-8" inputMode="decimal" />
             </span>
           </CardDescription>
         </CardHeader>
@@ -223,18 +226,18 @@ export default function AdminPricing() {
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-6">Country</TableHead>
-                <TableHead>Price (USD)</TableHead>
+                <TableHead>Price (AUD)</TableHead>
                 <TableHead className="pr-6">Local display</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {regions?.map((r) => {
-                const usdCents = regionalPriceCents(Math.round(baseNum * 100), r);
+                const audCents = regionalPriceCents(Math.round(baseNum * 100), r);
                 return (
                   <TableRow key={r.code}>
                     <TableCell className="pl-6"><span className="mr-2">{r.flag}</span>{r.country}</TableCell>
-                    <TableCell className="font-medium">{formatUsd(usdCents / 100)}</TableCell>
-                    <TableCell className="pr-6 text-muted-foreground">{r.code === "US" ? "—" : `≈ ${formatLocal(usdCents, r)}`}</TableCell>
+                    <TableCell className="font-medium">{formatAud(audCents / 100)}</TableCell>
+                    <TableCell className="pr-6 text-muted-foreground">{r.currency === BASE_CURRENCY ? "—" : `≈ ${formatLocal(audCents, r)}`}</TableCell>
                   </TableRow>
                 );
               })}
@@ -304,7 +307,7 @@ function TierDialog({
 // rate is, so a feed that has been quietly failing (or a currency the feed
 // doesn't carry) shows up here instead of only in the API logs.
 function FxFreshness({ region }: { region: AdminRegionDto }) {
-  if (region.currency === "USD") return null; // base currency, always 1.0
+  if (region.currency === BASE_CURRENCY) return null; // base currency, always 1.0
   return (
     <div
       className={cn(
@@ -339,13 +342,13 @@ function CreateRegionDialog({
   const fxQuery = useQuery({
     queryKey: ["admin", "pricing", "fx-rate", currency],
     queryFn: () => pricingAdminApi.fxRate(currency),
-    enabled: open && Boolean(currency) && currency !== "USD",
+    enabled: open && Boolean(currency) && currency !== BASE_CURRENCY,
     staleTime: 60_000,
     retry: false,
   });
 
   useEffect(() => {
-    if (currency === "USD") setFx(formatFxInput(1));
+    if (currency === BASE_CURRENCY) setFx(formatFxInput(1));
     else if (fxQuery.data) setFx(formatFxInput(fxQuery.data.rate));
   }, [currency, fxQuery.data]);
 
@@ -421,7 +424,7 @@ function CreateRegionDialog({
                 setSymbol(tender?.symbol ?? "");
                 // Same ISO code → keep the already-fetched rate (FR → DE is still EUR).
                 if (nextCurrency === currency) return;
-                setFx(nextCurrency === "USD" ? formatFxInput(1) : "");
+                setFx(nextCurrency === BASE_CURRENCY ? formatFxInput(1) : "");
               }}
               placeholder="Select a country"
               excludeCodes={existingCodes}
@@ -447,7 +450,7 @@ function CreateRegionDialog({
             </div>
           </div>
           <div className="space-y-1">
-            <Label>FX rate (USD → local)</Label>
+            <Label>FX rate (AUD → local)</Label>
             <Input
               value={fxQuery.isPending ? "" : fx}
               onChange={(e) => setFx(e.target.value)}
@@ -458,8 +461,8 @@ function CreateRegionDialog({
             />
             <p className="text-xs text-muted-foreground">
               {fxQuery.isError
-                ? "Feed had no rate — enter one, or the daily job will retry later. Display only; checkout charges in USD."
-                : "From the FX feed. Display only — checkout charges in USD."}
+                ? "Feed had no rate — enter one, or the daily job will retry later. Display only; checkout charges in AUD."
+                : "From the FX feed. Display only — checkout charges in AUD."}
             </p>
           </div>
           <label className="flex items-center gap-2 text-sm">
@@ -500,6 +503,8 @@ function RegionDialog({
   const [override, setOverride] = useState(region.override);
   const [percent, setPercent] = useState(String(Math.round(region.multiplier * 100)));
   const [fx, setFx] = useState(String(region.fxRate));
+  // The API rejects currency/fxRate/multiplier edits on the base region.
+  const isBase = region.code === DEFAULT_REGION;
 
   function save() {
     const body: { override?: boolean; multiplier?: number; fxRate?: number } = {};
@@ -522,28 +527,29 @@ function RegionDialog({
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>{region.flag} {region.country}</DialogTitle></DialogHeader>
         <div className="space-y-4">
+          {isBase && <p className="text-sm text-muted-foreground">Base region — full price in AUD</p>}
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+            <input type="checkbox" checked={override} disabled={isBase} onChange={(e) => setOverride(e.target.checked)} />
             Custom price (override the tier)
           </label>
           {override && (
             <div className="space-y-1">
               <Label>Price (% of base)</Label>
               <div className="relative w-32">
-                <Input value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="numeric" className="pr-7" />
+                <Input value={percent} onChange={(e) => setPercent(e.target.value)} disabled={isBase} inputMode="numeric" className="pr-7" />
                 <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground">%</span>
               </div>
             </div>
           )}
           <div className="space-y-1">
-            <Label>FX rate (USD → {region.currency})</Label>
-            <Input value={fx} onChange={(e) => setFx(e.target.value)} inputMode="decimal" className="w-32" />
-            <p className="text-xs text-muted-foreground">Display only — checkout charges in USD.</p>
+            <Label>FX rate (AUD → {region.currency})</Label>
+            <Input value={fx} onChange={(e) => setFx(e.target.value)} disabled={isBase} inputMode="decimal" className="w-32" />
+            <p className="text-xs text-muted-foreground">Display only — checkout charges in AUD.</p>
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
+          <Button onClick={save} disabled={saving || isBase}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

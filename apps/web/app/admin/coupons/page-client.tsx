@@ -10,6 +10,7 @@ import {
   useUpsertCoupon,
 } from "@/lib/api/hooks";
 import { getApiErrorMessage } from "@/lib/api/errors";
+import { formatAud } from "@/lib/format";
 import { Meter } from "@/components/shared/meter";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,7 +50,7 @@ const statusStyle: Record<CouponStatus, { label: string; className: string }> = 
 /** PERCENT is 0-100, FIXED is cents, FREE ignores the value entirely. */
 function offerLabel(c: CouponDto) {
   if (c.type === "PERCENT") return `${c.value}%`;
-  if (c.type === "FIXED") return `$${(c.value / 100).toFixed(0)}`;
+  if (c.type === "FIXED") return formatAud(c.value / 100).replace(".00", "");
   return "Free";
 }
 
@@ -103,7 +104,7 @@ export default function AdminCoupons() {
         // FIXED is stored in cents; the form collects whole dollars.
         value: type === "FIXED" ? Math.round(n * 100) : type === "FREE" ? 0 : n,
         description:
-          type === "PERCENT" ? `${n}% off` : type === "FIXED" ? `$${n} off` : "Free access",
+          type === "PERCENT" ? `${n}% off` : type === "FIXED" ? `${formatAud(n)} off` : "Free access",
         scope: "GLOBAL",
         expiresAt: new Date(expiresAt).toISOString(),
         usageLimit: Number(usageLimit) || 0,
@@ -157,7 +158,7 @@ export default function AdminCoupons() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{type === "PERCENT" ? "Percent off" : type === "FIXED" ? "Amount ($)" : "—"}</Label>
+                  <Label>{type === "PERCENT" ? "Percent off" : type === "FIXED" ? "Amount (A$)" : "—"}</Label>
                   <Input value={value} onChange={(e) => setValue(e.target.value)} disabled={type === "FREE"} inputMode="numeric" />
                 </div>
               </div>

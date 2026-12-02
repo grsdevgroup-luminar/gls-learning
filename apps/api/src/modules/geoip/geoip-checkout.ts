@@ -68,7 +68,7 @@ export const CHECKOUT_GEO_MESSAGES: Record<GeoIpCheckoutBlockReason, string> = {
   vpn_detected:
     "VPN detected. Please switch off your VPN and try again.",
   country_mismatch:
-    "Your current location does not match the country on your account. Update your profile country or checkout from your home country.",
+    "Your current location does not match the country on your account. Check out from your home country, or contact support if your account country is wrong.",
   missing_profile_country:
     "Add your country to your profile before checkout.",
   location_unknown:

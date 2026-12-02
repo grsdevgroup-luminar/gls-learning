@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle, CheckCircle2, ExternalLink, Info } from "lucide-react";
 import { api } from "@/lib/api/endpoints";
-import { formatUsd, relativeDate } from "@/lib/format";
+import { formatAud, relativeDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,8 +124,8 @@ export function StripePayoutPanel() {
                 : !stripeStatus?.payoutsEnabled
                   ? "Connect Stripe to enable withdrawals."
                   : balance.availableCents < balance.minPayoutCents
-                    ? `Minimum payout is ${formatUsd(balance.minPayoutCents / 100)}.`
-                    : `${formatUsd(balance.availableCents / 100)} ready to withdraw.`}
+                    ? `Minimum payout is ${formatAud(balance.minPayoutCents / 100)}.`
+                    : `${formatAud(balance.availableCents / 100)} ready to withdraw.`}
             </p>
             <Button disabled={!canWithdraw} onClick={() => setModalOpen(true)}>
               Withdraw
@@ -243,17 +243,17 @@ function WithdrawModal({
   minPayoutCents: number;
   onSuccess: () => void;
 }) {
-  const [amountUsd, setAmountUsd] = useState<string>("");
+  const [amountAud, setAmountAud] = useState<string>("");
 
   useEffect(() => {
-    if (open) setAmountUsd((availableCents / 100).toFixed(2));
+    if (open) setAmountAud((availableCents / 100).toFixed(2));
   }, [open, availableCents]);
 
   const amountCents = useMemo(() => {
-    const n = Number(amountUsd);
+    const n = Number(amountAud);
     if (!Number.isFinite(n) || n <= 0) return 0;
     return Math.round(n * 100);
-  }, [amountUsd]);
+  }, [amountAud]);
 
   const withinRange =
     amountCents >= minPayoutCents && amountCents <= availableCents;
@@ -287,10 +287,10 @@ function WithdrawModal({
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="withdraw-amount">Amount (USD)</Label>
+            <Label htmlFor="withdraw-amount">Amount (AUD)</Label>
             <div className="relative">
               <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground">
-                $
+                A$
               </span>
               <Input
                 id="withdraw-amount"
@@ -298,14 +298,14 @@ function WithdrawModal({
                 step="0.01"
                 min={minPayoutCents / 100}
                 max={availableCents / 100}
-                value={amountUsd}
-                onChange={(e) => setAmountUsd(e.target.value)}
-                className="pl-7"
+                value={amountAud}
+                onChange={(e) => setAmountAud(e.target.value)}
+                className="pl-9"
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              Available: {formatUsd(availableCents / 100)}. Minimum:{" "}
-              {formatUsd(minPayoutCents / 100)}.
+              Available: {formatAud(availableCents / 100)}. Minimum:{" "}
+              {formatAud(minPayoutCents / 100)}.
             </p>
           </div>
 
@@ -329,7 +329,7 @@ function WithdrawModal({
             />
             {quote && !quote.meetsMinimum && (
               <p className="mt-2 text-xs text-destructive">
-                Net is below the ${(quote.minNetCents / 100).toFixed(2)} minimum.
+                Net is below the {formatAud(quote.minNetCents / 100)} minimum.
               </p>
             )}
           </div>
@@ -369,7 +369,7 @@ function BreakdownRow({
         }`}
       >
         {sign}
-        {formatUsd(Math.abs(value) / 100)}
+        {formatAud(Math.abs(value) / 100)}
       </span>
     </div>
   );
@@ -398,9 +398,9 @@ function PayoutHistoryCard({
                 <div key={p.id} className="rounded-lg border border-border p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="font-medium tabular-nums">{formatUsd(p.amountCents / 100)}</div>
+                      <div className="font-medium tabular-nums">{formatAud(p.amountCents / 100)}</div>
                       <div className="text-xs text-muted-foreground">
-                        Net {formatUsd(p.netCents / 100)}
+                        Net {formatAud(p.netCents / 100)}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -461,10 +461,10 @@ function PayoutHistoryCard({
                   {history.map((p) => (
                     <TableRow key={p.id}>
                       <TableCell className="font-medium tabular-nums">
-                        {formatUsd(p.amountCents / 100)}
+                        {formatAud(p.amountCents / 100)}
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground">
-                        {formatUsd(p.netCents / 100)}
+                        {formatAud(p.netCents / 100)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {relativeDate(p.requestedAt)}
@@ -540,7 +540,7 @@ function Figure({
           accent ? "text-success" : muted ? "text-muted-foreground" : ""
         }`}
       >
-        {formatUsd(value / 100)}
+        {formatAud(value / 100)}
       </div>
     </div>
   );

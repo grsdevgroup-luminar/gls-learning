@@ -4,15 +4,18 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from "@nestjs/common";
-import type {
-  CheckoutQuoteInput,
-  CheckoutSessionInput,
-  CheckoutSessionDto,
-  PaymentGatewayAvailabilityDto,
-  QuoteDto,
-  QuoteLineDto,
+import {
+  BASE_CURRENCY,
+  nameFor,
+  toBaseCents,
+  type CheckoutQuoteInput,
+  type CheckoutSessionInput,
+  type CheckoutSessionDto,
+  type PaymentGatewayAvailabilityDto,
+  type QuoteDto,
+  type QuoteLineDto,
+  type RegionRow,
 } from "@grslearning/shared";
 import { UsersService } from "../users/users.service";
 import { GeoIpService } from "../geoip/geoip.service";
@@ -28,6 +31,9 @@ import { CodeResolverService } from "./code-resolver.service";
 /** Only `[A-Za-z0-9_-]{1,128}` allowed. Anything else is a client bug or an
  *  attempt to abuse the unique index with pathological inputs. */
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Card networks/Stripe refuse charges below A$0.50. */
+const MIN_CHARGE_CENTS = 50;
 
 @Injectable()
 export class CheckoutService {
@@ -51,11 +57,7 @@ export class CheckoutService {
     return { exists: type !== "unknown" };
   }
 
-  private async buildLines(
-    courseIds: string[],
-    regionCode?: string,
-  ): Promise<{ lines: QuoteLineDto[]; region: Awaited<ReturnType<PricingService["resolveRegion"]>> }> {
-    const region = await this.pricing.resolveRegion(regionCode);
+  private async buildLines(courseIds: string[], region: RegionRow): Promise<QuoteLineDto[]> {
     const courses = await this.repo.findPublishedCoursesByIds(courseIds);
     const lines = courses.map((c) => ({
       courseId: c.id,
@@ -63,16 +65,32 @@ export class CheckoutService {
       basePriceCents: c.basePriceCents,
       priceCents: this.pricing.priceForCourse(c.basePriceCents, region),
     }));
-    return { lines, region };
+    return lines;
   }
 
-  async quote(input: CheckoutQuoteInput, userId?: string): Promise<QuoteDto> {
+  /** Public quote. The pricing region is always resolved server-side (profile
+   *  country, else GeoIP of `ip`, else AU) — never taken from the client. */
+  async quote(input: CheckoutQuoteInput, userId: string | undefined, ip: string | null): Promise<QuoteDto> {
+    const ctx = await this.pricing.resolveContext({ userId, ip });
+    // Price the same course set createSession will charge: owned courses are
+    // dropped there, so quoting them would make expectedTotalCents 409 forever.
+    if (userId) {
+      const owned = new Set(
+        (await this.repo.findOwnedEnrollments(userId, input.courseIds)).map((o) => o.courseId),
+      );
+      if (owned.size) input = { ...input, courseIds: input.courseIds.filter((id) => !owned.has(id)) };
+    }
+    return this.buildQuote(input, userId, ctx.region);
+  }
+
+  private async buildQuote(
+    input: CheckoutQuoteInput,
+    userId: string | undefined,
+    region: RegionRow,
+  ): Promise<QuoteDto> {
     if (userId) await this.assertCanPurchase(userId, input.courseIds);
 
-    const { lines, region } = await this.buildLines(
-      input.courseIds,
-      input.regionCode,
-    );
+    const lines = await this.buildLines(input.courseIds, region);
     const subtotalCents = lines.reduce((s, l) => s + l.priceCents, 0);
     const lineInputs = lines.map((l) => ({ courseId: l.courseId, priceCents: l.priceCents }));
 
@@ -111,14 +129,14 @@ export class CheckoutService {
       }
     }
 
-    const currency = "USD";
+    const currency = BASE_CURRENCY;
     const afterCoupon = Math.max(0, subtotalCents - discountCents);
 
     // Store credit is only meaningful for authenticated callers. Balance is
     // aggregated over the ledger — SUM of signed rows. Anonymous quotes always
     // report zero balance and cannot apply credit.
     const availableCreditCents = userId
-      ? Math.max(0, await this.credits.getBalance(userId, currency))
+      ? await this.availableCredit(userId, input.courseIds)
       : 0;
     const creditAppliedCents =
       input.applyCredit && userId
@@ -137,6 +155,26 @@ export class CheckoutService {
       regionCode: region.code,
       appliedCode,
     };
+  }
+
+  /** AUD ledger balance minus credit already promised to the user's other
+   *  PENDING orders (credit is only debited at fulfil), so one balance can't
+   *  discount two open checkouts.
+   *  ponytail: check-then-insert — two createSession calls racing in the same
+   *  instant can still both see the full balance (fulfil then caps the spend).
+   *  Upgrade path: a HOLD ledger row written in createPending under a per-user
+   *  lock, released when the order FAILs. Also: an abandoned PENDING order
+   *  keeps its credit held for at most the 24h gateway session TTL. */
+  private async availableCredit(userId: string, courseIds: string[]): Promise<number> {
+    const [balance, holds] = await Promise.all([
+      this.credits.getBalance(userId, BASE_CURRENCY),
+      this.repo.findPendingCreditHolds(userId, courseIds),
+    ]);
+    const held = holds.reduce(
+      (sum, o) => sum + toBaseCents(o.creditAppliedCents, o.currency),
+      0,
+    );
+    return Math.max(0, balance - held);
   }
 
   private async assertCanPurchase(userId: string, courseIds: string[]): Promise<void> {
@@ -212,8 +250,6 @@ export class CheckoutService {
         return this.resurrectSession(existing);
       }
     }
-    await this.assertCheckoutLocation(userId, clientIpAddress);
-
     // Never sell a course the user already owns.
     const owned = await this.repo.findOwnedEnrollments(userId, input.courseIds);
     const ownedSet = new Set(owned.map((o) => o.courseId));
@@ -235,7 +271,10 @@ export class CheckoutService {
       const resolution = await this.payments.reconcilePendingPayment(pendingOrder);
       if (resolution.status === "PAID") {
         await this.orders.fulfill(pendingOrder.id, resolution.providerPaymentId);
-      } else if (resolution.status === "ABANDONED") {
+      } else if (
+        resolution.status === "ABANDONED" ||
+        pendingOrder.currency !== BASE_CURRENCY // pre-cutover USD checkout: never resumed
+      ) {
         await this.repo.markFailedIfPending(pendingOrder.id, userId);
       }
     }
@@ -259,14 +298,20 @@ export class CheckoutService {
     // Choosing a different payment method abandons the earlier attempt. Without
     // this, the pending order from the previous gateway would be resurrected
     // and the user sent back to the gateway they just switched away from.
+    // Likewise a pending order whose total differs from what the Pay button
+    // showed is abandoned: resuming it would charge an amount the buyer never
+    // saw, and a mixed cart would 409 forever against the partial re-quote.
+    const isStale = (order: { gateway: string; totalCents: number; currency: string }) =>
+      order.gateway !== input.gateway ||
+      (input.expectedTotalCents !== undefined &&
+        (order.totalCents !== input.expectedTotalCents ||
+          order.currency !== (input.expectedCurrency ?? BASE_CURRENCY)));
     await Promise.all(
       openOrders
-        .filter((order) => order.gateway !== input.gateway)
+        .filter(isStale)
         .map((order) => this.repo.markFailedIfPending(order.id, userId)),
     );
-    const remainingPendingOrders = openOrders.filter(
-      (order) => order.gateway === input.gateway,
-    );
+    const remainingPendingOrders = openOrders.filter((order) => !isStale(order));
     const pendingCourseIds = new Set(
       remainingPendingOrders.flatMap((order) => order.items.map((item) => item.courseId)),
     );
@@ -276,18 +321,34 @@ export class CheckoutService {
     if (newCourseIds.length === 0)
       return this.resurrectSession(remainingPendingOrders[0]);
 
-    // Recompute the quote authoritatively — client-sent prices are ignored.
-    const quote = await this.quote({ ...input, courseIds: newCourseIds }, userId);
+    // Recompute the quote authoritatively — client-sent prices are ignored and
+    // the region comes from the buyer's profile country (else GeoIP).
+    const ctx = await this.pricing.resolveContext({ userId, ip: clientIpAddress });
+    const quote = await this.buildQuote(
+      { ...input, courseIds: newCourseIds },
+      userId,
+      ctx.region,
+    );
     if (quote.lines.length === 0)
       throw new BadRequestException("No purchasable courses in cart");
 
-    // Persist the resolved region on the order so admin revenue analytics can
-    // attribute the payment even when the user profile has no country set.
-    const region = await this.pricing.resolveRegion(quote.regionCode);
+    // Never charge a different amount than the Pay button showed.
+    if (
+      input.expectedTotalCents !== undefined &&
+      (input.expectedTotalCents !== quote.totalCents ||
+        (input.expectedCurrency ?? quote.currency) !== quote.currency)
+    )
+      throw new ConflictException("Prices changed — please review your order before paying");
+    if (quote.totalCents > 0 && quote.totalCents < MIN_CHARGE_CENTS)
+      throw new BadRequestException(
+        "Order total is below the A$0.50 minimum card charge",
+      );
 
     const order = await this.orders.createPending({
       userId,
-      country: region.country,
+      // Persist the buyer's country so admin revenue analytics can attribute
+      // the payment even when it priced at the default region.
+      country: (ctx.country && nameFor(ctx.country)) || ctx.region.country,
       gateway: input.gateway,
       couponCode:
         quote.appliedCode?.valid && quote.appliedCode.type === "COUPON"
@@ -405,6 +466,18 @@ export class CheckoutService {
     const requestedCode = input.code?.trim().toUpperCase() ?? "";
     if (storedCode !== requestedCode)
       throw new ConflictException("Idempotency-Key reused with a different code");
+
+    // applyCredit=true with no balance legitimately stores 0, so only the
+    // "credit used but not requested" direction is a payload mismatch; the
+    // expected-total check below covers the other direction.
+    if (order.creditAppliedCents > 0 && !input.applyCredit)
+      throw new ConflictException("Idempotency-Key reused with a different store-credit choice");
+    if (
+      input.expectedTotalCents !== undefined &&
+      (input.expectedTotalCents !== order.totalCents ||
+        (input.expectedCurrency ?? order.currency) !== order.currency)
+    )
+      throw new ConflictException("Prices changed — please review your order before paying");
   }
 
   /** For a replay, prefer the cached gateway URL so we don't open a second
@@ -419,6 +492,7 @@ export class CheckoutService {
         redirectUrl: this.payments.successUrl(order.id),
       };
     }
+    if (order.currency !== BASE_CURRENCY) return this.settleLegacyOrder(order);
     if (order.providerRedirectUrl) {
       return {
         orderId: order.id,
@@ -434,32 +508,20 @@ export class CheckoutService {
     return this.payments.startPayment(order, order.gateway);
   }
 
-  /** Block checkout when VPN/proxy is detected or GeoIP country ≠ profile country. */
-  private async assertCheckoutLocation(
-    userId: string,
-    clientIpAddress: string | null,
-  ): Promise<void> {
-    if (!this.geoIp.checkoutEnabled) return;
-
-    const user = await this.users.findById(userId);
-    const verdict = this.geoIp.verifyCheckout(
-      clientIpAddress,
-      user?.country ?? null,
-    );
-    this.logger.log(
-      `Checkout geo user=${userId} ip=${clientIpAddress ?? "null"} profileCountry=${user?.country ?? "null"} allowed=${verdict.allowed}${verdict.allowed ? "" : ` reason=${verdict.reason}`}`,
-    );
-    if (verdict.allowed) return;
-
-    const message = this.geoIp.messageFor(verdict);
-    if (!message) return;
-
-    if (verdict.reason === "missing_profile_country") {
-      throw new BadRequestException(message);
+  /** A PENDING order from before the AUD cutover is never resumed: its price
+   *  and credit were in USD. Deliver it if the gateway says it was paid,
+   *  otherwise fail it so the buyer checks out again in AUD. */
+  private async settleLegacyOrder(order: OrderRow): Promise<CheckoutSessionDto> {
+    const resolution = await this.payments.reconcilePendingPayment(order);
+    if (resolution.status === "PAID") {
+      await this.orders.fulfill(order.id, resolution.providerPaymentId);
+      return {
+        orderId: order.id,
+        gateway: order.gateway,
+        redirectUrl: this.payments.successUrl(order.id),
+      };
     }
-    if (verdict.reason === "verification_unavailable") {
-      throw new ServiceUnavailableException(message);
-    }
-    throw new ForbiddenException(message);
+    await this.repo.markFailedIfPending(order.id, order.userId);
+    throw new BadRequestException("This checkout has expired — please check out again");
   }
 }

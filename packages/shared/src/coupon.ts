@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { CouponType, CouponScope } from "./enums.js";
+import { formatAud } from "./money.js";
 
 export interface CouponLike {
   code: string;
@@ -59,7 +60,7 @@ export function validateCoupon(
   if (coupon.minSpendCents && subtotalCents < coupon.minSpendCents)
     return {
       ok: false,
-      message: `Spend at least $${(coupon.minSpendCents / 100).toFixed(0)} to use this code.`,
+      message: `Spend at least ${formatAud(coupon.minSpendCents)} to use this code.`,
     };
   if (
     coupon.scope === CouponScope.COURSE &&

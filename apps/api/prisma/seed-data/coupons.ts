@@ -16,7 +16,7 @@ export const coupons: Coupon[] = [
     code: "WELCOME10",
     type: "fixed",
     value: 10,
-    description: "$10 off your first order",
+    description: "A$10 off your first order",
     minSpend: 40,
     scope: "global",
     expiresAt: "2026-12-31",
@@ -67,7 +67,7 @@ export interface CouponResult {
   coupon?: Coupon;
 }
 
-// Validate a coupon against a cart subtotal (USD) and the course ids in cart.
+// Validate a coupon against a cart subtotal (AUD) and the course ids in cart.
 export function validateCoupon(
   code: string,
   subtotal: number,

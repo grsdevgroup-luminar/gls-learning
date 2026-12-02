@@ -7,6 +7,7 @@ import { getApiErrorMessage } from "@/lib/api/errors";
 import { ProfileDetails, ProfileSkeleton } from "@/components/shared/student-profile-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CountrySelect } from "@/components/shared/country-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -70,6 +71,17 @@ export function AdminStudentDetailDialog({
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
 
+  // Students can't change their (pricing) country themselves — support does it here.
+  const countryMutation = useMutation({
+    mutationFn: (country: string) => adminApi.setStudentCountry(studentId!, country),
+    onSuccess: () => {
+      toast.success("Country updated");
+      void qc.invalidateQueries({ queryKey: ["admin", "student-profile", studentId] });
+      void qc.invalidateQueries({ queryKey: ["admin", "students"] });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(800px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] sm:min-w-[680px]">
@@ -91,7 +103,23 @@ export function AdminStudentDetailDialog({
             <TabsContent value="overview">
               {profileLoading ? <ProfileSkeleton /> : profileError ? (
                 <p className="py-8 text-sm text-destructive">Failed to load this student's profile.</p>
-              ) : student ? <ProfileDetails student={student as AdminStudentProfileDto} /> : null}
+              ) : student ? (
+                <>
+                  <ProfileDetails student={student as AdminStudentProfileDto} />
+                  <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+                    <span className="font-medium">Pricing country</span>
+                    <div className="min-w-[200px] flex-1">
+                      <CountrySelect
+                        value={student.country ?? ""}
+                        placeholder="Not set"
+                        onChange={(code) => {
+                          if (code !== student.country) countryMutation.mutate(code);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </TabsContent>
 
             <TabsContent value="memberships" className="space-y-6">

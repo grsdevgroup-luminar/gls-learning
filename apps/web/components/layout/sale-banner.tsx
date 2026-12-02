@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Tag } from "lucide-react";
 import type { CouponType } from "@grslearning/shared";
 import { useFeaturedCoupon } from "@/lib/api/hooks";
+import { formatAud } from "@/lib/format";
 
 /** Ticks once a second toward `iso`, or null until mounted so the server and
  *  client don't render two different clocks. */
@@ -35,7 +36,7 @@ const offerLabel = (type: CouponType, value: number) =>
   type === "PERCENT"
     ? `${value}% off`
     : type === "FIXED"
-      ? `$${(value / 100).toFixed(0)} off`
+      ? `${formatAud(value / 100).replace(".00", "")} off`
       : "Free access";
 
 export function SaleBanner() {

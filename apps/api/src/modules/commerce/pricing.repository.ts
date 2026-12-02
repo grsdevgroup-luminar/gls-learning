@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { DEFAULT_REGION } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { Db } from "../../common/types";
 
@@ -17,6 +18,22 @@ export class PricingRepository {
 
   findRegionByCode(code: string) {
     return this.prisma.region.findUnique({ where: { code } });
+  }
+
+  findFxRates() {
+    return this.prisma.fxRate.findMany();
+  }
+
+  findFxRate(currency: string) {
+    return this.prisma.fxRate.findUnique({ where: { currency } });
+  }
+
+  async findUserCountry(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { country: true },
+    });
+    return user?.country ?? null;
   }
 
   findAllTiersAndRegions() {
@@ -40,7 +57,8 @@ export class PricingRepository {
 
   updateRegionsMultiplierForTier(tierId: string, multiplier: number, tx?: Db) {
     return this.db(tx).region.updateMany({
-      where: { tierId, override: false },
+      // The base region always stays at multiplier 1, whatever tier it sits in.
+      where: { tierId, override: false, code: { not: DEFAULT_REGION } },
       data: { multiplier },
     });
   }

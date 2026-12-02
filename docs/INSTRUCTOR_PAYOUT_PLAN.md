@@ -331,7 +331,7 @@ No callers outside `payouts` change. Earnings accrual in `orders.service.ts:259â
 ## Non-goals
 
 - PayPal, manual bank wire, SSLCommerz payouts. Stripe only.
-- Multi-currency. USD only for MVP. FX is Stripe's problem.
+- Multi-currency. Single currency only: AUD since the 2026-12 cutover (was USD; see `docs/AUD_CUTOVER.md`). FX is Stripe's problem.
 - Tax form generation (1099-K, VAT invoices).
 - Instructor-to-instructor transfers or gifting.
 - Advance/loan against pending balance.

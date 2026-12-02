@@ -90,10 +90,20 @@ const rawEnvSchema = z.object({
   STREAM_UPLOAD_RESERVATION_HOURS: z.coerce.number().int().positive().default(24),
   STREAM_STALE_UPLOADING_HOURS: z.coerce.number().int().positive().default(48),
   STREAM_FAILED_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
-  // USD-base FX feed for the daily `Region.fxRate` refresh. The default is a
-  // free, keyless endpoint covering the emerging-market currencies (BDT, NGN,
-  // PKR) that ECB-sourced feeds like frankfurter.app omit.
-  FX_RATES_URL: z.string().url().default("https://open.er-api.com/v6/latest/USD"),
+  // AUD-base FX feed for the daily `FxRate` / `Region.fxRate` refresh. The
+  // default is a free, keyless fallback; set the keyed v6.exchangerate-api.com
+  // URL in .env for production. Both cover the emerging-market
+  // currencies (BDT, NGN, PKR) that ECB-sourced feeds like frankfurter.app
+  // omit. The job rejects a feed whose base_code isn't AUD, so a stale
+  // `/latest/USD` override fails loudly instead of misprinting every estimate.
+  FX_RATES_URL: z.string().url().default("https://open.er-api.com/v6/latest/AUD"),
+  // Enables POST /payments/dev/simulate (marks the caller's own pending order
+  // paid without a gateway). Explicit opt-in — never inferred from NODE_ENV,
+  // so a staging box with real keys can't be talked into free enrolments.
+  ALLOW_DEV_SIMULATE: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
   // Daily marketing-automation sweep (server local time). HH:MM or HH:MM:SS.
   AUTOMATION_SWEEP_TIME: z.string().default("00:00:00"),
   // Transactional email. `EMAIL_DRIVER` selects the transport adapter; the

@@ -98,10 +98,10 @@ export function CatalogClient() {
 
   const bucket = PRICE_BUCKETS.find((b) => b.id === price)!;
   // Price buckets are labeled in the *regional* (discounted) price shown on
-  // each card — e.g. "Under $30" — but `basePriceCents` on the server is the
-  // raw, undiscounted USD price. Convert the bucket's bound into raw terms
-  // for this region before querying, or a "$22.99"-displaying course fails
-  // an "under $30" filter because its raw price is $64.99.
+  // each card — e.g. "Under A$30" — but `basePriceCents` on the server is the
+  // raw, undiscounted AUD price. Convert the bucket's bound into raw terms
+  // for this region before querying, or an "A$22.99"-displaying course fails
+  // an "under A$30" filter because its raw price is A$64.99.
   const { data: coursePage, isLoading } = useCourses({
     q: q || undefined,
     category: cats.length ? cats : undefined,

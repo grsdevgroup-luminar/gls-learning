@@ -63,7 +63,7 @@ import type {
   QuizSubmissionSummaryDto,
   QuizSubmissionDetailDto,
   QuoteDto,
-  RegionRow,
+  PricingContextDto,
   ReminderLogDto,
   ReviewDto,
   AdminDeliveryPartnerApplicationQuery,
@@ -218,10 +218,9 @@ export const api = {
       body: input,
     }),
 
-  // pricing regions (public; FX rates refreshed daily by the API's fx job)
-  regions: () => apiFetch<RegionRow[]>("/pricing/regions"),
-  /** ISO country for this request when it is a pricing region; null otherwise. */
-  geoCountry: () => apiFetch<{ country: string | null }>("/pricing/geo"),
+  // pricing context for this visitor (public; the signed-in user's profile
+  // country decides, else GeoIP — resolved server-side, never client-chosen)
+  pricingContext: () => apiFetch<PricingContextDto>("/pricing/context"),
 
   // enrollment / progress
   myEnrollments: () => apiFetch<EnrollmentDto[]>("/me/enrollments"),
@@ -396,6 +395,11 @@ export const api = {
     apiFetch<AdminStudentMembershipsDto>(`/admin/students/${id}/memberships`),
   adminStudentActivity: (id: string) =>
     apiFetch<AdminStudentActivityEntryDto[]>(`/admin/students/${id}/activity`),
+  adminSetStudentCountry: (id: string, country: string) =>
+    apiFetch<{ ok: true }>(`/admin/students/${id}/country`, {
+      method: "PATCH",
+      body: { country },
+    }),
   adminRestoreOrgMembership: (id: string, orgId: string) =>
     apiFetch<{ ok: true }>(`/admin/students/${id}/org-memberships/${orgId}/restore`, {
       method: "POST",
@@ -1017,6 +1021,7 @@ export const adminApi = {
   studentProfile: (id: string) => api.adminStudentProfile(id),
   studentMemberships: (id: string) => api.adminStudentMemberships(id),
   studentActivity: (id: string) => api.adminStudentActivity(id),
+  setStudentCountry: (id: string, country: string) => api.adminSetStudentCountry(id, country),
   restoreOrgMembership: (id: string, orgId: string) =>
     api.adminRestoreOrgMembership(id, orgId),
   restorePartnerMembership: (id: string, courseAssignmentId: string) =>

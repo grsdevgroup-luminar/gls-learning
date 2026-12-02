@@ -1,7 +1,7 @@
 "use client";
 
 import type { AdminStudentProfileDto } from "@/lib/api/endpoints";
-import { initials, formatUsd } from "@/lib/format";
+import { initials, formatAud } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
@@ -89,7 +89,7 @@ export function ProfileDetails({ student }: { student: AdminStudentProfileDto })
         <h3 className="text-sm font-semibold">Profile details</h3>
         <div className="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2">
           <InfoRow label="Country" value={student.country ? `${flagFor(student.country)} ${formatCountry(student.country)}` : "Not provided"} />
-          <InfoRow label="Total spent" value={formatUsd(student.totalSpentCents / 100).replace(".00", "")} />
+          <InfoRow label="Total spent" value={formatAud(student.totalSpentCents / 100).replace(".00", "")} />
           <InfoRow label="Interests" value={interests.length ? interests.join(", ") : "Not completed"} />
         </div>
       </section>

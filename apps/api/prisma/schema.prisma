@@ -1,5 +1,8 @@
 // GRS Learning production data model.
-// Money is stored as integer cents (USD). Enums mirror @grslearning/shared.
+// Money is stored as integer cents in AUD (the platform base currency). Rows with
+// their own currency column (Order, StudentCreditLedger) say which unit they are
+// in; "USD" rows are pre-cutover history (see docs/AUD_CUTOVER.md). Enums mirror
+// @grslearning/shared.
 
 generator client {
   provider      = "prisma-client-js"
@@ -957,7 +960,7 @@ model Order {
   /// computation and status decisions. Full refund → status REFUNDED; partial → PARTIALLY_REFUNDED.
   refundedCents       Int            @default(0)
   totalCents          Int
-  currency            String         @default("USD")
+  currency            String         @default("AUD")
   couponCode          String?
   gateway             PaymentGateway
   status              OrderStatus    @default(PENDING)
@@ -1079,6 +1082,15 @@ model CountryOverride {
   type        String // "tier" | "flat_percent"
   tierId      String?
   flatPercent Float?
+}
+
+/// AUD -> currency display rates for EVERY currency the daily feed returns, so
+/// a visitor from a country without a Region row (e.g. Denmark) still sees a
+/// local estimate. Display-only: every order is charged in AUD.
+model FxRate {
+  currency  String   @id
+  rate      Float
+  updatedAt DateTime
 }
 
 model Region {
@@ -1545,6 +1557,10 @@ model Payout {
   processedAt      DateTime?
   processedBy      String?
 
+  // Raw-SQL partial unique index "Payout_one_open_per_payee" ON ("payeeUserId")
+  // WHERE status IN ('REQUESTED','APPROVED') — at most one open payout per payee
+  // (migration 20261201000000_aud_base_currency). Prisma can't express partial
+  // indexes; a second open request surfaces as P2002.
   @@index([payeeUserId])
   @@index([status])
 }

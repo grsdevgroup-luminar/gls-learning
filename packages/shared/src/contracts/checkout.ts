@@ -7,7 +7,9 @@ export const checkoutQuoteSchema = z.object({
    *  Coupon or a DeliveryPartnerCampaign code (see CodeResolverService); the
    *  storefront no longer asks the buyer to pick a type. */
   code: z.string().trim().optional(),
-  regionCode: z.string().optional(),
+  // No regionCode: the pricing region is resolved server-side from the
+  // buyer's profile (signup) country, else GeoIP. A client-sent region used
+  // to set the charged PPP price — any buyer could pick the cheapest tier.
   /** When true, deduct available store credit from the total after coupon.
    *  See REFUND_TO_CREDIT_PLAN.md. */
   applyCredit: z.boolean().optional(),
@@ -16,6 +18,12 @@ export type CheckoutQuoteInput = z.infer<typeof checkoutQuoteSchema>;
 
 export const checkoutSessionSchema = checkoutQuoteSchema.extend({
   gateway: z.enum(["STRIPE", "PAYPAL", "SSLCOMMERZ"]),
+  /** The total (and currency) the buyer was shown. When sent, the server
+   *  refuses (409) to open a payment for any other amount — so a stale quote,
+   *  an FX/region change or a price edit can never charge more than the Pay
+   *  button said. */
+  expectedTotalCents: z.number().int().min(0).optional(),
+  expectedCurrency: z.string().trim().toUpperCase().length(3).optional(),
 });
 export type CheckoutSessionInput = z.infer<typeof checkoutSessionSchema>;
 /** Public, non-sensitive availability flags used to render checkout options. */
@@ -66,7 +74,9 @@ export interface QuoteDto {
    *  displayed by the cart even when they haven't opted in yet. */
   availableCreditCents: number;
   totalCents: number;
+  /** Charged currency — always BASE_CURRENCY (AUD) for new quotes. */
   currency: string;
+  /** Pricing region the server resolved (see PricingContextDto). */
   regionCode: string;
   /** The resolved code, tagged with its type so the UI can pick the right
    *  success copy without knowing in advance which kind was entered. */

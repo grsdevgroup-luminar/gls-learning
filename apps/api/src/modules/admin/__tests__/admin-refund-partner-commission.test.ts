@@ -1,3 +1,4 @@
+import { ConflictException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import type { AdminRepository } from "../admin.repository";
 import type { CreditsService } from "../../credits/credits.service";
@@ -39,13 +40,16 @@ function makeOrder(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-function makeService(repoOverrides: Partial<AdminRepository>) {
+function makeService(
+  repoOverrides: Partial<AdminRepository>,
+  credits = { grantRefund: vi.fn().mockResolvedValue(undefined) } as unknown as CreditsService,
+) {
   const baseRepo: Partial<AdminRepository> = {
     runTransaction: vi.fn((fn: (tx: never) => unknown) => fn({} as never)) as AdminRepository["runTransaction"],
     incrementOrderItemRefunded: vi.fn().mockResolvedValue(undefined),
     decrementCourseOnRefund: vi.fn().mockResolvedValue({ instructorId: "instr_1" }),
     decrementInstructorOnRefund: vi.fn().mockResolvedValue(undefined),
-    updateOrderRefundState: vi.fn().mockResolvedValue(undefined),
+    updateOrderRefundState: vi.fn().mockResolvedValue({ count: 1 }),
     decrementStudentTotalSpent: vi.fn().mockResolvedValue(undefined),
     deleteEnrollmentsForRefund: vi.fn().mockResolvedValue(undefined),
     reverseReferralEarnings: vi.fn().mockResolvedValue(undefined),
@@ -54,7 +58,6 @@ function makeService(repoOverrides: Partial<AdminRepository>) {
     ...repoOverrides,
   };
   const repo = baseRepo as unknown as AdminRepository;
-  const credits = { grantRefund: vi.fn().mockResolvedValue(undefined) } as unknown as CreditsService;
   const notifications = {
     notify: vi.fn().mockResolvedValue(undefined),
     notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined),
@@ -258,5 +261,93 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
 
     expect(reverseReferralEarnings).not.toHaveBeenCalled();
     expect(updateReferralReversal).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdminService refund money rules", () => {
+  it("refunds a legacy USD order as AUD credit and converts balance decrements", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementInstructorOnRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementStudentTotalSpent = vi.fn().mockResolvedValue(undefined);
+    const service = makeService(
+      {
+        findOrderWithItems: vi.fn().mockResolvedValue(makeOrder({ currency: "USD" })),
+        findReferralForOrder: vi.fn().mockResolvedValue(null),
+        decrementInstructorOnRefund,
+        decrementStudentTotalSpent,
+      },
+      { grantRefund } as unknown as CreditsService,
+    );
+
+    await service.refundOrder(
+      orderId,
+      { comment: "legacy", items: [{ orderItemId: "item_1", amountCents: 1000 }] },
+      adminUserId,
+    );
+
+    // 1000 USD cents * 1.511942 = 1512 AUD cents
+    expect(grantRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ amountCents: 1512, currency: "AUD" }),
+      expect.anything(),
+    );
+    expect(decrementInstructorOnRefund).toHaveBeenCalledWith("instr_1", 1512, true, expect.anything());
+    expect(decrementStudentTotalSpent).toHaveBeenCalledWith("student_1", 1512, expect.anything());
+  });
+
+  it("lets a credit-applied order be refunded up to its full paid total (no double subtraction)", async () => {
+    // A$10 course, A$4 credit applied -> A$6 charged (totalCents is net of credit).
+    const order = makeOrder({ currency: "AUD", creditAppliedCents: 400, totalCents: 600 });
+    const updateOrderRefundState = vi.fn().mockResolvedValue({ count: 1 });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      findReferralForOrder: vi.fn().mockResolvedValue(null),
+      updateOrderRefundState,
+    });
+
+    await service.refundOrder(
+      orderId,
+      { comment: "full", items: [{ orderItemId: "item_1", amountCents: 600 }] },
+      adminUserId,
+    );
+
+    expect(updateOrderRefundState).toHaveBeenCalledWith(
+      orderId,
+      0,
+      { status: "REFUNDED", refundedCents: 600 },
+      expect.anything(),
+    );
+  });
+
+  it("aborts with 409 when a concurrent refund changed refundedCents first", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const service = makeService(
+      {
+        findOrderWithItems: vi.fn().mockResolvedValue(makeOrder({ currency: "AUD" })),
+        updateOrderRefundState: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      { grantRefund } as unknown as CreditsService,
+    );
+
+    await expect(
+      service.refundOrder(
+        orderId,
+        { comment: "race", items: [{ orderItemId: "item_1", amountCents: 500 }] },
+        adminUserId,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(grantRefund).not.toHaveBeenCalled();
+  });
+
+  it("refuses to refund an unpaid order", async () => {
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(makeOrder({ status: "PENDING" })),
+    });
+    await expect(
+      service.refundOrder(
+        orderId,
+        { comment: "x", items: [{ orderItemId: "item_1", amountCents: 500 }] },
+        adminUserId,
+      ),
+    ).rejects.toThrow("Only paid orders can be refunded");
   });
 });

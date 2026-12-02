@@ -48,7 +48,8 @@ docker-compose.yml     Local Postgres + Redis
 
 ### Storefront (public)
 - Landing page, course catalog (search/filter/sort/paginate), course detail pages
-- Cart, coupon codes, regional (PPP-style) pricing, checkout (Stripe + PayPal)
+- Cart, coupon codes, regional (PPP-style) pricing, checkout (Stripe + PayPal). Every order
+  is charged in AUD; visitors also see a local-currency estimate (see `docs/AUD_CUTOVER.md`)
 - Register/login/forgot-password/reset-password
 - Instructor application landing page (`/teach`)
 

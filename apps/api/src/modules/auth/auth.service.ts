@@ -257,7 +257,19 @@ export class AuthService {
     return { ok: true };
   }
 
-  async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserDto> {    if (input.name !== undefined) {
+  async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserDto> {
+    // The profile country sets the buyer's regional price, so a user may fill
+    // it in once but never change (or clear) it — admins correct it via
+    // PATCH /admin/students/:id/country.
+    if (input.country !== undefined) {
+      const current = await this.users.findById(userId);
+      if (current?.country && input.country !== current.country) {
+        throw new BadRequestException(
+          "Your country is used for regional pricing and can't be changed. Contact support.",
+        );
+      }
+    }
+    if (input.name !== undefined) {
       const currentUser = await this.users.findById(userId);
       if (currentUser?.role === UserRole.INSTRUCTOR) {
         throw new BadRequestException("Instructor names must be changed through an admin-verified request");

@@ -6,33 +6,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Search } from "lucide-react";
 import { CourseLevel, MIN_COURSE_SEARCH_LENGTH } from "@grslearning/shared";
 import { levelLabel } from "@/lib/format";
-import { formatLocal, type RegionRow } from "@/lib/pricing";
-import { useStore } from "@/lib/context/store";
 
 export const LEVELS: CourseLevel[] = [
   CourseLevel.BEGINNER,
   CourseLevel.INTERMEDIATE,
   CourseLevel.ADVANCED,
 ];
-// Boundaries mirror the backend's `minPriceCents`/`maxPriceCents` filter
-// exactly (whole-cent integers) so the label matches what the server returns.
+// Bounds are regional AUD cents (what the card shows); catalog-client maps
+// them to raw basePriceCents with the resolved region multiplier.
 export const PRICE_BUCKETS = [
   { id: "all", label: "Any price", minPriceCents: undefined, maxPriceCents: undefined },
-  { id: "lt30", label: "Under $30", minPriceCents: undefined, maxPriceCents: 2999 },
-  { id: "30to70", label: "$30 – $70", minPriceCents: 3000, maxPriceCents: 7000 },
-  { id: "gt70", label: "Over $70", minPriceCents: 7001, maxPriceCents: undefined },
+  { id: "lt30", label: "Under A$30", minPriceCents: undefined, maxPriceCents: 2999 },
+  { id: "30to70", label: "A$30 – A$70", minPriceCents: 3000, maxPriceCents: 7000 },
+  { id: "gt70", label: "Over A$70", minPriceCents: 7001, maxPriceCents: undefined },
 ] as const;
-
-function priceBucketLabel(
-  bucket: (typeof PRICE_BUCKETS)[number],
-  region: Pick<RegionRow, "code" | "symbol" | "fxRate">,
-): string {
-  if (region.code === "US") return bucket.label;
-  if (bucket.id === "lt30") return `Under ${formatLocal(30, region)}`;
-  if (bucket.id === "30to70") return `${formatLocal(30, region)} – ${formatLocal(70, region)}`;
-  if (bucket.id === "gt70") return `Over ${formatLocal(70, region)}`;
-  return bucket.label;
-}
 
 export function CatalogFilters({
   categories,
@@ -59,7 +46,6 @@ export function CatalogFilters({
   minRating: number;
   onMinRatingChange: (v: number) => void;
 }) {
-  const { region } = useStore();
   return (
     <div className="space-y-6">
       <div className="relative">
@@ -105,7 +91,7 @@ export function CatalogFilters({
               onChange={() => onPriceChange(b.id)}
               className="accent-primary"
             />
-            {priceBucketLabel(b, region)}
+            {b.label}
           </label>
         ))}
       </FilterGroup>

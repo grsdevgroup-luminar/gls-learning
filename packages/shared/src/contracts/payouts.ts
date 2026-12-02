@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PayeeType, PayoutMethod, PayoutStatus } from "../enums";
 
-/** Minimum balance (cents) a payee must have accrued to request a payout. */
+/** Minimum balance (AUD cents, A$50) a payee must have accrued to request a payout. */
 export const MIN_PAYOUT_CENTS = 5000;
 
 /** Stripe connected account id pattern (`acct_...`). Used when method=STRIPE. */

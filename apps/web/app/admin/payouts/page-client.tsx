@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api/endpoints";
 import type { PayeeType, PayoutDto, PayoutStatus } from "@grslearning/shared";
-import { formatUsd, relativeDate, initials } from "@/lib/format";
+import { formatAud, relativeDate, initials } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -165,12 +165,12 @@ export default function AdminPayouts() {
     {
       icon: Wallet,
       label: "Open amount",
-      value: formatUsd(open.reduce((s, p) => s + p.amountCents, 0) / 100),
+      value: formatAud(open.reduce((s, p) => s + p.amountCents, 0) / 100),
     },
     {
       icon: CheckCircle2,
       label: "Paid to date",
-      value: formatUsd(
+      value: formatAud(
         rows.filter((p) => p.status === "PAID").reduce((s, p) => s + p.amountCents, 0) / 100,
       ),
     },
@@ -350,7 +350,7 @@ export default function AdminPayouts() {
                       {p.payeeType === "DELIVERY_PARTNER" ? "Delivery partner" : "Instructor"}
                     </TableCell>
                     <TableCell className="font-semibold tabular-nums">
-                      {formatUsd(p.amountCents / 100)}
+                      {formatAud(p.amountCents / 100)}
                     </TableCell>
                     <TableCell className="max-w-50 truncate text-xs text-muted-foreground">
                       {p.method === "PAYPAL" ? "PayPal" : p.method === "STRIPE" ? "Stripe" : "Bank"}: {p.destination}
