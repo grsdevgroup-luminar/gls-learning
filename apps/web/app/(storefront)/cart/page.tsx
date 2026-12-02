@@ -8,7 +8,7 @@ import { useStore } from "@/lib/context/store";
 import { useCatalog, useFeaturedCoupon } from "@/lib/api/hooks";
 import { api } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatLocal, regionalAud } from "@/lib/pricing";
+import { regionalAud } from "@/lib/pricing";
 import { formatMoney } from "@/lib/format";
 import { BASE_CURRENCY } from "@grslearning/shared";
 import { CourseArt } from "@/components/shared/course-art";
@@ -22,7 +22,7 @@ import { Trash2, Tag, ShoppingCart, ArrowRight, Check, Wallet, Loader2 } from "l
 import { toast } from "sonner";
 
 export default function CartPage() {
-  const { cart, removeFromCart, region, display, code, setCode, mounted } =
+  const { cart, removeFromCart, region, code, setCode, mounted } =
     useStore();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -215,9 +215,6 @@ export default function CartPage() {
                     {original && original > price && (
                       <div className="text-xs text-muted-foreground line-through">{money(original)}</div>
                     )}
-                    {display && (
-                      <div className="text-[11px] text-muted-foreground">≈ {formatLocal(price, display)}</div>
-                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -229,14 +226,6 @@ export default function CartPage() {
         <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
           <Card className="min-w-0">
             <CardContent className="min-w-0 space-y-4 pt-6">
-              <p className="rounded-md bg-muted/60 p-2 text-xs text-muted-foreground">
-                {region.multiplier < 1
-                  ? `Regional pricing applied — ${Math.round((1 - region.multiplier) * 100)}% off for ${region.country}. Charged in Australian dollars.`
-                  : "Prices are charged in Australian dollars (AUD)."}
-              </p>
-
-              <Separator />
-
               <div id="coupon" className="scroll-mt-24 space-y-2">
               {code ? (
                 <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 p-2.5 text-sm">
@@ -326,11 +315,6 @@ export default function CartPage() {
                   <span>Total</span>
                   <span>{money(total)} {currency}</span>
                 </div>
-                {display && currency === BASE_CURRENCY && (
-                  <div className="text-right text-xs text-muted-foreground">
-                    ≈ {formatLocal(total, display, { precise: true })} · charged in AUD
-                  </div>
-                )}
               </div>
 
               <Button className="w-full" size="lg" disabled={openingCheckout} aria-busy={openingCheckout} onClick={() => startCheckoutTransition(() => router.push("/checkout"))}>

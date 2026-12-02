@@ -364,7 +364,7 @@ export default function CheckoutPage() {
                     <div className="min-w-0">
                       <h2 className="font-semibold leading-tight">Billing currency</h2>
                       <p className="break-words text-xs text-muted-foreground">
-                        Charged in Australian dollars (A$){display && ` · estimates in ${display.currency}`}
+                        Charged in Australian dollars (A$)
                       </p>
                     </div>
                   </div>
