@@ -47,6 +47,11 @@ export default function InstructorProfile() {
   const [facebookUrl, setFacebookUrl] = useState("");
   const [otherUrl, setOtherUrl] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [savedFields, setSavedFields] = useState<{
+    title: string; bio: string; expertise: string; sampleUrl: string;
+    linkedinUrl: string; twitterUrl: string; youtubeUrl: string;
+    facebookUrl: string; otherUrl: string;
+  } | null>(null);
   // Categories load async; fall back to the first once they arrive.
   const expertiseValue = expertise || categories[0] || "";
 
@@ -82,6 +87,17 @@ export default function InstructorProfile() {
   const [prevProfile, setPrevProfile] = useState<typeof profile>();
   if (profile && profile !== prevProfile) {
     setPrevProfile(profile);
+    setSavedFields({
+      title: profile.title?.trim() ?? "",
+      bio: profile.bio?.trim() ?? "",
+      expertise: profile.expertise ?? "",
+      sampleUrl: profile.sampleUrl?.trim() ?? "",
+      linkedinUrl: profile.linkedinUrl?.trim() ?? "",
+      twitterUrl: profile.twitterUrl?.trim() ?? "",
+      youtubeUrl: profile.youtubeUrl?.trim() ?? "",
+      facebookUrl: profile.facebookUrl?.trim() ?? "",
+      otherUrl: profile.otherUrl?.trim() ?? "",
+    });
     setRequestedName(profile.pendingNameChange?.requestedName ?? profile.name);
     setTitle(profile.title ?? "");
     setExpertise(profile.expertise ?? "");
@@ -116,12 +132,35 @@ export default function InstructorProfile() {
   });
   const saveMutation = useMutation({
     mutationFn: (input: UpdateInstructorProfileInput) => api.updateInstructorProfile(input),
-    onSuccess: () => {
+    onSuccess: (_result, input) => {
+      setSavedFields({
+        title: input.title ?? "",
+        bio: input.bio ?? "",
+        expertise: input.expertise ?? "",
+        sampleUrl: input.sampleUrl ?? "",
+        linkedinUrl: input.linkedinUrl ?? "",
+        twitterUrl: input.twitterUrl ?? "",
+        youtubeUrl: input.youtubeUrl ?? "",
+        facebookUrl: input.facebookUrl ?? "",
+        otherUrl: input.otherUrl ?? "",
+      });
       toast.success("Profile saved");
       void qc.invalidateQueries({ queryKey: ["instructor", "profile"] });
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
+
+  const profileChanged = Boolean(savedFields) && (
+    title.trim() !== savedFields!.title ||
+    bio.trim() !== savedFields!.bio ||
+    expertiseValue !== (savedFields!.expertise || categories[0] || "") ||
+    sampleUrl.trim() !== savedFields!.sampleUrl ||
+    linkedinUrl.trim() !== savedFields!.linkedinUrl ||
+    twitterUrl.trim() !== savedFields!.twitterUrl ||
+    youtubeUrl.trim() !== savedFields!.youtubeUrl ||
+    facebookUrl.trim() !== savedFields!.facebookUrl ||
+    otherUrl.trim() !== savedFields!.otherUrl
+  );
 
   function handleSave() {
     const payload = {
@@ -263,7 +302,7 @@ export default function InstructorProfile() {
         <PasswordCard />
       </div>
 
-      <SaveBar pending={saveMutation.isPending} onSave={handleSave} />
+      <SaveBar pending={saveMutation.isPending} changed={profileChanged} onSave={handleSave} />
     </ApprovalGate>
   );
 }

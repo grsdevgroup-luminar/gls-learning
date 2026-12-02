@@ -47,6 +47,8 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
     role === "DELIVERY_PARTNER" ||
     hasPendingApplication;
   const isOrganizationAdmin = !isLoading && role === "ORG_ADMIN";
+  const isDeliveryPartner = !isLoading && role === "DELIVERY_PARTNER";
+  const managesCourseAccess = isOrganizationAdmin || isDeliveryPartner;
   const router = useRouter();
   const [buying, startBuyTransition] = useTransition();
   const enroll = useEnrollFree();
@@ -131,9 +133,11 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
           </Badge>
         )}
 
-        {isLoading ? null : isOrganizationAdmin ? (
+        {isLoading ? null : managesCourseAccess ? (
           <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-center text-sm text-muted-foreground">
-            Organization admins manage course access for their members and can’t enroll as learners.
+            {isDeliveryPartner
+              ? "Delivery partners manage course access for their members and cannot enroll as learners."
+              : "Organization admins manage course access for their members and can’t enroll as learners."}
           </div>
         ) : enrolled ? (
           <Button
@@ -184,7 +188,7 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
             </Button>
           </div>
         )}
-        {!isOrganizationAdmin && !isLoading && (
+        {!managesCourseAccess && !isLoading && (
           <p className="text-center text-xs text-muted-foreground">
             30-day money-back guarantee
           </p>

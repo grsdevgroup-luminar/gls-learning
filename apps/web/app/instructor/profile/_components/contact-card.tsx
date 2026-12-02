@@ -25,12 +25,21 @@ export function ContactCard() {
 
   const [country, setCountry] = useState("");
   const [phone, setPhone] = useState("");
+  const [savedContact, setSavedContact] = useState({ country: "", phone: "" });
   const [prevUser, setPrevUser] = useState<typeof user>();
   if (user && user !== prevUser) {
     setPrevUser(user);
     setCountry(user.country && isIsoCountryCode(user.country) ? user.country : "");
     setPhone(user.phone ?? "");
+    setSavedContact({
+      country: user.country && isIsoCountryCode(user.country) ? user.country : "",
+      phone: user.phone?.trim() ?? "",
+    });
   }
+  const contactChanged = Boolean(user) && (
+    (!user?.country && country !== savedContact.country) ||
+    phone.trim() !== savedContact.phone
+  );
 
   const contactMutation = useMutation({
     mutationFn: () =>
@@ -40,6 +49,7 @@ export function ContactCard() {
         body: { ...(user?.country ? {} : { country: country || null }), phone: phone.trim() || null },
       }),
     onSuccess: () => {
+      setSavedContact({ country, phone: phone.trim() });
       toast.success("Contact info saved");
       void qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
       void qc.invalidateQueries({ queryKey: ["store", "pricing-context"] });
@@ -83,7 +93,7 @@ export function ContactCard() {
           </Stagger>
           <Button
             variant="outline"
-            disabled={contactMutation.isPending}
+            disabled={contactMutation.isPending || !contactChanged}
             onClick={handleContactSave}
           >
             {contactMutation.isPending && <Loader2 className="animate-spin" />}

@@ -1,5 +1,6 @@
 import { ConflictException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
+import { regionalPriceCents } from "@grslearning/shared";
 import type { UsersService } from "../../users/users.service";
 import type { GeoIpService } from "../../geoip/geoip.service";
 import type { PaymentsService } from "../../payment/payments.service";
@@ -17,7 +18,8 @@ const AU = {
   locale: "en-AU", fxRate: 1, multiplier: 1, tierId: "t1",
 };
 
-function makeService(repoOverrides: Partial<OrdersRepository> = {}, balance = 0) {
+function makeService(repoOverrides: Partial<OrdersRepository> = {}, balance = 0, multiplier = 1) {
+  const region = { ...AU, multiplier };
   const repo = {
     findPublishedCoursesByIds: vi.fn().mockResolvedValue([{ id: "c1", title: "C1", basePriceCents: 5999 }]),
     findPublishedCourseOwnersByIds: vi.fn().mockResolvedValue([{ id: "c1", instructorId: "instr" }]),
@@ -28,8 +30,8 @@ function makeService(repoOverrides: Partial<OrdersRepository> = {}, balance = 0)
     ...repoOverrides,
   } as unknown as OrdersRepository;
   const pricing = {
-    resolveContext: vi.fn().mockResolvedValue({ country: "AU", source: "profile", region: AU, display: null }),
-    priceForCourse: (c: number) => c,
+    resolveContext: vi.fn().mockResolvedValue({ country: "AU", source: "profile", region, display: null }),
+    priceForCourse: (c: number) => regionalPriceCents(c, region),
   } as unknown as PricingService;
   const users = {
     hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false),
@@ -54,6 +56,15 @@ describe("CheckoutService money guards", () => {
     const { service } = makeService();
     const q = await service.quote({ courseIds: ["c1"] }, undefined, null);
     expect(q).toMatchObject({ currency: "AUD", regionCode: "AU", totalCents: 5999 });
+  });
+
+  it("quotes exact cent-rounded regional discounts and premium prices", async () => {
+    const discounted = makeService({}, 0, 0.5);
+    expect(await discounted.service.quote({ courseIds: ["c1"] }, undefined, null))
+      .toMatchObject({ currency: "AUD", totalCents: 3000 });
+    const premium = makeService({}, 0, 1.5);
+    expect(await premium.service.quote({ courseIds: ["c1"] }, undefined, null))
+      .toMatchObject({ currency: "AUD", totalCents: 8999 });
   });
 
   it("excludes credit already held by other PENDING orders (legacy USD converted)", async () => {

@@ -49,15 +49,17 @@ describe("regionalPriceCents", () => {
   it("leaves full-price (multiplier 1) regions untouched", () => {
     expect(regionalPriceCents(4999, { multiplier: 1 })).toBe(4999);
   });
-  it("applies PPP discount rounded to .99", () => {
-    // 4999 * 0.45 = 2249.55 -> floor to $22 -> 2299
-    expect(regionalPriceCents(4999, { multiplier: 0.45 })).toBe(2299);
+  it("rounds the exact regional percentage to the nearest cent", () => {
+    expect(regionalPriceCents(4000, { multiplier: 0.5 })).toBe(2000);
+    expect(regionalPriceCents(4999, { multiplier: 0.45 })).toBe(2250);
   });
   it("keeps free courses free", () => {
     expect(regionalPriceCents(0, { multiplier: 0.3 })).toBe(0);
+    expect(regionalPriceCents(1, { multiplier: 0.01 })).toBe(1);
   });
-  it("never exceeds the base price", () => {
-    expect(regionalPriceCents(50, { multiplier: 0.9 })).toBe(50);
+  it("preserves discounts on small prices and allows premium regions", () => {
+    expect(regionalPriceCents(50, { multiplier: 0.9 })).toBe(45);
+    expect(regionalPriceCents(4000, { multiplier: 1.5 })).toBe(6000);
   });
 });
 
@@ -66,25 +68,26 @@ describe("rawPriceCentsForRegionalBound", () => {
     expect(rawPriceCentsForRegionalBound(2999, { multiplier: 1 }, "max")).toBe(2999);
     expect(rawPriceCentsForRegionalBound(3000, { multiplier: 1 }, "min")).toBe(3000);
   });
-  it("round-trips against regionalPriceCents at the boundary", () => {
-    // A course priced exactly at the raw bound this resolves to must land on
-    // the correct side of the regional bound it was derived from.
-    const region = { multiplier: 0.45 };
-    const rawMax = rawPriceCentsForRegionalBound(2999, region, "max");
-    expect(regionalPriceCents(rawMax, region)).toBeLessThanOrEqual(2999);
-    expect(regionalPriceCents(rawMax + 1, region)).toBeGreaterThan(2999);
-
-    const rawMin = rawPriceCentsForRegionalBound(3000, region, "min");
-    expect(regionalPriceCents(rawMin, region)).toBeGreaterThanOrEqual(3000);
-    expect(regionalPriceCents(rawMin - 1, region)).toBeLessThan(3000);
+  it("keeps catalog bounds aligned with rounded prices across discount and premium regions", () => {
+    for (const multiplier of [0.01, 0.35, 0.45, 0.5, 1, 1.5, 2]) {
+      const region = { multiplier };
+      for (const bound of [0, 1, 99, 2999, 3000, 7000, 7001]) {
+        const rawMax = rawPriceCentsForRegionalBound(bound, region, "max");
+        const rawMin = rawPriceCentsForRegionalBound(bound, region, "min");
+        expect(regionalPriceCents(rawMax, region)).toBeLessThanOrEqual(bound);
+        expect(regionalPriceCents(rawMax + 1, region)).toBeGreaterThan(bound);
+        expect(regionalPriceCents(rawMin, region)).toBeGreaterThanOrEqual(bound);
+        if (rawMin > 0) expect(regionalPriceCents(rawMin - 1, region)).toBeLessThan(bound);
+      }
+    }
   });
   it("matches the live India tier (0.35) 'under $30' bucket used by the catalog filter", () => {
-    // $64.99 course displays as $22.99 in India (see regionalPriceCents),
+    // A $64.99 course remains under $30 in India after the exact discount,
     // so it must be admitted by the raw bound for the "under $30" filter.
     const region = { multiplier: 0.35 };
     const rawMax = rawPriceCentsForRegionalBound(2999, region, "max");
     expect(6499).toBeLessThanOrEqual(rawMax);
-    expect(regionalPriceCents(6499, region)).toBe(2299);
+    expect(regionalPriceCents(6499, region)).toBe(2275);
   });
 });
 

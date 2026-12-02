@@ -186,7 +186,11 @@ export default function AdminPricing() {
                   </TableCell>
                   <TableCell>
                     <span className={r.multiplier < 1 ? "text-success" : "text-muted-foreground"}>
-                      {r.multiplier < 1 ? `−${Math.round((1 - r.multiplier) * 100)}%` : "Full price"}
+                      {r.multiplier < 1
+                        ? `−${Math.round((1 - r.multiplier) * 100)}%`
+                        : r.multiplier > 1
+                          ? `+${Math.round((r.multiplier - 1) * 100)}%`
+                          : "Full price"}
                     </span>
                     {r.override && <Badge variant="secondary" className="ml-2 text-[10px]">Custom</Badge>}
                   </TableCell>

@@ -30,7 +30,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
     role === "ORG_ADMIN" ||
     role === "DELIVERY_PARTNER" ||
     hasPendingApplication;
-  const isOrganizationAdmin = !isLoading && role === "ORG_ADMIN";
+  const managesCourseAccess = !isLoading && (role === "ORG_ADMIN" || role === "DELIVERY_PARTNER");
   const router = useRouter();
   const enroll = useEnrollFree();
   const [open, setOpen] = useState(false);
@@ -72,7 +72,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
     <>
       {!isLoading &&
         !isInstructor &&
-        !isOrganizationAdmin &&
+        !managesCourseAccess &&
         (enrolled ||
           (!hasPendingApplication &&
             (!isCartRestricted || canEnrollForOrganization))) && (
