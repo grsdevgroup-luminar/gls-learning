@@ -6,8 +6,8 @@ import { api, instructorApi } from "@/lib/api/endpoints";
 import { apiFetch, apiFetchMultipart } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { useCategories } from "@/lib/api/hooks";
-import { SESSION_QUERY_KEY } from "@/lib/api/session";
-import { updateInstructorProfileSchema, type UpdateInstructorProfileInput } from "@grslearning/shared";
+import { SESSION_QUERY_KEY, useSession } from "@/lib/api/session";
+import { isIsoCountryCode, isValidPhone, updateInstructorProfileSchema, type UpdateInstructorProfileInput } from "@grslearning/shared";
 import { ApprovalGate } from "../_components/approval-gate";
 import { Badge } from "@/components/ui/badge";
 import { ShieldCheck, Clock } from "lucide-react";
@@ -27,6 +27,7 @@ type FieldErrors = Partial<Record<LinkField | "title", string>>;
 
 export default function InstructorProfile() {
   const qc = useQueryClient();
+  const { user } = useSession();
   const { data: profile, isLoading } = useQuery({
     queryKey: ["instructor", "profile"],
     queryFn: instructorApi.profile,
@@ -47,6 +48,11 @@ export default function InstructorProfile() {
   const [facebookUrl, setFacebookUrl] = useState("");
   const [otherUrl, setOtherUrl] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [country, setCountry] = useState("");
+  const [phone, setPhone] = useState("");
+  const [savedContact, setSavedContact] = useState({ country: "", phone: "" });
+  const [prevUser, setPrevUser] = useState<typeof user>();
+  const [saving, setSaving] = useState(false);
   const [savedFields, setSavedFields] = useState<{
     title: string; bio: string; expertise: string; sampleUrl: string;
     linkedinUrl: string; twitterUrl: string; youtubeUrl: string;
@@ -54,6 +60,14 @@ export default function InstructorProfile() {
   } | null>(null);
   // Categories load async; fall back to the first once they arrive.
   const expertiseValue = expertise || categories[0] || "";
+
+  if (user && user !== prevUser) {
+    const userCountry = user.country && isIsoCountryCode(user.country) ? user.country : "";
+    setPrevUser(user);
+    setCountry(userCountry);
+    setPhone(user.phone ?? "");
+    setSavedContact({ country: userCountry, phone: user.phone?.trim() ?? "" });
+  }
 
   function clearError(field: LinkField | "title") {
     setFieldErrors((prev) => {
@@ -144,10 +158,23 @@ export default function InstructorProfile() {
         facebookUrl: input.facebookUrl ?? "",
         otherUrl: input.otherUrl ?? "",
       });
-      toast.success("Profile saved");
       void qc.invalidateQueries({ queryKey: ["instructor", "profile"] });
     },
-    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+  const contactMutation = useMutation({
+    mutationFn: (input: { country: string; phone: string; countryLocked: boolean }) =>
+      apiFetch<void>("/auth/me/profile", {
+        method: "PATCH",
+        body: {
+          ...(input.countryLocked ? {} : { country: input.country || null }),
+          phone: input.phone || null,
+        },
+      }),
+    onSuccess: (_result, input) => {
+      setSavedContact({ country: input.country, phone: input.phone });
+      void qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: ["store", "pricing-context"] });
+    },
   });
 
   const profileChanged = Boolean(savedFields) && (
@@ -161,8 +188,27 @@ export default function InstructorProfile() {
     facebookUrl.trim() !== savedFields!.facebookUrl ||
     otherUrl.trim() !== savedFields!.otherUrl
   );
+  const contactChanged = Boolean(user) && (
+    (!user?.country && country !== savedContact.country) ||
+    phone.trim() !== savedContact.phone
+  );
 
-  function handleSave() {
+  async function handleSave() {
+    if (saving || (!profileChanged && !contactChanged)) return;
+    if (contactChanged) {
+      if (!phone.trim()) {
+        toast.error("Please enter your phone number.");
+        return;
+      }
+      if (!country) {
+        toast.error("Please select your country so we can validate your phone number.");
+        return;
+      }
+      if (!isValidPhone(phone.trim())) {
+        toast.error("Please enter a valid phone number for the selected country.");
+        return;
+      }
+    }
     const payload = {
       title: title.trim(),
       bio: bio.trim(),
@@ -174,8 +220,8 @@ export default function InstructorProfile() {
       facebookUrl: facebookUrl.trim(),
       otherUrl: otherUrl.trim(),
     };
-    const result = updateInstructorProfileSchema.safeParse(payload);
-    if (!result.success) {
+    const result = profileChanged ? updateInstructorProfileSchema.safeParse(payload) : null;
+    if (result && !result.success) {
       const errors: FieldErrors = {};
       for (const issue of result.error.issues) {
         const key = issue.path[0] as LinkField | "title";
@@ -185,7 +231,22 @@ export default function InstructorProfile() {
       return;
     }
     setFieldErrors({});
-    saveMutation.mutate(result.data);
+    setSaving(true);
+    try {
+      if (result?.success) await saveMutation.mutateAsync(result.data);
+      if (contactChanged) {
+        await contactMutation.mutateAsync({
+          country,
+          phone: phone.trim(),
+          countryLocked: Boolean(user?.country),
+        });
+      }
+      toast.success("Profile saved");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -242,19 +303,22 @@ export default function InstructorProfile() {
 
   return (
     <ApprovalGate>
-      <div className="space-y-6 p-6 pb-28 md:p-8 md:pb-28">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="font-heading text-2xl font-bold tracking-tight">Instructor profile</h1>
-            <p className="text-sm text-muted-foreground">How learners see you across the marketplace.</p>
+      <div className="space-y-6 p-6 md:p-8">
+        <header className="sticky top-14 z-30 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b bg-background/95 px-6 py-3 backdrop-blur md:top-0 md:-mx-8 md:px-8">
+          <div className="min-w-0">
+            <h1 className="font-heading text-xl font-bold tracking-tight sm:text-2xl">Instructor profile</h1>
+            <p className="hidden text-sm text-muted-foreground sm:block">How learners see you across the marketplace.</p>
           </div>
-          <Badge
-            variant="outline"
-            className={status === "APPROVED" ? "gap-1 text-success border-success/30 bg-success/10" : "gap-1 text-warning border-warning/30 bg-warning/10"}
-          >
-            {status === "APPROVED" ? <ShieldCheck className="size-3" /> : <Clock className="size-3" />}
-            {status === "APPROVED" ? "Approved instructor" : status === "PENDING" ? "Pending approval" : "Not approved"}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge
+              variant="outline"
+              className={status === "APPROVED" ? "gap-1 text-success border-success/30 bg-success/10" : "gap-1 text-warning border-warning/30 bg-warning/10"}
+            >
+              {status === "APPROVED" ? <ShieldCheck className="size-3" /> : <Clock className="size-3" />}
+              {status === "APPROVED" ? "Approved instructor" : status === "PENDING" ? "Pending approval" : "Not approved"}
+            </Badge>
+            <SaveBar pending={saving} changed={profileChanged || contactChanged} onSave={() => void handleSave()} />
+          </div>
         </header>
 
         <PhotoCard
@@ -291,7 +355,13 @@ export default function InstructorProfile() {
           onBioChange={setBio}
         />
 
-        <ContactCard />
+        <ContactCard
+          country={user?.country || country}
+          phone={phone}
+          locked={Boolean(user?.country)}
+          onCountryChange={setCountry}
+          onPhoneChange={setPhone}
+        />
 
         <SocialLinksCard
           values={{ sampleUrl, linkedinUrl, twitterUrl, youtubeUrl, facebookUrl, otherUrl }}
@@ -301,8 +371,6 @@ export default function InstructorProfile() {
 
         <PasswordCard />
       </div>
-
-      <SaveBar pending={saveMutation.isPending} changed={profileChanged} onSave={handleSave} />
     </ApprovalGate>
   );
 }
