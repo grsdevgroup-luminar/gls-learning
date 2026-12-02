@@ -27,6 +27,7 @@ import { PaymentsService } from "../payment/payments.service";
 import { DeliveryPartnerService } from "../delivery-partner/delivery-partner.service";
 import { CreditsService } from "../credits/credits.service";
 import { CodeResolverService } from "./code-resolver.service";
+import { allocateCents, netCoursePrices } from "./order-item-allocation";
 
 /** Only `[A-Za-z0-9_-]{1,128}` allowed. Anything else is a client bug or an
  *  attempt to abuse the unique index with pathological inputs. */
@@ -125,6 +126,9 @@ export class CheckoutService {
           valid: ev.result.ok,
           message: ev.result.message,
           discountCents: ev.discountCents,
+          eligibleCourseIds: ev.result.ok && ev.coupon?.scope === "COURSE" && ev.coupon.courseId
+            ? [ev.coupon.courseId]
+            : lines.map((line) => line.courseId),
         };
       }
     }
@@ -344,6 +348,11 @@ export class CheckoutService {
         "Order total is below the A$0.50 minimum card charge",
       );
 
+    const eligibleCourseIds = quote.appliedCode?.valid
+      ? quote.appliedCode.eligibleCourseIds
+      : quote.lines.map((line) => line.courseId);
+    const netPrices = netCoursePrices(quote.lines, quote.discountCents, eligibleCourseIds);
+    const creditPrices = allocateCents(quote.creditAppliedCents, netPrices);
     const order = await this.orders.createPending({
       userId,
       // Persist the buyer's country so admin revenue analytics can attribute
@@ -360,10 +369,12 @@ export class CheckoutService {
       totalCents: quote.totalCents,
       currency: quote.currency,
       idempotencyKey: key,
-      items: quote.lines.map((l) => ({
+      items: quote.lines.map((l, index) => ({
         courseId: l.courseId,
         title: l.title,
         priceCents: l.priceCents,
+        netPriceCents: netPrices[index]!,
+        creditPriceCents: creditPrices[index]!,
       })),
     });
 

@@ -90,8 +90,24 @@ function orderRemainingRefundable(order: OrderDto): number {
   return Math.max(0, orderRefundablePool(order) - order.refundedCents);
 }
 
-function itemRemainingRefundable(item: OrderDto["items"][number]): number {
-  return Math.max(0, item.priceCents - item.refundedCents);
+function refundBlockReason(order: OrderDto): string | null {
+  if (order.items.length > 1 &&
+      order.items.some((item) => item.netPriceCents === null) &&
+      (order.discountCents > 0 || order.creditAppliedCents > 0))
+    return "This older order has no per-course discount or credit split. Reconcile its amounts before refunding.";
+  return null;
+}
+
+function itemRemainingRefundable(order: OrderDto, item: OrderDto["items"][number]): number {
+  const netPrice = item.netPriceCents ??
+    (order.items.length === 1 ? item.priceCents - order.discountCents : item.priceCents);
+  const credit = item.creditPriceCents ?? (order.items.length === 1 ? order.creditAppliedCents : 0);
+  return Math.max(0, netPrice - credit - item.refundedCents);
+}
+
+function itemCreditToRestore(order: OrderDto, item: OrderDto["items"][number]): number {
+  const original = item.creditPriceCents ?? (order.items.length === 1 ? order.creditAppliedCents : 0);
+  return Math.max(0, original - item.creditRestoredCents);
 }
 
 // Per-item row state in the refund dialog. `amountText` is the raw input string
@@ -380,9 +396,11 @@ function OrderRow({
   refunding: boolean;
 }) {
   const remaining = orderRemainingRefundable(order);
+  const restorableCredit = order.items.some((item) =>
+    itemRemainingRefundable(order, item) === 0 && itemCreditToRestore(order, item) > 0);
   const canRefund =
     (order.status === "PAID" || order.status === "PARTIALLY_REFUNDED") &&
-    remaining > 0;
+    (remaining > 0 || restorableCredit) && !refundBlockReason(order);
   return (
     <TableRow>
       <TableCell className="pl-6">
@@ -418,7 +436,13 @@ function OrderRow({
         {formatMoney(order.totalCents / 100, order.currency)}
         {order.refundedCents > 0 && (
           <div className="text-xs text-muted-foreground">
-            Refunded {formatMoney(order.refundedCents / 100, order.currency)}
+            Cash returned as credit: {formatMoney(order.refundedCents / 100, order.currency)}
+          </div>
+        )}
+        {order.items.some((item) => item.creditRestoredCents > 0) && (
+          <div className="text-xs text-muted-foreground">
+            Original credit restored: {formatMoney(order.items.reduce((sum, item) =>
+              sum + item.creditRestoredCents, 0) / 100, order.currency)}
           </div>
         )}
       </TableCell>
@@ -441,6 +465,11 @@ function OrderRow({
             <RotateCcw className="mr-1 h-3.5 w-3.5" />
             Refund
           </Button>
+        )}
+        {!canRefund && (remaining > 0 || restorableCredit) && refundBlockReason(order) && (
+          <span className="text-xs text-muted-foreground" title={refundBlockReason(order) ?? undefined}>
+            Needs reconciliation
+          </span>
         )}
       </TableCell>
     </TableRow>
@@ -471,9 +500,9 @@ function RefundDialog({
     if (!order) return;
     const next: Record<string, RefundRow> = {};
     for (const item of order.items) {
-      const remaining = itemRemainingRefundable(item);
+      const remaining = itemRemainingRefundable(order, item);
       next[item.id] = {
-        selected: remaining > 0,
+        selected: remaining > 0 || itemCreditToRestore(order, item) > 0,
         amountText: (remaining / 100).toFixed(2),
         amountCents: remaining,
       };
@@ -496,13 +525,28 @@ function RefundDialog({
 
   const orderPool = order ? orderRefundablePool(order) : 0;
   const orderRemaining = order ? orderRemainingRefundable(order) : 0;
+  const creditRestoredCents = order ? order.items.reduce((sum, item) => {
+    const row = rows[item.id];
+    if (!row?.selected ||
+        row.amountCents !== itemRemainingRefundable(order, item)) return sum;
+    return sum + itemCreditToRestore(order, item);
+  }, 0) : 0;
+  const invalidAmount = order ? order.items.some((item) => {
+    const row = rows[item.id];
+    if (!row?.selected) return false;
+    const text = row.amountText.trim();
+    return !/^\d+(?:\.\d{1,2})?$/.test(text) ||
+      Math.round(Number(text) * 100) !== row.amountCents ||
+      row.amountCents > itemRemainingRefundable(order, item);
+  }) : false;
   const canSubmit =
     !!order &&
     !submitting &&
-    totalCents > 0 &&
+    totalCents + creditRestoredCents > 0 &&
     totalCents <= orderRemaining &&
+    !invalidAmount &&
     comment.trim().length >= 3;
-  const isFullRemainder = !!order && totalCents === orderRemaining && totalCents > 0;
+  const isFullRemainder = !!order && totalCents === orderRemaining && totalCents + creditRestoredCents > 0;
 
   const setAmount = (itemId: string, dollars: string, maxCents: number) => {
     // Preserve the raw text so the field stays freely editable while typing.
@@ -531,9 +575,9 @@ function RefundDialog({
     if (!order) return;
     const next: Record<string, RefundRow> = {};
     for (const item of order.items) {
-      const remaining = itemRemainingRefundable(item);
+      const remaining = itemRemainingRefundable(order, item);
       next[item.id] = {
-        selected: remaining > 0,
+    selected: remaining > 0 || itemCreditToRestore(order, item) > 0,
         amountText: (remaining / 100).toFixed(2),
         amountCents: remaining,
       };
@@ -577,7 +621,7 @@ function RefundDialog({
                 variant="ghost"
                 size="sm"
                 onClick={fillMax}
-                disabled={submitting || orderRemaining === 0}
+                disabled={submitting || (orderRemaining === 0 && !order.items.some((item) => itemCreditToRestore(order, item) > 0))}
               >
                 Refund all remaining
               </Button>
@@ -586,9 +630,9 @@ function RefundDialog({
             <div className="space-y-2 rounded-md border">
               {order.items.map((item) => {
                 const row = rows[item.id];
-                const remaining = itemRemainingRefundable(item);
+                const remaining = itemRemainingRefundable(order, item);
                 const alreadyRefunded = item.refundedCents;
-                const disabled = remaining === 0;
+                const disabled = remaining === 0 && itemCreditToRestore(order, item) === 0;
                 return (
                   <div
                     key={item.id}
@@ -604,7 +648,11 @@ function RefundDialog({
                       <div>
                         <div className="text-sm font-medium">{item.title}</div>
                         <div className="text-xs text-muted-foreground">
-                          Paid {formatMoney(item.priceCents / 100, order.currency)}
+                          Price {formatMoney(item.priceCents / 100, order.currency)}
+                          {" · After discount "}{formatMoney((item.netPriceCents ??
+                            (order.items.length === 1 ? item.priceCents - order.discountCents : item.priceCents)) / 100, order.currency)}
+                          {(item.creditPriceCents ?? (order.items.length === 1 ? order.creditAppliedCents : 0)) > 0 &&
+                            ` · Includes ${formatMoney((item.creditPriceCents ?? order.creditAppliedCents) / 100, order.currency)} original store credit`}
                           {alreadyRefunded > 0 &&
                             ` · Refunded ${formatMoney(alreadyRefunded / 100, order.currency)}`}
                           {disabled && " · fully refunded"}
@@ -623,7 +671,7 @@ function RefundDialog({
                         onChange={(e) =>
                           setAmount(item.id, e.target.value, remaining)
                         }
-                        disabled={disabled || !row?.selected || submitting}
+                        disabled={disabled || remaining === 0 || !row?.selected || submitting}
                         className="h-8 w-24 text-right"
                       />
                       <span className="text-xs text-muted-foreground">
@@ -636,10 +684,15 @@ function RefundDialog({
             </div>
 
             <div className="rounded-md bg-muted/50 p-3">
+              {invalidAmount && (
+                <p className="mb-2 text-xs text-destructive">
+                  Enter a valid amount within each course&apos;s remaining cash refund, using at most two decimal places.
+                </p>
+              )}
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Total store credit</span>
                 <span className="text-lg font-bold">
-                  {creditLabel(totalCents, order.currency)}
+                  {creditLabel(totalCents + creditRestoredCents, order.currency)}
                 </span>
               </div>
               {isFullRemainder ? (
@@ -651,6 +704,11 @@ function RefundDialog({
                   Partial per-item refunds keep the student's course access.
                 </p>
               ) : null}
+              {creditRestoredCents > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Includes {creditLabel(creditRestoredCents, order.currency)} of original store credit restored when a course is fully refunded.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -685,7 +743,7 @@ function RefundDialog({
               const items = order.items
                 .map((item) => {
                   const row = rows[item.id];
-                  if (!row?.selected || row.amountCents <= 0) return null;
+                  if (!row?.selected || (row.amountCents <= 0 && itemCreditToRestore(order, item) <= 0)) return null;
                   return { orderItemId: item.id, amountCents: row.amountCents };
                 })
                 .filter((x): x is { orderItemId: string; amountCents: number } => x !== null);
@@ -694,7 +752,7 @@ function RefundDialog({
           >
             {submitting
               ? "Issuing…"
-              : `Grant ${creditLabel(totalCents, order?.currency ?? BASE_CURRENCY)} credit`}
+              : `Grant ${creditLabel(totalCents + creditRestoredCents, order?.currency ?? BASE_CURRENCY)} credit`}
           </Button>
         </DialogFooter>
       </DialogContent>

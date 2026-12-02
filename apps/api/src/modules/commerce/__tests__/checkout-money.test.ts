@@ -89,6 +89,19 @@ describe("CheckoutService money guards", () => {
     expect(holds).toHaveBeenCalledWith("u1", ["c1"]);
   });
 
+  it("persists each order item's net price and original store-credit portion", async () => {
+    const { service, orders } = makeService({}, 3000);
+    await service.createSession("u1", {
+      courseIds: ["c1"], gateway: "STRIPE", applyCredit: true,
+      expectedTotalCents: 2999,
+    }, null);
+    expect(orders.createPending).toHaveBeenCalledWith(expect.objectContaining({
+      subtotalCents: 5999, discountCents: 0, creditAppliedCents: 3000, totalCents: 2999,
+      items: [{ courseId: "c1", title: "C1", priceCents: 5999,
+        netPriceCents: 5999, creditPriceCents: 3000 }],
+    }));
+  });
+
   it("refuses to open a payment when the shown total no longer matches (409)", async () => {
     const { service, orders } = makeService();
     await expect(

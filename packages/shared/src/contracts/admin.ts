@@ -188,6 +188,10 @@ export const upsertCouponSchema = z.object({
   /** 0 = unlimited. */
   usageLimit: z.number().int().min(0).default(0),
   active: z.boolean().default(true),
+}).superRefine((coupon, ctx) => {
+  if (coupon.type === "PERCENT" && (coupon.value < 1 || coupon.value > 100)) {
+    ctx.addIssue({ code: "custom", path: ["value"], message: "Percentage discount must be between 1 and 100" });
+  }
 });
 export type UpsertCouponInput = z.infer<typeof upsertCouponSchema>;
 
@@ -266,14 +270,15 @@ export type AdminSetStudentCountryInput = z.infer<typeof adminSetStudentCountryS
  *  arbitrary per-item amounts. `comment` is required and surfaces in the
  *  student's notification and their credit-history row. Each `items[]` entry
  *  targets one OrderItem; server validates that amountCents never exceeds
- *  (priceCents − prior refundedCents) for that item. */
+ *  (discounted item price minus original credit and prior cash refunds). */
 export const refundOrderSchema = z.object({
   comment: z.string().trim().min(3).max(500),
   items: z
     .array(
       z.object({
         orderItemId: z.string().min(1),
-        amountCents: z.number().int().positive(),
+        /** Zero is allowed only for a fully store-credit-paid course. */
+        amountCents: z.number().int().nonnegative(),
       }),
     )
     .min(1, "Select at least one item to refund"),

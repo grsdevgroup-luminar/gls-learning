@@ -50,6 +50,8 @@ describe("regionalPriceCents", () => {
     expect(regionalPriceCents(4999, { multiplier: 1 })).toBe(4999);
   });
   it("rounds the exact regional percentage to the nearest cent", () => {
+    // A discounted A$1 preview must not jump back up to A$0.99.
+    expect(regionalPriceCents(100, { multiplier: 0.7 })).toBe(70);
     expect(regionalPriceCents(4000, { multiplier: 0.5 })).toBe(2000);
     expect(regionalPriceCents(4999, { multiplier: 0.45 })).toBe(2250);
   });

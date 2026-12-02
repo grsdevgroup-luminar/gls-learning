@@ -46,6 +46,8 @@ export interface QuoteCouponDto {
   valid: boolean;
   message: string;
   discountCents: number;
+  /** Course ids covered by this coupon, for accurate per-course accounting. */
+  eligibleCourseIds: string[];
 }
 
 export interface QuoteCampaignDto {
@@ -100,7 +102,13 @@ export interface OrderItemDto {
   courseId: string;
   title: string;
   priceCents: number;
-  /** Cumulative store credit refunded against this item. */
+  /** Price after coupon/campaign discount, before store credit. Null on older orders. */
+  netPriceCents: number | null;
+  /** Net-price portion paid using store credit. Null on older orders. */
+  creditPriceCents: number | null;
+  /** Store credit already returned when this course was refunded. */
+  creditRestoredCents: number;
+  /** Cumulative cash portion refunded against this item; original credit is separate. */
   refundedCents: number;
 }
 
@@ -115,7 +123,7 @@ export interface OrderDto {
   currency: string;
   couponCode: string | null;
   items: OrderItemDto[];
-  /** Cumulative store credit refunded across all items on this order. */
+  /** Cumulative cash portion refunded across all items on this order. */
   refundedCents: number;
   createdAt: string;
   paidAt: string | null;

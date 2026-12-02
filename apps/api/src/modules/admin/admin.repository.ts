@@ -326,28 +326,34 @@ export class AdminRepository {
   // ── refunds ───────────────────────────────────────────────────────────────
   /** Set the order's status + cumulative refunded total in one write. Called
    *  after per-item refundedCents rows have been bumped so the two stay in sync. */
-  /** Conditional on the refundedCents the refund plan was built from, so a
-   *  concurrent refund turns this into count 0 (caller aborts the tx). */
+  /** Conditional on the cash total and refund version, so concurrent
+   *  credit-only refunds cannot both restore the same original credit. */
   updateOrderRefundState(
     orderId: string,
     expectedRefundedCents: number,
+    expectedRefundVersion: number,
     data: { status: "PARTIALLY_REFUNDED" | "REFUNDED"; refundedCents: number },
     tx?: Db,
   ) {
     return this.db(tx).order.updateMany({
-      where: { id: orderId, refundedCents: expectedRefundedCents, status: REVENUE_STATUSES },
-      data,
+      where: { id: orderId, refundedCents: expectedRefundedCents,
+        refundVersion: expectedRefundVersion, status: REVENUE_STATUSES },
+      data: { ...data, refundVersion: { increment: 1 } },
     });
   }
 
   incrementOrderItemRefunded(
     itemId: string,
     amountCents: number,
+    creditRestoreCents: number,
     tx?: Db,
   ) {
     return this.db(tx).orderItem.update({
       where: { id: itemId },
-      data: { refundedCents: { increment: amountCents } },
+      data: {
+        refundedCents: { increment: amountCents },
+        creditRestoredCents: { increment: creditRestoreCents },
+      },
       select: { id: true, courseId: true, refundedCents: true, priceCents: true },
     });
   }

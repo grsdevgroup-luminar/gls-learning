@@ -36,7 +36,7 @@ export interface CreateOrderInput {
   creditAppliedCents?: number;
   totalCents: number;
   currency: string;
-  items: { courseId: string; title: string; priceCents: number }[];
+  items: { courseId: string; title: string; priceCents: number; netPriceCents: number; creditPriceCents: number }[];
   /** Client-supplied Idempotency-Key from POST /checkout/session, if any. */
   idempotencyKey?: string | null;
 }
@@ -70,6 +70,9 @@ export class OrdersService {
         courseId: i.courseId,
         title: i.titleSnapshot,
         priceCents: i.priceCents,
+        netPriceCents: i.netPriceCents,
+        creditPriceCents: i.creditPriceCents,
+        creditRestoredCents: i.creditRestoredCents,
         refundedCents: i.refundedCents,
       })),
       refundedCents: row.refundedCents,
@@ -97,6 +100,8 @@ export class OrdersService {
           courseId: i.courseId,
           titleSnapshot: i.title,
           priceCents: i.priceCents,
+          netPriceCents: i.netPriceCents,
+          creditPriceCents: i.creditPriceCents,
         })),
       },
     });
@@ -308,12 +313,12 @@ export class OrdersService {
       for (const item of order.items) {
         const course = await this.repo.incrementCourseRevenue(
           item.courseId,
-          base(item.priceCents),
+           base(item.netPriceCents ?? item.priceCents),
           tx,
         );
         await this.repo.incrementInstructorEarnings(
           course.instructorId,
-          base(item.priceCents),
+           base(item.netPriceCents ?? item.priceCents),
           tx,
         );
         // In-app only (P3, no email) — see NOTIFICATION_SYSTEM_PLAN.md's
