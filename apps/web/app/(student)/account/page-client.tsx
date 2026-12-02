@@ -56,9 +56,15 @@ export default function AccountPage() {
   const [avatar, setAvatar] = useState("");
   const [phone, setPhone] = useState("");
   const [profileReady, setProfileReady] = useState(false);
+  const [savedProfile, setSavedProfile] = useState({ name: "", country: "", phone: "" });
 
   // Initialise form values from the session exactly once
   if (!profileReady && user) {
+    setSavedProfile({
+      name: user.name?.trim() ?? "",
+      country: user.country && isIsoCountryCode(user.country) ? user.country : "",
+      phone: user.phone?.trim() ?? "",
+    });
     setName(user.name ?? "");
     setCountry(
       user.country && isIsoCountryCode(user.country) ? user.country : "",
@@ -67,6 +73,11 @@ export default function AccountPage() {
     setPhone(user.phone ?? "");
     setProfileReady(true);
   }
+  const profileChanged = profileReady && (
+    name.trim() !== savedProfile.name ||
+    (!user?.country && country !== savedProfile.country) ||
+    phone.trim() !== savedProfile.phone
+  );
 
   // Notification prefs — server-side; they gate real reminder delivery.
   const { data: prefs = DEFAULT_NOTIFICATION_PREFS, isLoading: prefsLoading } = useQuery({
@@ -130,6 +141,7 @@ export default function AccountPage() {
         },
       }),
     onSuccess: () => {
+      setSavedProfile({ name: name.trim(), country, phone: phone.trim() });
       qc.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
       qc.invalidateQueries({ queryKey: ["store", "pricing-context"] });
       toast.success("Profile saved");
@@ -300,7 +312,7 @@ export default function AccountPage() {
             <Magnetic strength={0.15}>
               <Button
                 className="sheen"
-                disabled={profileMutation.isPending}
+                disabled={profileMutation.isPending || !profileChanged}
                 onClick={handleProfileSubmit}
               >
                 {profileMutation.isPending && <Loader2 className="animate-spin" />}

@@ -4,10 +4,12 @@ import { searchQuerySchema } from "./common.js";
 import { countryCodeSchema, emailSchema, passwordSchema } from "./auth.js";
 import { isValidPhone } from "../phone.js";
 
+export const MAX_INSTRUCTOR_ABOUT_LENGTH = 4000;
+
 export const applyInstructorSchema = z.object({
   expertise: z.string().trim().min(1, "Area of expertise is required.").max(80),
   headline: z.string().trim().min(1, "Professional headline is required.").max(160),
-  bio: z.string().trim().min(1, "About section is required.").max(4000),
+  bio: z.string().trim().min(1, "About section is required.").max(MAX_INSTRUCTOR_ABOUT_LENGTH, "About must be 4,000 characters or fewer."),
   sampleUrl: z.string().url().optional(),
   linkedinUrl: z.string().url().optional(),
   twitterUrl: z.string().url().optional(),

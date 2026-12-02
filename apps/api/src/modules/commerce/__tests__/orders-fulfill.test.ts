@@ -64,6 +64,20 @@ function makeService(order: ReturnType<typeof makeOrder>, repoOverrides: Partial
 }
 
 describe("OrdersService.fulfill", () => {
+  it("credits instructors the course amount after a coupon, including original store credit", async () => {
+    const { service, repo } = makeService(makeOrder({
+      subtotalCents: 1000,
+      discountCents: 500,
+      creditAppliedCents: 200,
+      totalCents: 300,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 500, creditPriceCents: 200, refundedCents: 0 }],
+    }));
+    await service.fulfill("order_1", "pi_discounted");
+    expect(repo.incrementCourseRevenue).toHaveBeenCalledWith("course_1", 500, expect.anything());
+    expect(repo.incrementInstructorEarnings).toHaveBeenCalledWith("instr_1", 500, expect.anything());
+    expect(repo.incrementStudentTotalSpent).toHaveBeenCalledWith("student_1", 300, expect.anything());
+  });
   it("losing the atomic claim (concurrent caller won) runs no side effects", async () => {
     const { service, enrollment, deliveryPartners, repo } = makeService(makeOrder(), {
       claimForPayment: vi.fn().mockResolvedValue({ count: 0 }),

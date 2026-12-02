@@ -186,7 +186,7 @@ URLs are signed in-process instead of one Cloudflare API call per lesson play.
   **Any UI that compares a price against a threshold — filters, "under $X"
   labels, promo eligibility — must convert that threshold through the active
   region first**, or the comparison silently disagrees with the price the user
-  is actually looking at (e.g. a card showing "A$22.99" after an India PPP
+  is actually looking at (e.g. a card showing "A$22.75" after an India PPP
   discount failing an "under A$30" filter because its raw price is A$64.99). Use
   `rawPriceCentsForRegionalBound()` in `packages/shared/src/pricing.ts` — the
   exact inverse of `regionalPriceCents()` — rather than re-deriving this math

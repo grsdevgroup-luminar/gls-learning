@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, partnerApi } from "@/lib/api/endpoints";
+import { partnerApi } from "@/lib/api/endpoints";
 import { useMyDeliveryPartner } from "@/lib/api/delivery-partner-hooks";
 import { PartnerMissingState, PartnerPageLoading, PartnerStatusState } from "../_components/partner-page-state";
 import { CourseArt } from "@/components/shared/course-art";
@@ -47,15 +47,6 @@ export default function PartnerCoursesPage() {
   const [sort, setSort] = useState<SortKey>("recent");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(ADMIN_PAGE_SIZE_OPTIONS[0]);
-  const [publicSearchInput, setPublicSearchInput] = useState("");
-  const publicSearch = useDebouncedSearch(publicSearchInput);
-  const [publicPage, setPublicPage] = useState(1);
-  const { data: publicCourses, isLoading: publicCoursesLoading, isError: publicCoursesError } = useQuery({
-    queryKey: ["delivery-partner", "public-courses", publicSearch, publicPage],
-    queryFn: () => api.courses({ visibility: "PUBLIC", q: publicSearch || undefined, page: publicPage, pageSize: 12 }),
-    enabled: partner?.status === "APPROVED",
-  });
-
   const all = useMemo(() => assignments ?? [], [assignments]);
   const categories = useMemo(
     () => [...new Set(all.map((a) => a.course.category))].sort(),
@@ -91,11 +82,14 @@ export default function PartnerCoursesPage() {
 
   return (
     <div className="space-y-6 p-6 md:p-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Courses</h1>
-        <p className="text-muted-foreground">
-          Preview public courses and manage courses assigned to you for redistribution.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Courses</h1>
+          <p className="text-muted-foreground">
+            Manage courses assigned to you for redistribution.
+          </p>
+        </div>
+        <Button variant="outline" render={<Link href="/courses" />}>Browse courses</Button>
       </div>
 
       <h2 className="text-lg font-semibold">Assigned courses</h2>
@@ -229,42 +223,6 @@ export default function PartnerCoursesPage() {
       )}
 
       <AdminPagination page={currentPage} totalPages={totalPages} onPageChange={setPage} />
-
-      <section className="space-y-4 border-t pt-6" aria-labelledby="public-courses-heading">
-        <div>
-          <h2 id="public-courses-heading" className="text-lg font-semibold">Public courses</h2>
-          <p className="text-sm text-muted-foreground">Browse and preview published public courses. Only assigned courses can be shared with members.</p>
-        </div>
-        <div className="relative max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={publicSearchInput} onChange={(e) => { setPublicSearchInput(e.target.value); setPublicPage(1); }} placeholder="Search public courses…" aria-label="Search public courses" className="pl-9" />
-        </div>
-        {publicCoursesLoading ? (
-          <p className="text-sm text-muted-foreground">Loading public courses…</p>
-        ) : publicCoursesError ? (
-          <p role="alert" className="text-sm text-destructive">Public courses could not be loaded. Please try again.</p>
-        ) : publicCourses?.items.length ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {publicCourses.items.map((course) => (
-              <Card key={course.id} className="min-w-0">
-                <CardContent className="flex min-w-0 items-center gap-3 p-4">
-                  <CourseArt seed={course.thumbnail} title={course.title} className="h-12 w-12 shrink-0 rounded-lg" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium" title={course.title}>{course.title}</div>
-                    <div className="truncate text-xs text-muted-foreground">{course.category} · {course.level}</div>
-                  </div>
-                  <Button size="sm" variant="outline" render={<Link href={`/delivery-partner/courses/${encodeURIComponent(course.id)}`} />}>View</Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">No public courses match this search.</p>
-        )}
-        {publicCourses && publicCourses.totalPages > 1 && (
-          <AdminPagination page={publicPage} totalPages={publicCourses.totalPages} onPageChange={setPublicPage} />
-        )}
-      </section>
     </div>
   );
 }

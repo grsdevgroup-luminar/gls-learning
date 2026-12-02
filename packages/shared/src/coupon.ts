@@ -74,7 +74,7 @@ export function validateCoupon(
 /** Discount amount in cents, never exceeding the subtotal. */
 export function discountCents(coupon: CouponLike, subtotalCents: number): number {
   if (coupon.type === CouponType.PERCENT)
-    return Math.round(subtotalCents * (coupon.value / 100));
+    return Math.min(subtotalCents, Math.round(subtotalCents * (coupon.value / 100)));
   if (coupon.type === CouponType.FREE) return subtotalCents;
   return Math.min(coupon.value, subtotalCents);
 }

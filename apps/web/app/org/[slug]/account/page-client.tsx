@@ -191,7 +191,11 @@ export default function OrgAccount() {
               <div className="flex gap-2">
                 <Button
                   onClick={() => save.mutate()}
-                  disabled={save.isPending || edit.name.trim().length < 2}
+                  disabled={save.isPending || edit.name.trim().length < 2 || (
+                    edit.name.trim() === org.name.trim() &&
+                    edit.domain.trim() === (org.domain ?? "").trim() &&
+                    edit.logoUrl.trim() === (org.logoUrl ?? "").trim()
+                  )}
                 >
                   {save.isPending && <Loader2 className="animate-spin" />}
                   {save.isPending ? "Saving…" : "Save changes"}

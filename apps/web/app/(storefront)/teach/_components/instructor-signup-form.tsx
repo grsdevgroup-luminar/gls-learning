@@ -35,7 +35,7 @@ import {
   type FormError,
 } from "@/components/shared/auth-ui";
 import { toast } from "sonner";
-import { instructorSignupSchema } from "@grslearning/shared";
+import { instructorSignupSchema, MAX_INSTRUCTOR_ABOUT_LENGTH } from "@grslearning/shared";
 import { ApplySocialLinks, type SocialLinkField } from "./apply-social-links";
 import { PasswordRequirements } from "@/components/shared/password-requirements";
 
@@ -302,13 +302,26 @@ export function InstructorSignupForm() {
               />
             </FormField>
             <FormField label={<>About <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.bio}>
-              <Textarea
-                value={bio}
-                onChange={(e) => { setBio(e.target.value); clearError("bio"); }}
-                placeholder="Your background, experience, and what you'd love to teach…"
-                className={cn(authTextarea, "field-sizing-fixed h-40 max-h-40 overflow-y-auto resize-none")}
-                aria-invalid={!!fieldErrors.bio}
-              />
+              <div className="relative">
+                <Textarea
+                  value={bio}
+                  onChange={(e) => { setBio(e.target.value); clearError("bio"); }}
+                  onPaste={(e) => {
+                    const selected = e.currentTarget.selectionEnd - e.currentTarget.selectionStart;
+                    if (bio.length - selected + e.clipboardData.getData("text").length > MAX_INSTRUCTOR_ABOUT_LENGTH) {
+                      toast.error(`About is limited to ${MAX_INSTRUCTOR_ABOUT_LENGTH.toLocaleString()} characters.`, { id: "instructor-about-limit" });
+                    }
+                  }}
+                  placeholder="Your background, experience, and what you'd love to teach…"
+                  maxLength={MAX_INSTRUCTOR_ABOUT_LENGTH}
+                  aria-describedby="signup-about-count"
+                  className={cn(authTextarea, "field-sizing-fixed h-40 max-h-40 overflow-y-auto resize-none pt-8")}
+                  aria-invalid={!!fieldErrors.bio}
+                />
+                <span id="signup-about-count" className="pointer-events-none absolute right-3 top-2 text-xs tabular-nums text-muted-foreground">
+                  {bio.length.toLocaleString()}/{MAX_INSTRUCTOR_ABOUT_LENGTH.toLocaleString()} characters
+                </span>
+              </div>
             </FormField>
             <FormField label="Resume / CV" hint="optional" error={cvError ?? undefined}>
               <input

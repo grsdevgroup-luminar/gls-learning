@@ -52,11 +52,8 @@ function roleFromToken(token: string | undefined): Role | null {
   }
 }
 
-// Storefront browsing/shopping routes a DELIVERY_PARTNER must never reach, even by
-// direct URL. /partner is deliberately excluded: it already renders an
-// "you're already a delivery partner, go to dashboard" status card for that role
-// (see (storefront)/partner/page.tsx) rather than storefront content.
-const DELIVERY_PARTNER_BLOCKED_PREFIXES = ["/courses", "/instructors", "/teach"];
+// Delivery partners browse courses and instructors through the shared storefront.
+const DELIVERY_PARTNER_BLOCKED_PREFIXES = ["/teach"];
 
 // Pre-launch gate. Set MAINTENANCE_KEY to enable; unset to go live.
 // Unlock once per browser with https://grslearning.com/?preview=<key>.
@@ -96,7 +93,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(destination, request.url));
   }
 
-  // Keep instructors and delivery partners out of the public storefront while
+  // Route instructors and delivery partners to their home portals while
   // preserving the root URL. The instructor case is an internal rewrite (no
   // visible URL change); the delivery-partner case is a real redirect since
   // their home portal is a different path entirely.

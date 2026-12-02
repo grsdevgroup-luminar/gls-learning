@@ -61,11 +61,13 @@ interface RefundPlan {
     titleSnapshot: string;
     priceCents: number;
     amountCents: number;
-    /** True when this item's cumulative refundedCents will hit priceCents
-     *  after this action — access to that course should be revoked. */
+    earningsReversalCents: number;
+    creditRestoreCents: number;
+    /** True when its cash share is refunded and original credit restored. */
     fullyRefundedAfter: boolean;
   }[];
   total: number;
+  creditRestoreTotal: number;
   newOrderRefunded: number;
   status: "PARTIALLY_REFUNDED" | "REFUNDED";
 }
@@ -654,7 +656,7 @@ export class AdminService {
    * whole via store credit only.
    *
    * Access is revoked only for items that become fully refunded in this action
-   * (cumulative `refundedCents == priceCents`). A dollar-partial refund on an
+   * (cash returned and original credit restored). A cash-partial refund on an
    * otherwise-active item leaves the student's enrollment intact.
    */
   async refundOrder(
@@ -683,6 +685,10 @@ export class AdminService {
     // An unpaid order was never charged — refunding it would mint credit.
     if (order.status !== "PAID" && order.status !== "PARTIALLY_REFUNDED")
       throw new BadRequestException("Only paid orders can be refunded");
+    if (order.items.length > 1 &&
+        order.items.some((item) => item.netPriceCents === null) &&
+        (order.discountCents > 0 || order.creditAppliedCents > 0))
+      throw new BadRequestException("This older multi-course order did not record how its discount or credit was split. Reconcile the course amounts before refunding.");
     return order;
   }
 
@@ -710,33 +716,76 @@ export class AdminService {
           `Item ${req.orderItemId} does not belong to this order`,
         );
 
-      const remaining = item.priceCents - item.refundedCents;
-      if (remaining <= 0)
+      // Legacy single-course orders have an unambiguous discount allocation.
+      const netPrice = item.netPriceCents ??
+        (order.items.length === 1 ? item.priceCents - order.discountCents : item.priceCents);
+      const itemCredit = item.creditPriceCents ??
+        (order.items.length === 1 ? order.creditAppliedCents : 0);
+      const cashPrice = netPrice - itemCredit;
+      const remaining = cashPrice - item.refundedCents;
+      const creditToRestore = itemCredit - item.creditRestoredCents;
+      if (remaining <= 0 && creditToRestore <= 0)
         throw new BadRequestException(
           `Item "${item.titleSnapshot}" is already fully refunded`,
         );
+      if (req.amountCents === 0 && (remaining > 0 || creditToRestore <= 0))
+        throw new BadRequestException(`Select a positive cash refund for "${item.titleSnapshot}"`);
       if (req.amountCents > remaining)
         throw new BadRequestException(
           `Refund amount for "${item.titleSnapshot}" exceeds the remaining ${remaining} cents`,
         );
 
       const newRefunded = item.refundedCents + req.amountCents;
+      // Older fulfillment credited the price before discount. Reverse that
+      // historical balance proportionally and settle rounding on full refund.
+      const fullyRefundedAfter = newRefunded === cashPrice;
+      const creditRestoreCents = fullyRefundedAfter ? creditToRestore : 0;
+      const earningsReversalCents = item.netPriceCents === null
+        ? cashPrice === 0 ? creditRestoreCents :
+          Math.round((item.priceCents * newRefunded) / cashPrice) -
+          Math.round((item.priceCents * item.refundedCents) / cashPrice)
+        : req.amountCents + creditRestoreCents;
       entries.push({
         itemId: item.id,
         courseId: item.courseId,
         titleSnapshot: item.titleSnapshot,
         priceCents: item.priceCents,
         amountCents: req.amountCents,
-        fullyRefundedAfter: newRefunded === item.priceCents,
+        earningsReversalCents,
+        creditRestoreCents,
+        fullyRefundedAfter,
       });
     }
 
+    // A fully discounted course has no refundable money, but must lose access
+    // when all paid courses in the same order are fully refunded.
+    const requestedForPaidItems = new Map(entries.map((entry) => [entry.itemId, entry]));
+    const paidItemsFinished = order.items.every((item) => {
+      const net = item.netPriceCents ??
+        (order.items.length === 1 ? item.priceCents - order.discountCents : item.priceCents);
+      const credit = item.creditPriceCents ??
+        (order.items.length === 1 ? order.creditAppliedCents : 0);
+      if (net === 0) return true;
+      const entry = requestedForPaidItems.get(item.id);
+      return item.refundedCents + (entry?.amountCents ?? 0) === net - credit &&
+        item.creditRestoredCents + (entry?.creditRestoreCents ?? 0) === credit;
+    });
+    if (paidItemsFinished && entries.length > 0) {
+      for (const item of order.items) {
+        if (seen.has(item.id) || item.netPriceCents !== 0) continue;
+        entries.push({ itemId: item.id, courseId: item.courseId,
+          titleSnapshot: item.titleSnapshot, priceCents: item.priceCents,
+          amountCents: 0, earningsReversalCents: 0, creditRestoreCents: 0,
+          fullyRefundedAfter: true });
+      }
+    }
+
     const total = entries.reduce((sum, e) => sum + e.amountCents, 0);
-    // Cap refund at the portion of the order that was actually money-paid.
-    // totalCents is already net of coupon AND store credit (checkout quote:
-    // total = subtotal - discount - creditApplied), so it is exactly what the
-    // gateway charged; the credit-applied portion is not returnable as fresh
-    // credit (it would compound the balance without a money movement).
+    const creditRestoreTotal = entries.reduce((sum, e) => sum + e.creditRestoreCents, 0);
+    if (total + creditRestoreTotal <= 0)
+      throw new BadRequestException("Select an amount or a credit-paid course to refund");
+    // Cash refunds cannot exceed the gateway charge. The original store-credit
+    // portion is restored separately, once, when its course is fully refunded.
     const refundableTotal = order.totalCents;
     const alreadyRefunded = order.refundedCents;
     if (alreadyRefunded + total > refundableTotal)
@@ -745,11 +794,22 @@ export class AdminService {
       );
 
     const newOrderRefunded = alreadyRefunded + total;
+    const requested = new Map(entries.map((entry) => [entry.itemId, entry]));
+    const allItemsRefunded = order.items.every((item) => {
+      const entry = requested.get(item.id);
+      const netPrice = item.netPriceCents ??
+        (order.items.length === 1 ? item.priceCents - order.discountCents : item.priceCents);
+      const credit = item.creditPriceCents ??
+        (order.items.length === 1 ? order.creditAppliedCents : 0);
+      return item.refundedCents + (entry?.amountCents ?? 0) === netPrice - credit &&
+        item.creditRestoredCents + (entry?.creditRestoreCents ?? 0) === credit;
+    });
     return {
       entries,
       total,
+      creditRestoreTotal,
       newOrderRefunded,
-      status: newOrderRefunded >= refundableTotal ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      status: allItemsRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
     };
   }
 
@@ -761,11 +821,11 @@ export class AdminService {
     const lines = plan.entries
       .map(
         (e) =>
-          `${e.titleSnapshot} (${order.currency} ${(e.amountCents / 100).toFixed(2)})`,
+          `${e.titleSnapshot} (${order.currency} ${((e.amountCents + e.creditRestoreCents) / 100).toFixed(2)} credit)`,
       )
       .join(", ");
     // The credit itself is always AUD (converted for legacy USD orders).
-    const amount = formatMoney(toBaseCents(plan.total, order.currency), BASE_CURRENCY);
+    const amount = formatMoney(toBaseCents(plan.total + plan.creditRestoreTotal, order.currency), BASE_CURRENCY);
     const isFullOrder = plan.status === "REFUNDED";
     return {
       userId: order.userId,
@@ -793,6 +853,7 @@ export class AdminService {
       const claimed = await this.repo.updateOrderRefundState(
         order.id,
         order.refundedCents,
+        order.refundVersion,
         { status: plan.status, refundedCents: plan.newOrderRefunded },
         tx,
       );
@@ -804,16 +865,16 @@ export class AdminService {
       const fullyRefundedCourseIds: string[] = [];
 
       for (const entry of plan.entries) {
-        await this.repo.incrementOrderItemRefunded(entry.itemId, entry.amountCents, tx);
+        await this.repo.incrementOrderItemRefunded(entry.itemId, entry.amountCents, entry.creditRestoreCents, tx);
         const course = await this.repo.decrementCourseOnRefund(
           entry.courseId,
-          base(entry.amountCents),
+          base(entry.earningsReversalCents),
           entry.fullyRefundedAfter,
           tx,
         );
         await this.repo.decrementInstructorOnRefund(
           course.instructorId,
-          base(entry.amountCents),
+          base(entry.earningsReversalCents),
           entry.fullyRefundedAfter,
           tx,
         );
@@ -831,7 +892,7 @@ export class AdminService {
       await this.credits.grantRefund(
         {
           userId: order.userId,
-          amountCents: base(plan.total),
+          amountCents: base(plan.total + plan.creditRestoreTotal),
           currency: BASE_CURRENCY,
           orderId: order.id,
           adminUserId,
@@ -862,6 +923,7 @@ export class AdminService {
     refundTotalCents: number,
     tx: Db,
   ): Promise<void> {
+    if (orderTotalCents <= 0 || refundTotalCents <= 0) return;
     const referral = await this.repo.findReferralForOrder(orderId, tx);
     if (!referral || referral.status === "REVERSED") return;
 
@@ -919,6 +981,9 @@ export class AdminService {
         courseId: i.courseId,
         title: i.titleSnapshot,
         priceCents: i.priceCents,
+        netPriceCents: i.netPriceCents,
+        creditPriceCents: i.creditPriceCents,
+        creditRestoredCents: i.creditRestoredCents,
         refundedCents: i.refundedCents,
       })),
       refundedCents: updated.refundedCents,
