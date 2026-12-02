@@ -21,6 +21,6 @@ import { UploadRepository } from "./upload.repository";
     UploadRepository,
     StreamCleanupService,
   ],
-  exports: [MediaService, StreamCleanupService],
+  exports: [MediaService, StreamCleanupService, UploadRepository],
 })
 export class MediaModule {}
