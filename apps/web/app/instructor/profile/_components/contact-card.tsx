@@ -35,7 +35,7 @@ export function ContactCard({
               onChange={onCountryChange}
               locked={locked}
             />
-            <FormField label="Phone" hint="For SMS reminders">
+            <FormField label="Phone" >
               <PhoneInput country={country} value={phone} onChange={onPhoneChange} />
             </FormField>
           </Stagger>
