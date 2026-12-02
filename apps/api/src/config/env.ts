@@ -91,7 +91,8 @@ const rawEnvSchema = z.object({
   STREAM_STALE_UPLOADING_HOURS: z.coerce.number().int().positive().default(48),
   STREAM_FAILED_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
   // AUD-base FX feed for the daily `FxRate` / `Region.fxRate` refresh. The
-  // default is a free, keyless endpoint covering the emerging-market
+  // default is a free, keyless fallback; set the keyed v6.exchangerate-api.com
+  // URL in .env for production. Both cover the emerging-market
   // currencies (BDT, NGN, PKR) that ECB-sourced feeds like frankfurter.app
   // omit. The job rejects a feed whose base_code isn't AUD, so a stale
   // `/latest/USD` override fails loudly instead of misprinting every estimate.

@@ -21,16 +21,20 @@ export async function fetchRates(
   const body = (await res.json()) as {
     result?: string;
     base_code?: string;
+    "error-type"?: string;
+    // keyed v6.exchangerate-api.com uses conversion_rates; keyless open.er-api.com uses rates
+    conversion_rates?: Record<string, unknown>;
     rates?: Record<string, unknown>;
   };
-  // open.er-api.com reports failure in the body with a 200 status.
-  if (body.result && body.result !== "success") throw new Error(`feed result=${body.result}`);
+  // exchangerate-api reports failure in the body with a 200 status.
+  if (body.result && body.result !== "success") throw new Error(`feed result=${body.result} ${body["error-type"] ?? ""}`.trim());
   // A stale FX_RATES_URL (e.g. …/latest/USD) would otherwise store rates ~1.5x off.
   if (body.base_code !== expectedBase) {
     throw new Error(`feed base ${body.base_code ?? "missing"} != ${expectedBase}`);
   }
-  if (!body.rates || typeof body.rates !== "object") throw new Error("no rates in response");
-  return body.rates;
+  const rates = body.conversion_rates ?? body.rates;
+  if (!rates || typeof rates !== "object") throw new Error("no rates in response");
+  return rates;
 }
 
 /** AUD is the base — never take the feed's AUD quote. */
