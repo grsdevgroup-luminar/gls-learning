@@ -116,7 +116,20 @@ async function proxyToApi(
     init.body = await request.arrayBuffer();
   }
 
-  const upstream = await fetch(dest, init);
+  let upstream: Response;
+  try {
+    upstream = await fetch(dest, init);
+  } catch (err) {
+    console.error(`[api proxy] ${request.method} ${dest} failed:`, err);
+    return NextResponse.json(
+      {
+        statusCode: 502,
+        error: "Bad Gateway",
+        message: "Unable to reach the API service. Please try again.",
+      },
+      { status: 502 },
+    );
+  }
   if (
     request.method === "PATCH" &&
     path[0] === "admin" &&

@@ -21,6 +21,19 @@ export interface Paginated<T> {
   totalPages: number;
 }
 
+/** Calendar month in UTC, e.g. "2026-11". */
+export const yearMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM");
+
+/** One month of earnings (AUD cents) — instructor sales or partner commissions. */
+export interface MonthlyEarningsDto {
+  /** "YYYY-MM" (UTC). */
+  month: string;
+  salesCount: number;
+  earnedCents: number;
+  refundedCents: number;
+  netCents: number;
+}
+
 /** RFC-7807-ish problem detail shape returned by the API exception filter. */
 export interface ProblemDetail {
   statusCode: number;

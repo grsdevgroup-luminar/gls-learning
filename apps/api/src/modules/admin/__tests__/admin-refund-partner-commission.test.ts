@@ -26,6 +26,7 @@ function makeOrder(overrides: Partial<Record<string, unknown>> = {}) {
     currency: "USD",
     couponCode: null,
     refundedCents: 0,
+    refundVersion: 0,
     createdAt: new Date(),
     items: [
       {
@@ -33,6 +34,7 @@ function makeOrder(overrides: Partial<Record<string, unknown>> = {}) {
         courseId: "course_1",
         titleSnapshot: "Course",
         priceCents: 1000,
+        creditRestoredCents: 0,
         refundedCents: 0,
       },
     ],
@@ -52,6 +54,7 @@ function makeService(
     updateOrderRefundState: vi.fn().mockResolvedValue({ count: 1 }),
     decrementStudentTotalSpent: vi.fn().mockResolvedValue(undefined),
     deleteEnrollmentsForRefund: vi.fn().mockResolvedValue(undefined),
+    findReferralForOrder: vi.fn().mockResolvedValue(null),
     reverseReferralEarnings: vi.fn().mockResolvedValue(undefined),
     updateReferralReversal: vi.fn().mockResolvedValue(undefined),
     findOrderWithItemsOrThrow: vi.fn().mockResolvedValue(makeOrder()),
@@ -94,7 +97,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 50, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 50, "CONFIRMED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 50, "CONFIRMED", expect.anything(), expect.any(Date));
   });
 
   it("fully reverses a CONFIRMED commission and flips it to REVERSED once the whole order is refunded", async () => {
@@ -122,7 +125,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 100, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("claws back a PAID commission from totalEarningsCents only, leaving paidEarningsCents untouched", async () => {
@@ -152,7 +155,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     // wasPaidOut=true — the repository only decrements totalEarningsCents for
     // a PAID referral, never paidEarningsCents (see reverseReferralEarnings).
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 100, true, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("caps cumulative reversal at the original commission across repeated partial refunds", async () => {
@@ -182,7 +185,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 30, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("closes out a still-PENDING referral with no earnings impact", async () => {
@@ -313,9 +316,147 @@ describe("AdminService refund money rules", () => {
     expect(updateOrderRefundState).toHaveBeenCalledWith(
       orderId,
       0,
+      0,
       { status: "REFUNDED", refundedCents: 600 },
       expect.anything(),
     );
+  });
+
+  it("fully refunds a discounted course and revokes its access at its net price", async () => {
+    const decrementInstructorOnRefund = vi.fn().mockResolvedValue(undefined);
+    const deleteEnrollmentsForRefund = vi.fn().mockResolvedValue(undefined);
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const order = makeOrder({
+      currency: "AUD", discountCents: 500, totalCents: 500,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 500, creditPriceCents: 0, creditRestoredCents: 0, refundedCents: 0 }],
+    });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      decrementInstructorOnRefund,
+      deleteEnrollmentsForRefund,
+    }, { grantRefund } as unknown as CreditsService);
+
+    await service.refundOrder(orderId,
+      { comment: "full refund", items: [{ orderItemId: "item_1", amountCents: 500 }] },
+      adminUserId);
+    expect(decrementInstructorOnRefund).toHaveBeenCalledWith("instr_1", 500, true, expect.anything());
+    expect(deleteEnrollmentsForRefund).toHaveBeenCalledWith("student_1", ["course_1"], expect.anything());
+    expect(grantRefund).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 500 }), expect.anything());
+  });
+
+  it("restores original credit as well as the cash paid on a full refund", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementInstructorOnRefund = vi.fn().mockResolvedValue(undefined);
+    const order = makeOrder({
+      currency: "AUD", discountCents: 200, creditAppliedCents: 300, totalCents: 500,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 800, creditPriceCents: 300, creditRestoredCents: 0, refundedCents: 0 }],
+    });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      decrementInstructorOnRefund,
+    }, { grantRefund } as unknown as CreditsService);
+
+    await service.refundOrder(orderId,
+      { comment: "full refund", items: [{ orderItemId: "item_1", amountCents: 500 }] },
+      adminUserId);
+    expect(grantRefund).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 800 }), expect.anything());
+    expect(decrementInstructorOnRefund).toHaveBeenCalledWith("instr_1", 800, true, expect.anything());
+  });
+
+  it("refunds a credit-only course without inventing a cash refund", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementInstructorOnRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementStudentTotalSpent = vi.fn().mockResolvedValue(undefined);
+    const updateOrderRefundState = vi.fn().mockResolvedValue({ count: 1 });
+    const order = makeOrder({
+      currency: "AUD", creditAppliedCents: 1000, totalCents: 0,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 1000, creditPriceCents: 1000,
+        creditRestoredCents: 0, refundedCents: 0 }],
+    });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      decrementInstructorOnRefund,
+      decrementStudentTotalSpent,
+      updateOrderRefundState,
+    }, { grantRefund } as unknown as CreditsService);
+
+    await service.refundOrder(orderId,
+      { comment: "credit refund", items: [{ orderItemId: "item_1", amountCents: 0 }] },
+      adminUserId);
+    expect(grantRefund).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 1000 }), expect.anything());
+    expect(decrementInstructorOnRefund).toHaveBeenCalledWith("instr_1", 1000, true, expect.anything());
+    expect(decrementStudentTotalSpent).toHaveBeenCalledWith("student_1", 0, expect.anything());
+    expect(updateOrderRefundState).toHaveBeenCalledWith(orderId, 0, 0,
+      { status: "REFUNDED", refundedCents: 0 }, expect.anything());
+  });
+
+  it("restores original credit only on the final partial refund", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementInstructorOnRefund = vi.fn().mockResolvedValue(undefined);
+    const order = makeOrder({
+      currency: "AUD", status: "PARTIALLY_REFUNDED", refundVersion: 1,
+      discountCents: 200, creditAppliedCents: 300, totalCents: 500, refundedCents: 200,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 800, creditPriceCents: 300,
+        creditRestoredCents: 0, refundedCents: 200 }],
+    });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      decrementInstructorOnRefund,
+    }, { grantRefund } as unknown as CreditsService);
+    await service.refundOrder(orderId,
+      { comment: "final refund", items: [{ orderItemId: "item_1", amountCents: 300 }] },
+      adminUserId);
+    expect(grantRefund).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 600 }), expect.anything());
+    expect(decrementInstructorOnRefund).toHaveBeenCalledWith("instr_1", 600, true, expect.anything());
+  });
+
+  it("revokes a fully discounted companion course when the paid course is fully refunded", async () => {
+    const deleteEnrollmentsForRefund = vi.fn().mockResolvedValue(undefined);
+    const decrementCourseOnRefund = vi.fn().mockResolvedValue({ instructorId: "instr_1" });
+    const order = makeOrder({
+      currency: "AUD", subtotalCents: 2000, discountCents: 1000, totalCents: 1000,
+      items: [
+        { id: "item_1", courseId: "course_1", titleSnapshot: "Paid",
+          priceCents: 1000, netPriceCents: 1000, creditPriceCents: 0, creditRestoredCents: 0, refundedCents: 0 },
+        { id: "item_2", courseId: "course_2", titleSnapshot: "Free with coupon",
+          priceCents: 1000, netPriceCents: 0, creditPriceCents: 0, creditRestoredCents: 0, refundedCents: 0 },
+      ],
+    });
+    const service = makeService({
+      findOrderWithItems: vi.fn().mockResolvedValue(order),
+      deleteEnrollmentsForRefund,
+      decrementCourseOnRefund,
+    });
+
+    await service.refundOrder(orderId,
+      { comment: "refund both courses", items: [{ orderItemId: "item_1", amountCents: 1000 }] },
+      adminUserId);
+    expect(deleteEnrollmentsForRefund).toHaveBeenCalledWith("student_1",
+      ["course_1", "course_2"], expect.anything());
+    expect(decrementCourseOnRefund).toHaveBeenCalledWith("course_2", 0, true, expect.anything());
+  });
+
+  it("blocks ambiguous older discounted carts before changing money or access", async () => {
+    const grantRefund = vi.fn().mockResolvedValue(undefined);
+    const order = makeOrder({
+      currency: "AUD", subtotalCents: 2000, discountCents: 500, totalCents: 1500,
+      items: [
+        { id: "item_1", courseId: "course_1", titleSnapshot: "One",
+          priceCents: 1000, netPriceCents: null, creditPriceCents: null, creditRestoredCents: 0, refundedCents: 0 },
+        { id: "item_2", courseId: "course_2", titleSnapshot: "Two",
+          priceCents: 1000, netPriceCents: null, creditPriceCents: null, creditRestoredCents: 0, refundedCents: 0 },
+      ],
+    });
+    const service = makeService({ findOrderWithItems: vi.fn().mockResolvedValue(order) },
+      { grantRefund } as unknown as CreditsService);
+    await expect(service.refundOrder(orderId,
+      { comment: "refund", items: [{ orderItemId: "item_1", amountCents: 750 }] },
+      adminUserId)).rejects.toThrow("did not record how its discount or credit was split");
+    expect(grantRefund).not.toHaveBeenCalled();
   });
 
   it("aborts with 409 when a concurrent refund changed refundedCents first", async () => {

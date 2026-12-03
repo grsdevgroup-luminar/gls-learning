@@ -45,7 +45,11 @@ function makeService(order: ReturnType<typeof makeOrder>, repoOverrides: Partial
   } as unknown as OrdersRepository;
   const prisma = { $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn({})) } as unknown as PrismaService;
   const enrollment = { enrollMany: vi.fn().mockResolvedValue(undefined) } as unknown as EnrollmentService;
-  const deliveryPartners = { confirmReferral: vi.fn().mockResolvedValue(undefined) } as unknown as DeliveryPartnerService;
+  const deliveryPartners = {
+    confirmReferralInTx: vi.fn().mockResolvedValue({ partnerUserId: "partner_user", commissionCents: 100 }),
+    closeUnearnedReferral: vi.fn().mockResolvedValue(undefined),
+    notifyReferralConfirmed: vi.fn(),
+  } as unknown as DeliveryPartnerService;
   const notifications = {
     notify: vi.fn().mockResolvedValue(undefined),
     notifyAdmins: vi.fn().mockResolvedValue(undefined),
@@ -64,6 +68,20 @@ function makeService(order: ReturnType<typeof makeOrder>, repoOverrides: Partial
 }
 
 describe("OrdersService.fulfill", () => {
+  it("credits instructors the course amount after a coupon, including original store credit", async () => {
+    const { service, repo } = makeService(makeOrder({
+      subtotalCents: 1000,
+      discountCents: 500,
+      creditAppliedCents: 200,
+      totalCents: 300,
+      items: [{ id: "item_1", courseId: "course_1", titleSnapshot: "Course",
+        priceCents: 1000, netPriceCents: 500, creditPriceCents: 200, refundedCents: 0 }],
+    }));
+    await service.fulfill("order_1", "pi_discounted");
+    expect(repo.incrementCourseRevenue).toHaveBeenCalledWith("course_1", 500, expect.anything());
+    expect(repo.incrementInstructorEarnings).toHaveBeenCalledWith("instr_1", 500, expect.anything());
+    expect(repo.incrementStudentTotalSpent).toHaveBeenCalledWith("student_1", 300, expect.anything());
+  });
   it("losing the atomic claim (concurrent caller won) runs no side effects", async () => {
     const { service, enrollment, deliveryPartners, repo } = makeService(makeOrder(), {
       claimForPayment: vi.fn().mockResolvedValue({ count: 0 }),
@@ -71,7 +89,8 @@ describe("OrdersService.fulfill", () => {
     await service.fulfill("order_1", "pi_1");
     expect(enrollment.enrollMany).not.toHaveBeenCalled();
     expect(repo.incrementInstructorEarnings).not.toHaveBeenCalled();
-    expect(deliveryPartners.confirmReferral).not.toHaveBeenCalled();
+    expect(deliveryPartners.confirmReferralInTx).not.toHaveBeenCalled();
+    expect(deliveryPartners.notifyReferralConfirmed).not.toHaveBeenCalled();
   });
 
   it("is a no-op on a REFUNDED order (late duplicate webhook)", async () => {
@@ -122,6 +141,21 @@ describe("OrdersService.fulfill", () => {
       { status: "REFUNDED", refundedCents: 1000 },
       expect.anything(),
     );
-    expect(deliveryPartners.confirmReferral).not.toHaveBeenCalled();
+    expect(deliveryPartners.confirmReferralInTx).not.toHaveBeenCalled();
+    // The partner commission on a duplicate payment can never be earned.
+    expect(deliveryPartners.closeUnearnedReferral).toHaveBeenCalledWith("order_1", expect.anything());
+  });
+
+  it("confirms the partner commission inside the payment transaction, then notifies", async () => {
+    const tx = { marker: "fulfil-tx" };
+    const { service, deliveryPartners } = makeService(makeOrder());
+    const prisma = (service as unknown as { prisma: { $transaction: ReturnType<typeof vi.fn> } }).prisma;
+    prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx));
+    await service.fulfill("order_1", "pi_1");
+    expect(deliveryPartners.confirmReferralInTx).toHaveBeenCalledWith("order_1", tx);
+    expect(deliveryPartners.notifyReferralConfirmed).toHaveBeenCalledWith({
+      partnerUserId: "partner_user",
+      commissionCents: 100,
+    });
   });
 });

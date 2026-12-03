@@ -21,8 +21,10 @@ function makeService(overrides: {
     findStaleUploading: vi.fn().mockResolvedValue([]),
     findAbandonedWithCloudflareUid: vi.fn().mockResolvedValue([]),
     findUnattachedFailedBefore: vi.fn().mockResolvedValue([]),
+    findUnattachedReadyBefore: vi.fn().mockResolvedValue([]),
     markAbandonedIfCreated: vi.fn().mockResolvedValue({ count: 1 }),
     markAbandonedIfUploading: vi.fn().mockResolvedValue({ count: 1 }),
+    markAbandonedIfUnattachedReady: vi.fn().mockResolvedValue({ count: 1 }),
     ...overrides.uploads,
   } as unknown as UploadRepository;
 
@@ -142,5 +144,61 @@ describe("StreamCleanupService", () => {
       expect.any(Object),
     );
     expect(result.failedPurges).toBe(1);
+  });
+
+  it("reclaims completed videos left unattached after the draft grace period", async () => {
+    const { service, queue, uploads } = makeService({
+      uploads: {
+        findUnattachedReadyBefore: vi.fn().mockResolvedValue([
+          { id: "upload_3", cloudflareUid: "cf_vid_3" },
+        ]),
+      },
+    });
+
+    const result = await service.runMaintenanceSweep();
+
+    expect(uploads.markAbandonedIfUnattachedReady).toHaveBeenCalledWith(
+      "upload_3",
+      expect.any(Date),
+    );
+    expect(queue.add).toHaveBeenCalledWith(
+      "delete-cf-video",
+      { cloudflareUid: "cf_vid_3" },
+      expect.any(Object),
+    );
+    expect(result.readyOrphans).toBe(1);
+  });
+
+  it("keeps a READY upload when a lesson still uses its video", async () => {
+    const { service, queue, uploads } = makeService({
+      uploads: {
+        findUnattachedReadyBefore: vi.fn().mockResolvedValue([
+          { id: "upload_3", cloudflareUid: "cf_vid_3" },
+        ]),
+        countLessonsByCfVideoUid: vi.fn().mockResolvedValue(1),
+      },
+    });
+
+    const result = await service.runMaintenanceSweep();
+
+    expect(uploads.markAbandonedIfUnattachedReady).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(result.readyOrphans).toBe(0);
+  });
+
+  it("does not delete a READY upload attached while the sweep was running", async () => {
+    const { service, queue } = makeService({
+      uploads: {
+        findUnattachedReadyBefore: vi.fn().mockResolvedValue([
+          { id: "upload_3", cloudflareUid: "cf_vid_3" },
+        ]),
+        markAbandonedIfUnattachedReady: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    });
+
+    const result = await service.runMaintenanceSweep();
+
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(result.readyOrphans).toBe(0);
   });
 });

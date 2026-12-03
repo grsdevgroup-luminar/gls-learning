@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BASE_CURRENCY,
@@ -173,20 +173,34 @@ export default function AdminPricing() {
                 <TableRow key={r.code}>
                   <TableCell className="pl-6"><span className="mr-2">{r.flag}</span>{r.country}</TableCell>
                   <TableCell>
-                    <Select
-                      value={r.tierId ?? ""}
-                      disabled={r.code === DEFAULT_REGION}
-                      onValueChange={(tierId) => { if (tierId) saveRegion.mutate({ code: r.code, tierId }); }}
-                    >
-                      <SelectTrigger className="h-8 w-40"><SelectValue placeholder="Unassigned" /></SelectTrigger>
-                      <SelectContent>
-                        {tiers?.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    {r.code === DEFAULT_REGION ? (
+                      <span className="text-sm text-muted-foreground">Base price</span>
+                    ) : (
+                      <Select
+                        value={r.tierId ?? ""}
+                        items={tiers.map((t) => ({ value: t.id, label: t.name }))}
+                        onValueChange={(tierId) => { if (tierId) saveRegion.mutate({ code: r.code, tierId }); }}
+                      >
+                        <SelectTrigger className="h-8 w-40">
+                          <SelectValue placeholder="Unassigned">
+                            {(selected: string | null) =>
+                              selected ? tiers.find((t) => t.id === selected)?.name ?? "Missing tier" : "Unassigned"
+                            }
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {tiers.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </TableCell>
                   <TableCell>
                     <span className={r.multiplier < 1 ? "text-success" : "text-muted-foreground"}>
-                      {r.multiplier < 1 ? `−${Math.round((1 - r.multiplier) * 100)}%` : "Full price"}
+                      {r.multiplier < 1
+                        ? `−${Math.round((1 - r.multiplier) * 100)}%`
+                        : r.multiplier > 1
+                          ? `+${Math.round((r.multiplier - 1) * 100)}%`
+                          : "Full price"}
                     </span>
                     {r.override && <Badge variant="secondary" className="ml-2 text-[10px]">Custom</Badge>}
                   </TableCell>
@@ -346,11 +360,10 @@ function CreateRegionDialog({
     staleTime: 60_000,
     retry: false,
   });
-
-  useEffect(() => {
-    if (currency === BASE_CURRENCY) setFx(formatFxInput(1));
-    else if (fxQuery.data) setFx(formatFxInput(fxQuery.data.rate));
-  }, [currency, fxQuery.data]);
+  const fxLoading = Boolean(currency) && currency !== BASE_CURRENCY && fxQuery.isPending;
+  const displayedFx = currency === BASE_CURRENCY
+    ? formatFxInput(1)
+    : fx || (fxQuery.data ? formatFxInput(fxQuery.data.rate) : "");
 
   function reset() {
     setCode("");
@@ -372,7 +385,7 @@ function CreateRegionDialog({
       toast.error("No standard currency for that country");
       return;
     }
-    const fxNum = Number(fx);
+    const fxNum = Number(displayedFx);
     if (!Number.isFinite(fxNum) || fxNum <= 0) {
       toast.error("Enter a positive FX rate");
       return;
@@ -432,8 +445,12 @@ function CreateRegionDialog({
           </div>
           <div className="space-y-1">
             <Label>Tier</Label>
-            <Select value={tierId} onValueChange={(v) => { if (v) setTierId(v); }}>
-              <SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
+            <Select value={tierId} items={tiers.map((t) => ({ value: t.id, label: t.name }))} onValueChange={(v) => { if (v) setTierId(v); }}>
+              <SelectTrigger>
+                <SelectValue placeholder="Unassigned">
+                  {(selected: string | null) => selected ? tiers.find((t) => t.id === selected)?.name ?? "Missing tier" : "Unassigned"}
+                </SelectValue>
+              </SelectTrigger>
               <SelectContent>
                 {tiers.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
               </SelectContent>
@@ -452,12 +469,12 @@ function CreateRegionDialog({
           <div className="space-y-1">
             <Label>FX rate (AUD → local)</Label>
             <Input
-              value={fxQuery.isPending ? "" : fx}
+              value={fxLoading ? "" : displayedFx}
               onChange={(e) => setFx(e.target.value)}
               inputMode="decimal"
               className="w-32"
-              placeholder={fxQuery.isPending ? "Fetching…" : "—"}
-              disabled={fxQuery.isPending}
+              placeholder={fxLoading ? "Fetching…" : "—"}
+              disabled={fxLoading}
             />
             <p className="text-xs text-muted-foreground">
               {fxQuery.isError
@@ -481,8 +498,8 @@ function CreateRegionDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving || fxQuery.isPending}>
-            {(saving || fxQuery.isPending) && <Loader2 className="animate-spin" />}
+          <Button onClick={save} disabled={saving || fxLoading}>
+            {(saving || fxLoading) && <Loader2 className="animate-spin" />}
             {saving ? "Saving…" : "Add"}
           </Button>
         </DialogFooter>

@@ -11,6 +11,7 @@ export interface StreamCleanupSweepResult {
   staleUploading: number;
   abandonedDeletes: number;
   failedPurges: number;
+  readyOrphans: number;
 }
 
 export interface StreamCleanupDeleteJob {
@@ -70,12 +71,15 @@ export class StreamCleanupService {
         this.config.get("STREAM_FAILED_RETENTION_DAYS", { infer: true }) *
           86_400_000,
     );
+    // Allow unfinished course drafts three days to attach a completed upload.
+    const readyOrphanBefore = new Date(now.getTime() - 72 * 3_600_000);
 
     const result: StreamCleanupSweepResult = {
       expiredCreated: 0,
       staleUploading: 0,
       abandonedDeletes: 0,
       failedPurges: 0,
+      readyOrphans: 0,
     };
 
     for (const row of await this.uploads.findExpiredCreated(now)) {
@@ -114,6 +118,15 @@ export class StreamCleanupService {
       if (referenced > 0) continue;
       await this.enqueueCloudflareDelete(row.cloudflareUid);
       result.failedPurges += 1;
+    }
+
+    for (const row of await this.uploads.findUnattachedReadyBefore(readyOrphanBefore)) {
+      if (!row.cloudflareUid) continue;
+      if (await this.uploads.countLessonsByCfVideoUid(row.cloudflareUid)) continue;
+      const abandoned = await this.uploads.markAbandonedIfUnattachedReady(row.id, readyOrphanBefore);
+      if (abandoned.count !== 1) continue;
+      await this.enqueueCloudflareDelete(row.cloudflareUid);
+      result.readyOrphans += 1;
     }
 
     this.logger.log(`upload maintenance sweep: ${JSON.stringify(result)}`);

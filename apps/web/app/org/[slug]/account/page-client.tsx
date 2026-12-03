@@ -34,7 +34,6 @@ export default function OrgAccount() {
   const [edit, setEdit] = useState<{
     name: string;
     domain: string;
-    logoUrl: string;
   } | null>(null);
   const { data: org } = useQuery({
     queryKey: ["org", params.slug],
@@ -87,7 +86,6 @@ export default function OrgAccount() {
         name: edit!.name.trim(),
         // Empty strings would fail validation — omit instead of sending blanks.
         ...(edit!.domain.trim() ? { domain: edit!.domain.trim() } : {}),
-        ...(edit!.logoUrl.trim() ? { logoUrl: edit!.logoUrl.trim() } : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["org"] });
@@ -152,7 +150,6 @@ export default function OrgAccount() {
                     setEdit({
                       name: org.name,
                       domain: org.domain ?? "",
-                      logoUrl: org.logoUrl ?? "",
                     })
                   }
                 >
@@ -178,20 +175,13 @@ export default function OrgAccount() {
                   placeholder="acme.com"
                 />
               </FormField>
-              <FormField label="Logo URL" hint="Optional">
-                <Input
-                  value={edit.logoUrl}
-                  onChange={(e) =>
-                    setEdit({ ...edit, logoUrl: e.target.value })
-                  }
-                  placeholder="https://acme.com/logo.png"
-                  type="url"
-                />
-              </FormField>
               <div className="flex gap-2">
                 <Button
                   onClick={() => save.mutate()}
-                  disabled={save.isPending || edit.name.trim().length < 2}
+                  disabled={save.isPending || edit.name.trim().length < 2 || (
+                    edit.name.trim() === org.name.trim() &&
+                    edit.domain.trim() === (org.domain ?? "").trim()
+                  )}
                 >
                   {save.isPending && <Loader2 className="animate-spin" />}
                   {save.isPending ? "Saving…" : "Save changes"}

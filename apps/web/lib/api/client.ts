@@ -70,13 +70,17 @@ function isCredentialAuthPath(path: string): boolean {
   return path.startsWith("/auth/login") || path.startsWith("/auth/register");
 }
 
+function fallbackStatusMessage(res: Response): string {
+  return res.statusText.trim() || `Request failed (HTTP ${res.status})`;
+}
+
 function parseResponseBody(text: string, res: Response): unknown {
   if (!text) return null;
   try {
     return JSON.parse(text);
   } catch {
     if (!res.ok) {
-      throw new ApiError(res.status, null, res.statusText);
+      throw new ApiError(res.status, null, fallbackStatusMessage(res));
     }
     throw new ApiError(502, null, "Invalid response from server");
   }
@@ -136,7 +140,7 @@ export async function apiFetch<T>(
         ? Array.isArray(problem.message)
           ? problem.message.join(", ")
           : problem.message
-        : res.statusText,
+        : fallbackStatusMessage(res),
     );
   }
 
@@ -196,7 +200,7 @@ export async function apiFetchMultipart<T>(
         ? Array.isArray(problem.message)
           ? problem.message.join(", ")
           : problem.message
-        : res.statusText,
+        : fallbackStatusMessage(res),
     );
   }
   return data as T;
@@ -216,7 +220,11 @@ export async function fetchFile(path: string): Promise<Blob> {
   }
   if (!res.ok) {
     const problem = (await res.json().catch(() => null)) as ProblemDetail | null;
-    throw new ApiError(res.status, problem, problem?.message?.toString() ?? res.statusText);
+    throw new ApiError(
+      res.status,
+      problem,
+      problem?.message?.toString().trim() || fallbackStatusMessage(res),
+    );
   }
   return res.blob();
 }

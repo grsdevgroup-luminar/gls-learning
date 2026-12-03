@@ -62,6 +62,39 @@ export class UploadRepository {
     });
   }
 
+  /** READY uploads detached by a replacement or never saved to a lesson. */
+  findUnattachedReadyBefore(before: Date) {
+    return this.prisma.upload.findMany({
+      where: {
+        status: UploadStatus.READY,
+        lessonId: null,
+        updatedAt: { lt: before },
+        cloudflareUid: { not: null },
+      },
+      select: { id: true, cloudflareUid: true },
+    });
+  }
+
+  markAbandonedIfUnattachedReady(uploadId: string, before: Date) {
+    return this.prisma.upload.updateMany({
+      where: {
+        id: uploadId,
+        status: UploadStatus.READY,
+        lessonId: null,
+        updatedAt: { lt: before },
+      },
+      data: { status: UploadStatus.ABANDONED },
+    });
+  }
+
+  /** A successful Cloudflare delete should not be requeued by later sweeps. */
+  clearDeletedCloudflareUid(cloudflareUid: string) {
+    return this.prisma.upload.updateMany({
+      where: { cloudflareUid, lessonId: null },
+      data: { cloudflareUid: null, status: UploadStatus.ABANDONED },
+    });
+  }
+
   markAbandonedIfCreated(uploadId: string, tx?: Db) {
     return this.db(tx).upload.updateMany({
       where: { id: uploadId, status: UploadStatus.CREATED },

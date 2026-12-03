@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { InstructorStatus, Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { Db } from "../../common/types";
+import { saleSelect } from "./instructor-sales";
 
 @Injectable()
 export class InstructorRepository {
@@ -360,5 +361,36 @@ export class InstructorRepository {
       update,
       create,
     });
+  }
+
+  // ── sales history ─────────────────────────────────────────────────────────
+  findSalesPage(where: Prisma.OrderItemWhereInput, skip: number, take: number) {
+    return this.prisma.$transaction([
+      this.prisma.orderItem.findMany({
+        where,
+        select: saleSelect,
+        orderBy: [
+          { order: { paidAt: { sort: "desc", nulls: "last" } } },
+          { order: { createdAt: "desc" } },
+          { id: "desc" },
+        ],
+        skip,
+        take,
+      }),
+      this.prisma.orderItem.count({ where }),
+    ]);
+  }
+
+  /** The instructor's courses, for labelling the per-course breakdown. */
+  findCourseLabels(instructorId: string) {
+    return this.prisma.course.findMany({
+      where: { instructorId },
+      select: { id: true, title: true, status: true, archivedAt: true },
+    });
+  }
+
+  /** Every matching sale, for totals and the monthly breakdown. */
+  findAllSales(where: Prisma.OrderItemWhereInput) {
+    return this.prisma.orderItem.findMany({ where, select: saleSelect });
   }
 }

@@ -16,5 +16,10 @@ export function destinationFor(me: AuthUserDto, next?: string | null): string {
   if (me.instructorStatus === "PENDING" || me.instructorStatus === "REJECTED") return "/instructor";
   // Both pending and rejected applicants return to their application status.
   if (me.deliveryPartnerStatus === "PENDING" || me.deliveryPartnerStatus === "REJECTED") return "/delivery-partner";
+  // A return path can belong to the account that was just signed out. Keep a
+  // newly signed-in student out of another role's portal.
+  if (next && /^\/(?:admin|org|delivery-partner|instructor)(?:[/?#]|$)/.test(next)) {
+    return "/dashboard";
+  }
   return next || "/dashboard";
 }

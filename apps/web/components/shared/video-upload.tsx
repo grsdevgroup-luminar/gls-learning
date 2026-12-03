@@ -81,14 +81,19 @@ function readVideoDurationSec(file: File): Promise<number | undefined> {
       const video = document.createElement("video");
       video.preload = "metadata";
       const url = URL.createObjectURL(file);
+      const finish = (duration?: number) => {
+        clearTimeout(timer);
+        video.onloadedmetadata = null;
+        video.onerror = null;
+        video.removeAttribute("src");
+        URL.revokeObjectURL(url);
+        resolve(duration);
+      };
+      const timer = setTimeout(() => finish(), 3000);
       video.onloadedmetadata = () => {
-        URL.revokeObjectURL(url);
-        resolve(Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : undefined);
+        finish(Number.isFinite(video.duration) && video.duration > 0 ? Math.ceil(video.duration) : undefined);
       };
-      video.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(undefined);
-      };
+      video.onerror = () => finish();
       video.src = url;
     } catch {
       resolve(undefined);
@@ -310,12 +315,17 @@ export function VideoUpload({
     let uploadUrl = draft?.uploadUrl ?? null;
     let uid = draft?.uid ?? null;
     let expiresAt = draft?.expiresAt ?? null;
+    const durationSecPromise = readVideoDurationSec(file);
 
     if (!uploadUrl || !uploadId || !uid || !expiresAt) {
+      const durationSec = await durationSecPromise;
       const created = await authoringApi.createTusUpload({
         filename: file.name,
         bytes: file.size,
         ...(courseId ? { courseId } : {}),
+        // Cloudflare reserves this capacity while TUS is pending. Keep a
+        // generous margin; unsupported metadata keeps the server default.
+        ...(durationSec ? { maxDurationSeconds: Math.ceil(durationSec * 1.1 + 60) } : {}),
       });
       uploadId = created.uploadId;
       uploadUrl = created.uploadUrl;
@@ -337,8 +347,6 @@ export function VideoUpload({
     uidRef.current = uid;
 
     const filename = file.name;
-    const durationSecPromise = readVideoDurationSec(file);
-
     return new Promise<void>((resolve, reject) => {
       const upload = new tus.Upload(file, {
         uploadUrl,

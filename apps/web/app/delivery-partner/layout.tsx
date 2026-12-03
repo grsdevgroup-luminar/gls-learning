@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import type { AuthUserDto, DeliveryPartnerDto } from "@grslearning/shared";
 import { PortalShell, type NavItem } from "@/components/shared/portal-shell";
@@ -41,6 +42,13 @@ export default async function DeliveryPartnerLayout({ children }: { children: Re
         </div>
       </div>
     );
+  }
+
+  // This layout also serves pending/rejected applicants. A plain student with
+  // no partner application belongs in the student portal, including after an
+  // account switch without a browser refresh.
+  if (user.role === "STUDENT" && !user.deliveryPartnerStatus) {
+    redirect("/dashboard");
   }
 
   const name = user.name;

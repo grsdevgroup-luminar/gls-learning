@@ -17,7 +17,10 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { receiptPdf } from "../../common/utils/pdf";
 import { EmailService } from "../email/email.service";
 import { EnrollmentService } from "../enrollment/enrollment.service";
-import { DeliveryPartnerService } from "../delivery-partner/delivery-partner.service";
+import {
+  DeliveryPartnerService,
+  type ReferralConfirmedNotice,
+} from "../delivery-partner/delivery-partner.service";
 import {
   NotificationsService,
   type NotifyInput,
@@ -36,7 +39,7 @@ export interface CreateOrderInput {
   creditAppliedCents?: number;
   totalCents: number;
   currency: string;
-  items: { courseId: string; title: string; priceCents: number }[];
+  items: { courseId: string; title: string; priceCents: number; netPriceCents: number; creditPriceCents: number }[];
   /** Client-supplied Idempotency-Key from POST /checkout/session, if any. */
   idempotencyKey?: string | null;
 }
@@ -70,6 +73,9 @@ export class OrdersService {
         courseId: i.courseId,
         title: i.titleSnapshot,
         priceCents: i.priceCents,
+        netPriceCents: i.netPriceCents,
+        creditPriceCents: i.creditPriceCents,
+        creditRestoredCents: i.creditRestoredCents,
         refundedCents: i.refundedCents,
       })),
       refundedCents: row.refundedCents,
@@ -97,6 +103,8 @@ export class OrdersService {
           courseId: i.courseId,
           titleSnapshot: i.title,
           priceCents: i.priceCents,
+          netPriceCents: i.netPriceCents,
+          creditPriceCents: i.creditPriceCents,
         })),
       },
     });
@@ -255,6 +263,7 @@ export class OrdersService {
       href: "/dashboard/billing",
     };
 
+    let referralNotice: ReferralConfirmedNotice | null = null;
     const outcome = await this.prisma.$transaction(async (tx) => {
       const claim = await this.repo.claimForPayment(orderId, providerPaymentId, tx);
       if (claim.count === 0) return "noop" as const;
@@ -295,6 +304,8 @@ export class OrdersService {
           href: "/dashboard/credits",
         };
         await this.notifications.notify(notifyInput, tx);
+        // Nothing was sold, so an attributed partner commission can never be earned.
+        await this.deliveryPartners.closeUnearnedReferral(order.id, tx);
         return "duplicate" as const;
       }
 
@@ -308,12 +319,12 @@ export class OrdersService {
       for (const item of order.items) {
         const course = await this.repo.incrementCourseRevenue(
           item.courseId,
-          base(item.priceCents),
+           base(item.netPriceCents ?? item.priceCents),
           tx,
         );
         await this.repo.incrementInstructorEarnings(
           course.instructorId,
-          base(item.priceCents),
+           base(item.netPriceCents ?? item.priceCents),
           tx,
         );
         // In-app only (P3, no email) — see NOTIFICATION_SYSTEM_PLAN.md's
@@ -324,7 +335,9 @@ export class OrdersService {
             event: "COURSE_NEW_ENROLLMENT",
             title: "New enrollment",
             body: `A student enrolled in "${item.titleSnapshot}".`,
-            href: `/instructor/courses/${item.courseId}/edit`,
+            // The sale itself, not the course editor: earnings → sales history
+            // filtered to this course.
+            href: `/instructor/earnings?course=${encodeURIComponent(item.courseId)}#sales-history`,
             skipEmail: true,
           },
           tx,
@@ -386,6 +399,11 @@ export class OrdersService {
       // Payment settled — the cart that produced this order is no longer valid.
       // Same transaction as fulfilment so a rollback keeps the cart intact.
       await this.cart.resetOnFulfilled(order.userId, tx);
+
+      // Credit the attributed delivery-partner commission in the same
+      // transaction: confirming it afterwards could be lost to a crash or
+      // error, and a retried webhook finds the order already PAID (no-op).
+      referralNotice = await this.deliveryPartners.confirmReferralInTx(order.id, tx);
       return "paid" as const;
     });
 
@@ -394,8 +412,8 @@ export class OrdersService {
       return this.toDto(current!);
     }
 
-    // Credit any attributed delivery-partner referral now that payment succeeded.
-    if (outcome === "paid") await this.deliveryPartners.confirmReferral(orderId);
+    // The commission was credited inside the transaction; tell the partner now it has committed.
+    this.deliveryPartners.notifyReferralConfirmed(referralNotice);
 
     const updated = await this.findById(orderId);
 

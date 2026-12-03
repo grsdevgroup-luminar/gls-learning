@@ -1,13 +1,21 @@
 import { z } from "zod";
 import { InstructorStatus } from "../enums.js";
-import { searchQuerySchema } from "./common.js";
+import {
+  paginationQuerySchema,
+  searchQuerySchema,
+  yearMonthSchema,
+  type MonthlyEarningsDto,
+  type Paginated,
+} from "./common.js";
 import { countryCodeSchema, emailSchema, passwordSchema } from "./auth.js";
 import { isValidPhone } from "../phone.js";
+
+export const MAX_INSTRUCTOR_ABOUT_LENGTH = 4000;
 
 export const applyInstructorSchema = z.object({
   expertise: z.string().trim().min(1, "Area of expertise is required.").max(80),
   headline: z.string().trim().min(1, "Professional headline is required.").max(160),
-  bio: z.string().trim().min(1, "About section is required.").max(4000),
+  bio: z.string().trim().min(1, "About section is required.").max(MAX_INSTRUCTOR_ABOUT_LENGTH, "About must be 4,000 characters or fewer."),
   sampleUrl: z.string().url().optional(),
   linkedinUrl: z.string().url().optional(),
   twitterUrl: z.string().url().optional(),
@@ -246,4 +254,71 @@ export interface InstructorCvUploadDto {
   name: string;
   url: string;
   sizeLabel: string;
+}
+
+// ── instructor sales history ────────────────────────────────────────────────
+
+/** GET /me/instructor/sales — one row per course sold, newest first. */
+export const instructorSalesQuerySchema = paginationQuerySchema.extend({
+  courseId: z.string().trim().min(1).optional(),
+  month: yearMonthSchema.optional(),
+});
+export type InstructorSalesQuery = z.infer<typeof instructorSalesQuerySchema>;
+
+/** How the buyer reached the sale. */
+export type InstructorSaleChannel = "DIRECT" | "COUPON" | "PARTNER";
+export type InstructorSaleStatus = "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED";
+
+/** A single course sale. Money is AUD cents (legacy USD orders converted),
+ *  and `netCents` is exactly what this sale contributes to lifetime earnings. */
+export interface InstructorSaleDto {
+  /** OrderItem id. */
+  id: string;
+  orderId: string;
+  /** When the payment cleared (ISO). */
+  date: string;
+  courseId: string;
+  courseTitle: string;
+  studentName: string;
+  channel: InstructorSaleChannel;
+  /** Coupon or partner campaign code, when one was used. */
+  code: string | null;
+  /** Course price before any discount. */
+  listPriceCents: number;
+  /** Amount credited to you when the sale cleared. */
+  earnedCents: number;
+  /** Amount taken back by refunds. */
+  refundedCents: number;
+  netCents: number;
+  status: InstructorSaleStatus;
+}
+
+export interface InstructorSalesTotalsDto {
+  salesCount: number;
+  earnedCents: number;
+  refundedCents: number;
+  netCents: number;
+}
+
+/** A page of sales plus totals across every sale matching the filter. */
+export interface InstructorSalesPageDto extends Paginated<InstructorSaleDto> {
+  totals: InstructorSalesTotalsDto;
+}
+
+export type InstructorMonthlyEarningsDto = MonthlyEarningsDto;
+
+/** GET /me/instructor/sales/by-course — optionally limited to one UTC month. */
+export const instructorCourseEarningsQuerySchema = z.object({
+  month: yearMonthSchema.optional(),
+});
+export type InstructorCourseEarningsQuery = z.infer<typeof instructorCourseEarningsQuerySchema>;
+
+/** Earnings for one course, built from its sales (AUD cents). Includes every
+ *  course with sales in the period, plus live courses with none yet. */
+export interface InstructorCourseEarningsDto extends InstructorSalesTotalsDto {
+  courseId: string;
+  title: string;
+  /** "PUBLISHED" | "REVIEW" | "DRAFT" */
+  status: string;
+  archived: boolean;
 }

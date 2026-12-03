@@ -128,7 +128,7 @@ export function ChangePasswordCard() {
         <PasswordRequirements value={newPassword} />
         <Button
           onClick={handlePasswordSave}
-          disabled={passwordMutation.isPending}
+          disabled={passwordMutation.isPending || !currentPassword || !newPassword || !confirmPassword}
         >
           {passwordMutation.isPending && <Loader2 className="animate-spin" />}
           {passwordMutation.isPending ? "Updating…" : "Update password"}

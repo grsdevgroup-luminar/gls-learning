@@ -276,6 +276,7 @@ enum NotificationEvent {
   DELIVERY_PARTNER_COMMISSION_CHANGED
   PAYOUT_REQUESTED_ADMIN
   COURSE_REVISION_REQUESTED
+  ORG_SEATS_CHANGED
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
@@ -955,10 +956,12 @@ model Order {
   /// to the payment gateway. Refunds of orders where this is > 0 are blocked in
   /// v1 to avoid compounding (see REFUND_TO_CREDIT_PLAN.md).
   creditAppliedCents  Int            @default(0)
-  /// Cumulative refunded amount across all refund actions on this order.
-  /// Equals SUM(items.refundedCents). Denormalized for quick "remaining refundable"
+  /// Cumulative cash portion refunded across all refund actions on this order.
+  /// Equals SUM(items.refundedCents); restored original credit is tracked on items.
   /// computation and status decisions. Full refund → status REFUNDED; partial → PARTIALLY_REFUNDED.
   refundedCents       Int            @default(0)
+  /// Optimistic lock for refunds, including credit-only refunds with no cash movement.
+  refundVersion       Int            @default(0)
   totalCents          Int
   currency            String         @default("AUD")
   couponCode          String?
@@ -1003,8 +1006,15 @@ model OrderItem {
   course        Course @relation(fields: [courseId], references: [id])
   titleSnapshot String
   priceCents    Int
-  /// Cumulative store-credit refund granted against this item.
-  /// Access is revoked only when refundedCents == priceCents (item fully refunded).
+  /// Course value after coupon/campaign discount and before store credit.
+  /// Null on older orders that did not record the per-course discount split.
+  netPriceCents Int?
+  /// Portion of the net price paid with store credit (null on older orders).
+  creditPriceCents Int?
+  /// Original store credit returned when this course is fully refunded.
+  creditRestoredCents Int @default(0)
+  /// Cumulative cash portion refunded against this item.
+  /// Access is revoked when its cash portion is refunded and original credit restored.
   refundedCents Int    @default(0)
 
   @@index([orderId])
@@ -1305,6 +1315,11 @@ model DeliveryPartnerReferral {
   /// over-reversing. Status only flips to REVERSED once this reaches
   /// `commissionCents`.
   reversedCents   Int             @default(0)
+  /// When a refund last reduced this commission (null if never).
+  reversedAt      DateTime?
+  /// Partner's rate when the order was placed. Null on rows created before
+  /// it was recorded; the rate can be derived from commissionCents / order total.
+  commissionPercent Float?
   status          ReferralStatus  @default(PENDING)
   createdAt       DateTime        @default(now())
 

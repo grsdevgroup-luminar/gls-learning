@@ -19,8 +19,12 @@ export class ApiError extends Error {
     }
 
     const m = this.problem?.message;
-    if (Array.isArray(m)) return m.join(", ");
-    return m ?? this.message;
+    const text = Array.isArray(m) ? m.join(", ") : m;
+    return (
+      (text && text.trim()) ||
+      (this.message && this.message.trim()) ||
+      `Request failed (HTTP ${this.status})`
+    );
   }
 }
 

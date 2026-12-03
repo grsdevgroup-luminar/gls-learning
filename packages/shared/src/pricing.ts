@@ -48,21 +48,16 @@ export interface PricingContextDto {
   display: DisplayCurrencyDto | null;
 }
 
-/**
- * Base-currency price (cents) after the region/PPP discount, rounded to a
- * ".99" price point. Free stays free, and the result never exceeds the base
- * price (a sub-dollar course must not get dearer in a "discounted" region).
- */
+/** Base-currency price after the region multiplier, rounded once to the
+ * nearest AUD cent. A positive base price stays positive even if its
+ * discounted value is below half a cent. */
 export function regionalPriceCents(
   baseCents: number,
   region: Pick<RegionRow, "multiplier">,
 ): number {
   if (baseCents <= 0) return 0;
   if (region.multiplier === 1) return baseCents;
-  const raw = baseCents * region.multiplier;
-  // floor to whole units, then add 99 cents — never above the base price.
-  const wholeUnits = Math.floor(raw / 100);
-  return Math.min(baseCents, wholeUnits * 100 + 99);
+  return Math.max(1, Math.round(baseCents * region.multiplier));
 }
 
 /**
@@ -78,7 +73,9 @@ export function regionalPriceCents(
  * price is $64.99. `edge` picks which side of the bucket this bound is:
  * `"max"` widens the raw ceiling enough to admit every course that would
  * round to at or under the bound after discount; `"min"` raises the raw
- * floor to exclude everything that would round below it.
+ * floor to exclude everything that would round below it. Search the same
+ * cent-rounding function used by checkout so half-cent ties and floating
+ * point boundaries cannot make the filter disagree with the shown price.
  */
 export function rawPriceCentsForRegionalBound(
   regionalBoundCents: number,
@@ -87,14 +84,15 @@ export function rawPriceCentsForRegionalBound(
 ): number {
   const m = region.multiplier;
   if (m === 1) return regionalBoundCents;
-  if (edge === "max") {
-    // Largest whole-dollar bucket (the ".99" rounding step) still <= bound.
-    const bucket = Math.floor((regionalBoundCents - 99) / 100);
-    return Math.ceil(((bucket + 1) * 100) / m) - 1;
+  const target = edge === "max" ? regionalBoundCents + 1 : regionalBoundCents;
+  let low = 0;
+  let high = Math.max(1, Math.ceil((target + 1) / m) + 1);
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (regionalPriceCents(mid, region) < target) low = mid + 1;
+    else high = mid;
   }
-  // Smallest whole-dollar bucket still >= bound.
-  const bucket = Math.ceil((regionalBoundCents - 99) / 100);
-  return Math.ceil((bucket * 100) / m);
+  return edge === "max" ? low - 1 : low;
 }
 
 /**
