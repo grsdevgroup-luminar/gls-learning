@@ -24,6 +24,11 @@ import type {
   InstructorPublicProfileDto,
   InstructorRosterDto,
   InstructorSignupInput,
+  InstructorMonthlyEarningsDto,
+  InstructorCourseEarningsDto,
+  InstructorCourseEarningsQuery,
+  InstructorSalesPageDto,
+  InstructorSalesQuery,
   Paginated,
   UpdateInstructorProfileInput,
 } from "@grslearning/shared";
@@ -37,6 +42,14 @@ import {
 import { CV_KEY_PREFIX, STORAGE_DRIVER } from "../storage/storage.constants";
 import type { StorageDriver } from "../storage/storage.driver";
 import { InstructorRepository } from "./instructor.repository";
+import {
+  courseBreakdown,
+  monthRange,
+  monthlyBreakdown,
+  salesWhere,
+  sumSales,
+  toSaleDto,
+} from "./instructor-sales";
 import type { ValidatedCvFile } from "./pipes/cv-file.pipe";
 
 const approvedNotify = (userId: string, note?: string | null): NotifyInput => ({
@@ -329,6 +342,50 @@ export class InstructorService {
    *  `null` here and
    *  the frontend's ApprovalGate would show "not an instructor yet" instead
    *  of their actual status. */
+  /** Per-sale earnings history for the signed-in instructor, newest first. */
+  async mySales(user: RequestUser, query: InstructorSalesQuery): Promise<InstructorSalesPageDto> {
+    const where = salesWhere(user.id, {
+      courseId: query.courseId,
+      paidAt: query.month ? monthRange(query.month) : undefined,
+    });
+    const [[rows, total], all] = await Promise.all([
+      this.repo.findSalesPage(where, (query.page - 1) * query.pageSize, query.pageSize),
+      this.repo.findAllSales(where),
+    ]);
+    return {
+      items: rows.map(toSaleDto),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+      totals: sumSales(all),
+    };
+  }
+
+  /** Earnings per course, all-time or for one UTC month. */
+  async myCourseEarnings(
+    user: RequestUser,
+    query: InstructorCourseEarningsQuery,
+  ): Promise<InstructorCourseEarningsDto[]> {
+    const [rows, courses] = await Promise.all([
+      this.repo.findAllSales(
+        salesWhere(user.id, { paidAt: query.month ? monthRange(query.month) : undefined }),
+      ),
+      this.repo.findCourseLabels(user.id),
+    ]);
+    return courseBreakdown(rows, courses);
+  }
+
+  /** Earnings per UTC month for the last 12 months, newest first. Refunds
+   *  count against the month of the original sale. */
+  async myMonthlyEarnings(user: RequestUser): Promise<InstructorMonthlyEarningsDto[]> {
+    const MONTHS = 12;
+    const now = new Date();
+    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (MONTHS - 1), 1));
+    const rows = await this.repo.findAllSales(salesWhere(user.id, { paidAt: { gte: since } }));
+    return monthlyBreakdown(rows, now, MONTHS);
+  }
+
   async myProfile(user: RequestUser): Promise<InstructorProfileDto | null> {
     const u = await this.repo.findUserWithProfile(user.id);
     if (u?.instructorProfile) {

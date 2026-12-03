@@ -22,6 +22,10 @@ import {
   adminInstructorQuerySchema,
   nameChangeRequestQuerySchema,
   expertiseChangeRequestQuerySchema,
+  instructorSalesQuerySchema,
+  instructorCourseEarningsQuerySchema,
+  type InstructorSalesQuery,
+  type InstructorCourseEarningsQuery,
   requestInstructorNameChangeSchema,
   requestInstructorExpertiseChangeSchema,
   applyInstructorSchema,
@@ -110,6 +114,27 @@ export class InstructorController {
   @Get("me/instructor")
   myProfile(@CurrentUser() user: RequestUser) {
     return this.instructor.myProfile(user);
+  }
+
+  @Get("me/instructor/sales")
+  mySales(
+    @CurrentUser() user: RequestUser,
+    @ZodQuery(instructorSalesQuerySchema) query: InstructorSalesQuery,
+  ) {
+    return this.instructor.mySales(user, query);
+  }
+
+  @Get("me/instructor/sales/by-course")
+  myCourseEarnings(
+    @CurrentUser() user: RequestUser,
+    @ZodQuery(instructorCourseEarningsQuerySchema) query: InstructorCourseEarningsQuery,
+  ) {
+    return this.instructor.myCourseEarnings(user, query);
+  }
+
+  @Get("me/instructor/sales/monthly")
+  myMonthlyEarnings(@CurrentUser() user: RequestUser) {
+    return this.instructor.myMonthlyEarnings(user);
   }
 
   @Patch("me/instructor")

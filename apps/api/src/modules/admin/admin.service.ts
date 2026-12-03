@@ -960,6 +960,7 @@ export class AdminService {
       newReversedCents,
       fullyReversed ? "REVERSED" : referral.status,
       tx,
+      new Date(),
     );
   }
 

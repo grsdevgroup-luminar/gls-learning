@@ -444,10 +444,12 @@ export class AdminRepository {
     reversedCents: number,
     status: Prisma.DeliveryPartnerReferralUpdateInput["status"],
     tx?: Db,
+    /** Set when this call actually reduced the commission (a refund date). */
+    reversedAt?: Date,
   ) {
     return this.db(tx).deliveryPartnerReferral.update({
       where: { id: referralId },
-      data: { reversedCents, status },
+      data: { reversedCents, status, ...(reversedAt ? { reversedAt } : {}) },
     });
   }
 

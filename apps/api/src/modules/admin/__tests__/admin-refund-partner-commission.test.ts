@@ -97,7 +97,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 50, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 50, "CONFIRMED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 50, "CONFIRMED", expect.anything(), expect.any(Date));
   });
 
   it("fully reverses a CONFIRMED commission and flips it to REVERSED once the whole order is refunded", async () => {
@@ -125,7 +125,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 100, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("claws back a PAID commission from totalEarningsCents only, leaving paidEarningsCents untouched", async () => {
@@ -155,7 +155,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     // wasPaidOut=true — the repository only decrements totalEarningsCents for
     // a PAID referral, never paidEarningsCents (see reverseReferralEarnings).
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 100, true, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("caps cumulative reversal at the original commission across repeated partial refunds", async () => {
@@ -185,7 +185,7 @@ describe("AdminService refund → delivery-partner commission reversal", () => {
     );
 
     expect(reverseReferralEarnings).toHaveBeenCalledWith(partnerId, 30, false, expect.anything());
-    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything());
+    expect(updateReferralReversal).toHaveBeenCalledWith("referral_1", 100, "REVERSED", expect.anything(), expect.any(Date));
   });
 
   it("closes out a still-PENDING referral with no earnings impact", async () => {

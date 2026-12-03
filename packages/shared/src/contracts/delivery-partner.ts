@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { DeliveryPartnerCampaignScope, DeliveryPartnerStatus, ReferralStatus } from "../enums";
-import { searchQuerySchema } from "./common.js";
+import {
+  paginationQuerySchema,
+  searchQuerySchema,
+  yearMonthSchema,
+  type Paginated,
+} from "./common.js";
 import { countryCodeSchema, emailSchema, passwordSchema } from "./auth.js";
 import type { CourseSummaryDto } from "./catalog.js";
 
@@ -125,7 +130,10 @@ export const DeliveryPartnerReferralDto = z.object({
   orderId: z.string(),
   partnerId: z.string(),
   studentName: z.string(),
+  /** All course titles joined with ", " — kept for older clients; prefer courseTitles. */
   courseTitle: z.string(),
+  /** Each course in the order, in order-item order. */
+  courseTitles: z.array(z.string()),
   orderTotalCents: z.number(),
   /** Currency of orderTotalCents — "USD" on pre-cutover orders. Commission
    *  and reversed amounts are always BASE_CURRENCY (AUD): legacy commission
@@ -333,4 +341,84 @@ export interface DeliveryPartnerCampaignDto {
   /** Titles for `courseIds`, so the admin UI doesn't need a second round-trip. */
   courses: { id: string; title: string }[];
   createdAt: string;
+}
+
+// ── partner commission history ──────────────────────────────────────────────
+
+/**
+ * What a commission means to the partner, derived from the referral and its order:
+ *  - PENDING     checkout started or payment being confirmed; nothing earned yet
+ *  - EARNED      confirmed, waiting to be paid out
+ *  - PAID_OUT    covered by a completed payout
+ *  - REVERSED    a refund took back some or all of an earned commission
+ *  - NOT_EARNED  the order was abandoned, refunded before payment, or a duplicate
+ * A partly refunded commission keeps EARNED / PAID_OUT and shows `reversedCents`.
+ */
+export const PARTNER_COMMISSION_STATUSES = ["PENDING", "EARNED", "PAID_OUT", "REVERSED", "NOT_EARNED"] as const;
+export type PartnerCommissionStatus = (typeof PARTNER_COMMISSION_STATUSES)[number];
+
+/** GET /me/delivery-partner/commissions — newest first. `month` is the UTC
+ *  month the referral was made (checkout). */
+export const partnerCommissionsQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(PARTNER_COMMISSION_STATUSES).optional(),
+  campaignCode: z.string().trim().min(1).max(64).optional(),
+  month: yearMonthSchema.optional(),
+});
+export type PartnerCommissionsQuery = z.infer<typeof partnerCommissionsQuerySchema>;
+
+/** One referred order. Money is AUD cents (legacy USD orders converted). */
+export interface PartnerCommissionDto {
+  id: string;
+  orderId: string;
+  /** When the buyer checked out with the code (ISO). */
+  date: string;
+  /** When the order was paid, if it was. */
+  paidAt: string | null;
+  studentName: string;
+  courseTitles: string[];
+  campaignCode: string | null;
+  orderTotalCents: number;
+  /** Rate applied to this order. */
+  ratePercent: number | null;
+  /** True when the rate was worked out from the amounts (older rows did not record it). */
+  rateIsDerived: boolean;
+  commissionCents: number;
+  reversedCents: number;
+  /** When a refund last reduced this commission. */
+  reversedAt: string | null;
+  /** What this order currently contributes to lifetime earnings. */
+  netCents: number;
+  status: PartnerCommissionStatus;
+}
+
+export interface PartnerCommissionTotalsDto {
+  count: number;
+  /** Commission on confirmed orders, before refunds. */
+  earnedCents: number;
+  reversedCents: number;
+  netCents: number;
+  /** Commission on orders not yet paid/confirmed (not counted in earned). */
+  pendingCents: number;
+}
+
+export interface PartnerCommissionsPageDto extends Paginated<PartnerCommissionDto> {
+  totals: PartnerCommissionTotalsDto;
+}
+
+/** Lifetime results for one campaign code. */
+export interface PartnerCampaignPerformanceDto {
+  campaignId: string;
+  code: string;
+  discountPercent: number;
+  startDate: string;
+  endDate: string;
+  active: boolean;
+  /** Confirmed (paid) orders. */
+  sales: number;
+  /** What buyers paid on those orders, less refunds (AUD cents). */
+  revenueCents: number;
+  /** Net commission after refunds. */
+  commissionCents: number;
+  reversedCents: number;
+  pendingCount: number;
 }
