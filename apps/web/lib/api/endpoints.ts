@@ -45,6 +45,8 @@ import type {
   InstructorProfileDto,
   InstructorPublicProfileDto,
   InstructorRosterDto,
+  InstructorSalesPageDto,
+  InstructorMonthlyEarningsDto,
   MyOrderStatsDto,
   OrderDto,
   TusUploadDto,
@@ -139,6 +141,9 @@ export type {
   InstructorProfileDto,
   InstructorPublicProfileDto,
   InstructorRosterDto,
+  InstructorSaleDto,
+  InstructorSalesPageDto,
+  InstructorMonthlyEarningsDto,
   MyOrderStatsDto,
   NotificationDto,
   UnreadCountDto,
@@ -502,7 +507,22 @@ export const api = {
   myDeliveryPartnerApplication: () =>
     apiFetch<DeliveryPartnerApplicationDto | null>("/me/delivery-partner/application", { cache: "no-store" }),
   myDeliveryPartnerReferrals: () =>
-    apiFetch<DeliveryPartnerReferralDto[]>("/me/delivery-partner/referrals"),
+    apiFetch<DeliveryPartnerReferralDto[]>("/me/delivery-partner/referrals", { cache: "no-store" }),
+  myPartnerCommissions: (params: Record<string, string | number | undefined> = {}) =>
+    apiFetch<import("@grslearning/shared").PartnerCommissionsPageDto>(
+      `/me/delivery-partner/commissions${qs(params)}`,
+      { cache: "no-store" },
+    ),
+  myPartnerMonthlyCommissions: () =>
+    apiFetch<import("@grslearning/shared").MonthlyEarningsDto[]>(
+      "/me/delivery-partner/commissions/monthly",
+      { cache: "no-store" },
+    ),
+  myPartnerCampaignPerformance: () =>
+    apiFetch<import("@grslearning/shared").PartnerCampaignPerformanceDto[]>(
+      "/me/delivery-partner/commissions/campaigns",
+      { cache: "no-store" },
+    ),
   myDeliveryPartnerCourses: () =>
     apiFetch<DeliveryPartnerCourseAssignmentDto[]>("/me/delivery-partner/courses"),
   myPartnerGrantedCourses: () =>
@@ -648,6 +668,15 @@ export const api = {
     }),
   updateInstructorProfile: (body: UpdateInstructorProfileInput) =>
     apiFetch<InstructorProfileDto>("/me/instructor", { method: "PATCH", body }),
+  instructorSales: (params: Record<string, string | number | undefined> = {}) =>
+    apiFetch<InstructorSalesPageDto>(`/me/instructor/sales${qs(params)}`, { cache: "no-store" }),
+  instructorCourseEarnings: (params: { month?: string } = {}) =>
+    apiFetch<import("@grslearning/shared").InstructorCourseEarningsDto[]>(
+      `/me/instructor/sales/by-course${qs(params)}`,
+      { cache: "no-store" },
+    ),
+  instructorMonthlyEarnings: () =>
+    apiFetch<InstructorMonthlyEarningsDto[]>("/me/instructor/sales/monthly", { cache: "no-store" }),
 };
 
 /** Own-course listing includes revenue (owner-only field). `orgAssignmentCount`
@@ -1097,6 +1126,9 @@ export const instructorApi = {
   requestInstructorNameChange: api.requestInstructorNameChange,
   requestInstructorExpertiseChange: api.requestInstructorExpertiseChange,
   courses: () => api.instructorCourses(),
+  sales: (params: Record<string, string | number | undefined> = {}) => api.instructorSales(params),
+  monthlyEarnings: () => api.instructorMonthlyEarnings(),
+  courseEarnings: (params: { month?: string } = {}) => api.instructorCourseEarnings(params),
   courseReviews: (
     courseId: string,
     params: Record<string, string | number | undefined> = {},

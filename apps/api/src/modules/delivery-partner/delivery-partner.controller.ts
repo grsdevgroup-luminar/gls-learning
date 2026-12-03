@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -25,6 +26,8 @@ import {
   UpdatePartnerCampaignSchema,
   UpdatePartnerCourseAssignmentSchema,
   UpdatePartnerSchema,
+  partnerCommissionsQuerySchema,
+  type PartnerCommissionsQuery,
   type AdminDeliveryPartnerApplicationQuery,
   type AdminDeliveryPartnerQuery,
   type AssignPartnerCourseInput,
@@ -87,8 +90,30 @@ export class DeliveryPartnerController {
   }
 
   @Get("me/delivery-partner/referrals")
+  @Header("Cache-Control", "private, no-store")
   myReferrals(@CurrentUser() user: RequestUser) {
     return this.partners.myReferrals(user);
+  }
+
+  @Get("me/delivery-partner/commissions")
+  @Header("Cache-Control", "private, no-store")
+  myCommissions(
+    @CurrentUser() user: RequestUser,
+    @ZodQuery(partnerCommissionsQuerySchema) query: PartnerCommissionsQuery,
+  ) {
+    return this.partners.myCommissions(user, query);
+  }
+
+  @Get("me/delivery-partner/commissions/monthly")
+  @Header("Cache-Control", "private, no-store")
+  myMonthlyCommissions(@CurrentUser() user: RequestUser) {
+    return this.partners.myMonthlyCommissions(user);
+  }
+
+  @Get("me/delivery-partner/commissions/campaigns")
+  @Header("Cache-Control", "private, no-store")
+  myCampaignPerformance(@CurrentUser() user: RequestUser) {
+    return this.partners.myCampaignPerformance(user);
   }
 
   @Get("me/delivery-partner/courses")

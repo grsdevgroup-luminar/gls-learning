@@ -2,57 +2,94 @@ import Link from "next/link";
 import type { CourseDetailDto } from "@grslearning/shared";
 import { Stars } from "@/components/shared/stars";
 import { BestsellerBadge, HighestRatedBadge, isHighestRated } from "@/components/shared/bestseller-badge";
-import { Badge } from "@/components/ui/badge";
+import { AuroraGlow } from "@/components/shared/aurora-glow";
+import { isImageThumbnail } from "@/components/shared/course-art";
+import { HeroBackdropImage } from "@/components/shared/hero-backdrop-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Users, Globe, Clock } from "lucide-react";
+import { BarChart3, Clock, Globe, Sparkles, Users } from "lucide-react";
 import { compactNumber, initials, relativeDate, levelLabel } from "@/lib/format";
 
-/** Static, viewer-independent — safe to render on the server. */
+/**
+ * Course header on the page background with the site's aurora glow. When the
+ * course has an uploaded card image, it shows softly behind the header on the
+ * right. Static, viewer-independent — safe to render on the server.
+ */
 export function CourseHero({ course }: { course: CourseDetailDto }) {
   const instructor = course.instructor;
+
   return (
-    <section className="border-b bg-foreground text-background dark:bg-card dark:text-foreground">
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 pb-32 pt-10 lg:grid-cols-[1fr_380px] lg:pb-40">
+    <section className="relative isolate overflow-hidden border-b border-border">
+      {isImageThumbnail(course.thumbnail) && (
+        <>
+          <HeroBackdropImage src={course.thumbnail} />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 -z-10 bg-background/75 lg:w-[70%] lg:bg-transparent lg:bg-linear-to-r lg:from-background lg:via-background/80 lg:to-transparent"
+          />
+        </>
+      )}
+      <AuroraGlow className="left-[30%]" />
+
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 pb-10 pt-10 lg:grid-cols-[1fr_380px] lg:pb-28">
         <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{course.category}</Badge>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span
+              className="tint-chip inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold"
+              style={{ ["--tile" as string]: "var(--tint-indigo)" }}
+            >
+              {course.category}
+            </span>
             {course.bestseller && <BestsellerBadge />}
             {isHighestRated(course) && <HighestRatedBadge />}
-            <span className="text-sm opacity-80">{levelLabel(course.level)}</span>
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-2.5 text-xs font-medium text-muted-foreground backdrop-blur">
+              <BarChart3 className="h-3.5 w-3.5" /> {levelLabel(course.level)}
+            </span>
           </div>
-          <h1 className="break-words text-3xl font-bold tracking-tight md:text-4xl">
+          <h1 className="text-display max-w-3xl text-balance break-words text-3xl text-foreground md:text-[2.75rem] md:leading-[1.08]">
             {course.title}
           </h1>
-          <p className="mt-3 max-w-2xl text-lg opacity-90">{course.subtitle}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-            <span className="flex items-center gap-1.5">
-              <Stars rating={course.ratingAvg} showValue size={15} />
-              <span className="opacity-80">
-                ({compactNumber(course.reviewCount)} ratings)
+          {course.subtitle && (
+            <p className="mt-4 max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground md:text-xl">
+              {course.subtitle}
+            </p>
+          )}
+          {/* Key facts, separated by hairlines */}
+          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-foreground/85 md:gap-x-0 md:[&>*:not(:first-child)]:border-l md:[&>*:not(:first-child)]:border-border md:[&>*:not(:first-child)]:pl-4 md:[&>*:not(:last-child)]:pr-4">
+            {course.reviewCount > 0 ? (
+              <span className="flex items-center gap-1.5">
+                <Stars rating={course.ratingAvg} showValue size={15} />
+                <span className="text-muted-foreground">({compactNumber(course.reviewCount)} ratings)</span>
               </span>
+            ) : (
+              <span className="flex items-center gap-1.5 font-medium">
+                <Sparkles className="h-4 w-4 text-primary" /> New course
+              </span>
+            )}
+            <span className="flex items-center gap-1.5">
+              <Users className="h-4 w-4 text-muted-foreground" />
+              <span className="font-medium tabular-nums">{compactNumber(course.studentCount)}</span>
+              {course.studentCount === 1 ? "student" : "students"}
             </span>
-            <span className="flex items-center gap-1.5 opacity-90">
-              <Users className="h-4 w-4" /> {compactNumber(course.studentCount)} students
+            <span className="flex items-center gap-1.5">
+              <Globe className="h-4 w-4 text-muted-foreground" /> {course.language}
             </span>
-            <span className="flex items-center gap-1.5 opacity-90">
-              <Globe className="h-4 w-4" /> {course.language}
-            </span>
-            <span className="flex items-center gap-1.5 opacity-90">
-              <Clock className="h-4 w-4" /> Updated {relativeDate(course.updatedAt)}
+            <span className="flex items-center gap-1.5">
+              <Clock className="h-4 w-4 text-muted-foreground" /> Updated {relativeDate(course.updatedAt)}
             </span>
           </div>
           {instructor && (
             <Link
               href={`/instructors/${instructor.id}`}
-              className="mt-4 inline-flex items-center gap-2 text-sm opacity-90 transition-opacity hover:opacity-100 hover:underline"
+              className="group mt-6 inline-flex items-center gap-2.5 rounded-full border border-border/60 bg-background/70 py-1 pl-1 pr-3.5 text-sm shadow-sm backdrop-blur transition-colors hover:bg-background"
             >
-              <Avatar className="h-8 w-8">
+              <Avatar className="h-7 w-7">
                 <AvatarFallback className="bg-primary text-xs text-primary-foreground">
                   {initials(instructor.name)}
                 </AvatarFallback>
               </Avatar>
-              <span>
-                Created by <span className="font-medium">{instructor.name}</span>
+              <span className="text-muted-foreground">
+                Created by{" "}
+                <span className="font-medium text-foreground group-hover:underline">{instructor.name}</span>
               </span>
             </Link>
           )}

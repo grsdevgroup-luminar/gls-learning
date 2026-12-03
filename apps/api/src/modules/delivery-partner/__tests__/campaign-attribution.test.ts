@@ -73,6 +73,7 @@ describe("DeliveryPartnerService campaign-code attribution", () => {
       100, // 10% of 1000
       "campaign_1",
       "CMP-ABC123",
+      10, // rate recorded on the referral
     );
     vi.useRealTimers();
   });

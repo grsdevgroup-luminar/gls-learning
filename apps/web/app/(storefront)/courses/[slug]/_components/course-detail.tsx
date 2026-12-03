@@ -42,7 +42,7 @@ export function CourseDetail({
 
         {/* Purchase card — pulled up to overlap the hero, then sticky. Desktop
             only: mobile gets the fixed bottom bar instead. */}
-        <div className="hidden min-w-0 lg:block lg:-mt-32">
+        <div className="hidden min-w-0 lg:block lg:-mt-20">
           <CoursePurchaseCard course={course} />
         </div>
       </div>

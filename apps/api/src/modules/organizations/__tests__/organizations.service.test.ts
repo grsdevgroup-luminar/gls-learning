@@ -281,6 +281,58 @@ describe("organization admin change notifications", () => {
     expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [10, 25, "Seats increased"],
+    [10, 4, "Seats decreased"],
+  ] as const)("notifies and emails current admins when seats go from %i to %i", async (before, after, title) => {
+    const { service, repo, notifications } = makeService({
+      updateOrganization: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ seatCount: before, usedSeats: 3 }));
+
+    await service.update(platformAdmin, "org_1", { seatCount: after });
+
+    expect(notifications.notify).toHaveBeenCalledTimes(2);
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "org_admin_1",
+      event: "ORG_SEATS_CHANGED",
+      title,
+      body: expect.stringContaining(`now has ${after} seats (was ${before}). 3 are in use.`),
+      href: "/org/techcorp/members",
+    }), expect.anything());
+    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(2);
+    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "org_admin_2", event: "ORG_SEATS_CHANGED" }),
+    );
+  });
+
+  it("does not notify when the seat count is saved unchanged", async () => {
+    const { service, repo, notifications } = makeService({
+      updateOrganization: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ seatCount: 10 }));
+
+    await service.update(platformAdmin, "org_1", { seatCount: 10 });
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
+  });
+
+  it("sends both notices when seats and status change together", async () => {
+    const { service, repo, notifications } = makeService({
+      updateOrganization: vi.fn().mockResolvedValue(undefined),
+      findOrgAdminUserIds: vi.fn().mockResolvedValue([{ userId: "org_admin_1" }]),
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ status: "TRIAL", seatCount: 10 }));
+
+    await service.update(platformAdmin, "org_1", { status: "ACTIVE", seatCount: 20 });
+
+    const events = vi.mocked(notifications.notifyEmailAfterCommit).mock.calls.map(([input]) => input.event);
+    expect(events.sort()).toEqual(["ORG_SEATS_CHANGED", "ORG_STATUS_CHANGED"]);
+  });
+
   it("notifies only the target organization's admins after assignment", async () => {
     const { service, repo, notifications } = makeService({
       assignCourseToOrg: vi.fn().mockResolvedValue(undefined),

@@ -7,7 +7,7 @@ import { orgApi } from "@/lib/api/endpoints";
 import { CourseArt } from "@/components/shared/course-art";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { BookOpen, Lock, Globe, Eye } from "lucide-react";
+import { BookOpen, Lock, Globe, Eye, Search } from "lucide-react";
 
 /**
  * Read-only: which courses a company gets is a platform decision (see
@@ -35,17 +35,26 @@ export default function OrgCourses() {
 
   return (
     <div className="space-y-6 p-6 md:p-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Assigned Courses</h1>
-        <p className="text-muted-foreground">
-          These courses were curated for {org.name} by GRS Learning and are available to all members.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">Assigned Courses</h1>
+          <p className="text-muted-foreground">
+            These courses were curated for {org.name} by GRS Learning and are available to all members.
+          </p>
+        </div>
+        {/* The public catalog, to see what else GRS Learning offers. */}
+        <Button render={<Link href="/courses" />}>
+          <Search className="h-4 w-4" /> Browse courses
+        </Button>
       </div>
 
       {assigned.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-16">
           <BookOpen className="h-8 w-8 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">No courses assigned yet. Contact GRS Learning to add some.</p>
+          <Button variant="outline" size="sm" render={<Link href="/courses" />}>
+            <Search className="h-4 w-4" /> Browse public courses
+          </Button>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

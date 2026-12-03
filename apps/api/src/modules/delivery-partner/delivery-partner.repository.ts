@@ -3,6 +3,7 @@ import { Prisma, DeliveryPartnerStatus } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { COURSE_SUMMARY_INCLUDE } from "../courses/course.mapper";
 import type { Db } from "../../common/types";
+import { commissionSelect } from "./partner-commissions";
 
 const COURSE_ASSIGNMENT_INCLUDE = {
   course: { include: COURSE_SUMMARY_INCLUDE },
@@ -180,6 +181,32 @@ export class DeliveryPartnerRepository {
     });
   }
 
+  // ── commission history ──────────────────────────────────────────────────
+  findCommissionsPage(where: Prisma.DeliveryPartnerReferralWhereInput, skip: number, take: number) {
+    return this.prisma.$transaction([
+      this.prisma.deliveryPartnerReferral.findMany({
+        where,
+        select: commissionSelect,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take,
+      }),
+      this.prisma.deliveryPartnerReferral.count({ where }),
+    ]);
+  }
+
+  /** Every matching commission, for totals, monthly and campaign summaries. */
+  findAllCommissions(where: Prisma.DeliveryPartnerReferralWhereInput) {
+    return this.prisma.deliveryPartnerReferral.findMany({ where, select: commissionSelect });
+  }
+
+  findCampaignSummaries(partnerId: string) {
+    return this.prisma.deliveryPartnerCampaign.findMany({
+      where: { partnerId },
+      select: { id: true, code: true, discountPercent: true, startDate: true, endDate: true, active: true },
+    });
+  }
+
   findPartnersPage(
     where: Prisma.DeliveryPartnerWhereInput,
     page: number,
@@ -212,8 +239,8 @@ export class DeliveryPartnerRepository {
     });
   }
 
-  findReferralByOrderId(orderId: string) {
-    return this.prisma.deliveryPartnerReferral.findUnique({
+  findReferralByOrderId(orderId: string, tx?: Db) {
+    return this.db(tx).deliveryPartnerReferral.findUnique({
       where: { orderId },
       include: {
         partner: { select: { userId: true } },
@@ -232,10 +259,11 @@ export class DeliveryPartnerRepository {
     commissionCents: number,
     campaignId: string,
     campaignCode: string,
+    commissionPercent: number,
   ) {
     return this.prisma.$transaction([
       this.prisma.deliveryPartnerReferral.create({
-        data: { partnerId, orderId, commissionCents, status: "PENDING" },
+        data: { partnerId, orderId, commissionCents, commissionPercent, status: "PENDING" },
       }),
       this.prisma.deliveryPartner.update({
         where: { id: partnerId },
@@ -268,8 +296,9 @@ export class DeliveryPartnerRepository {
     partnerId: string,
     commissionCents: number,
     campaignId?: string | null,
+    outerTx?: Db,
   ): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+    const run = async (tx: Db) => {
       const { count } = await tx.deliveryPartnerReferral.updateMany({
         where: { orderId, status: "PENDING" },
         data: { status: "CONFIRMED" },
@@ -289,6 +318,19 @@ export class DeliveryPartnerRepository {
         });
       }
       return true;
+    };
+    // Inside the caller's transaction (order fulfilment) when given one, so
+    // the order and its commission are committed or rolled back together.
+    return outerTx ? run(outerTx) : this.prisma.$transaction((tx) => run(tx));
+  }
+
+  /** Closes a referral that never earned anything (its order was settled as a
+   *  duplicate payment). No balance changes: an unconfirmed referral was
+   *  never credited. Mirrors how a refund closes a PENDING referral. */
+  closePendingReferral(orderId: string, tx?: Db) {
+    return this.db(tx).deliveryPartnerReferral.updateMany({
+      where: { orderId, status: "PENDING" },
+      data: { status: "REVERSED" },
     });
   }
 

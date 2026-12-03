@@ -34,9 +34,13 @@ import type {
   DeliveryPartnerReferralDto,
   DeliveryPartnerSignupInput,
   InvitePartnerMemberInput,
+  MonthlyEarningsDto,
   Paginated,
   PartnerCampaignLike,
   PartnerCampaignResult,
+  PartnerCampaignPerformanceDto,
+  PartnerCommissionsPageDto,
+  PartnerCommissionsQuery,
   PartnerDocumentDto,
   PartnerGrantedCourseDto,
   PartnerInvitationInfoDto,
@@ -47,6 +51,15 @@ import type {
   UpdatePartnerInput,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
+import type { Db } from "../../common/types";
+import {
+  campaignPerformance,
+  commissionsWhere,
+  monthRange,
+  monthlyCommissions,
+  sumCommissions,
+  toCommissionDto,
+} from "./partner-commissions";
 import { toCourseSummary } from "../courses/course.mapper";
 import { AuditService } from "../../common/audit/audit.service";
 import { EmailService } from "../email/email.service";
@@ -66,6 +79,12 @@ import {
 import type { ValidatedPartnerDocFile } from "./pipes/partner-doc-file.pipe";
 
 const INVITE_TTL_MS = 7 * 86_400_000;
+
+/** What to tell a partner after their referral's commission is confirmed. */
+export interface ReferralConfirmedNotice {
+  partnerUserId: string;
+  commissionCents: number;
+}
 
 @Injectable()
 export class DeliveryPartnerService {
@@ -341,6 +360,55 @@ export class DeliveryPartnerService {
     return this.referralsForPartner(partner.id);
   }
 
+  /** Commission history for the signed-in partner, newest first. */
+  async myCommissions(user: RequestUser, query: PartnerCommissionsQuery): Promise<PartnerCommissionsPageDto> {
+    const partner = await this.repo.findPartnerIdByUserId(user.id);
+    const empty = {
+      items: [], page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1,
+      totals: { count: 0, earnedCents: 0, reversedCents: 0, netCents: 0, pendingCents: 0 },
+    };
+    if (!partner) return empty;
+    const where = commissionsWhere(partner.id, {
+      status: query.status,
+      campaignCode: query.campaignCode,
+      createdAt: query.month ? monthRange(query.month) : undefined,
+    });
+    const [[rows, total], all] = await Promise.all([
+      this.repo.findCommissionsPage(where, (query.page - 1) * query.pageSize, query.pageSize),
+      this.repo.findAllCommissions(where),
+    ]);
+    return {
+      items: rows.map(toCommissionDto),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+      totals: sumCommissions(all),
+    };
+  }
+
+  /** Earned commission per UTC month for the last 12 months, newest first. */
+  async myMonthlyCommissions(user: RequestUser): Promise<MonthlyEarningsDto[]> {
+    const MONTHS = 12;
+    const now = new Date();
+    const partner = await this.repo.findPartnerIdByUserId(user.id);
+    if (!partner) return monthlyCommissions([], now, MONTHS);
+    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (MONTHS - 1), 1));
+    const rows = await this.repo.findAllCommissions(commissionsWhere(partner.id, { createdAt: { gte: since } }));
+    return monthlyCommissions(rows, now, MONTHS);
+  }
+
+  /** Lifetime results for each of the partner's campaign codes. */
+  async myCampaignPerformance(user: RequestUser): Promise<PartnerCampaignPerformanceDto[]> {
+    const partner = await this.repo.findPartnerIdByUserId(user.id);
+    if (!partner) return [];
+    const [campaigns, rows] = await Promise.all([
+      this.repo.findCampaignSummaries(partner.id),
+      this.repo.findAllCommissions(commissionsWhere(partner.id)),
+    ]);
+    return campaignPerformance(campaigns, rows);
+  }
+
   private async referralsForPartner(partnerId: string): Promise<DeliveryPartnerReferralDto[]> {
     const rows = await this.repo.findReferralsByPartner(partnerId);
     return rows.map((r) => ({
@@ -349,6 +417,7 @@ export class DeliveryPartnerService {
       partnerId: r.partnerId,
       studentName: r.order.user.name,
       courseTitle: r.order.items.map((i) => i.titleSnapshot).join(", "),
+      courseTitles: r.order.items.map((i) => i.titleSnapshot),
       orderTotalCents: r.order.totalCents,
       currency: r.order.currency,
       commissionCents: r.commissionCents,
@@ -969,6 +1038,7 @@ export class DeliveryPartnerService {
       commissionCents,
       campaign.id,
       campaign.code,
+      partner.commissionPercent,
     );
   }
 
@@ -976,27 +1046,53 @@ export class DeliveryPartnerService {
    *  pending/total earnings — and, if this referral came from a campaign
    *  code, counting one redemption against its usageLimit (never at
    *  checkout-session time, so an abandoned cart can't consume a capped
-   *  campaign's seats). Idempotent. */
-  async confirmReferral(orderId: string): Promise<void> {
-    const referral = await this.repo.findReferralByOrderId(orderId);
-    if (!referral || referral.status !== "PENDING") return;
+   *  campaign's seats). Idempotent: only a PENDING referral is credited.
+   *
+   *  Pass the fulfilment transaction as `tx` so the order turning PAID and
+   *  its commission are committed together; the returned notice is then sent
+   *  by the caller with `notifyReferralConfirmed` once that commits. */
+  async confirmReferralInTx(orderId: string, tx?: Db): Promise<ReferralConfirmedNotice | null> {
+    const referral = await this.repo.findReferralByOrderId(orderId, tx);
+    if (!referral || referral.status !== "PENDING") return null;
     const confirmed = await this.repo.confirmReferralTx(
       orderId,
       referral.partnerId,
       referral.commissionCents,
       referral.order.campaignId,
+      tx,
     );
-    if (!confirmed) return;
+    return confirmed
+      ? { partnerUserId: referral.partner.userId, commissionCents: referral.commissionCents }
+      : null;
+  }
+
+  /** In-app notice for a confirmed referral. Fire-and-forget: the
+   *  commission is already committed, so a failed notice must not fail the
+   *  payment that triggered it. */
+  notifyReferralConfirmed(notice: ReferralConfirmedNotice | null): void {
+    if (!notice) return;
     void this.notifications
       .notify({
-        userId: referral.partner.userId,
+        userId: notice.partnerUserId,
         event: "REFERRAL_CONFIRMED",
         title: "Referral confirmed",
         // Commission is always held in AUD (legacy rows converted at cutover).
-        body: `A referral you sent just converted — ${formatAud(referral.commissionCents)} commission pending.`,
+        body: `A referral you sent just converted — ${formatAud(notice.commissionCents)} commission pending.`,
         href: "/delivery-partner/referrals",
       })
       .catch(() => undefined);
+  }
+
+  /** Standalone confirm (own transaction) + notice. */
+  async confirmReferral(orderId: string): Promise<void> {
+    this.notifyReferralConfirmed(await this.confirmReferralInTx(orderId));
+  }
+
+  /** A duplicate payment is returned as store credit and never fulfilled,
+   *  so its referral can never earn — close it instead of leaving it
+   *  PENDING forever. Runs inside the fulfilment transaction. */
+  async closeUnearnedReferral(orderId: string, tx: Db): Promise<void> {
+    await this.repo.closePendingReferral(orderId, tx);
   }
 
   // ── campaigns (admin-created; discount + commission at checkout) ─────────

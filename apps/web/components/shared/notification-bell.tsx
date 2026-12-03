@@ -182,6 +182,9 @@ function NotificationRow({ n }: { n: NotificationDto }) {
       // default, but a <button> doesn't — even with the same `flex` class —
       // so without it, non-clickable rows render narrower than the rest.
       render={n.href ? <Link href={n.href} className="w-full" /> : <button type="button" className="w-full" />}
+      // Tell Base UI when the rendered element is a real <button>, so it
+      // keeps native button semantics instead of adding role/aria-disabled.
+      nativeButton={!n.href}
     >
       {content}
     </DropdownMenuItem>

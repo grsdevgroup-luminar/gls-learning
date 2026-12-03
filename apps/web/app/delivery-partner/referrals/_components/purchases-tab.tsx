@@ -7,12 +7,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Search, ShoppingCart, TrendingUp, CheckCircle2, Clock } from "lucide-react";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
+import { CourseTitleList } from "@/components/shared/course-title-list";
 import {
   AdminPagination, AdminRowsPerPage, ADMIN_PAGE_SIZE_OPTIONS,
 } from "@/app/admin/_components/admin-pagination";
@@ -31,7 +33,7 @@ const statusBadge = {
  *  formerly the whole "Referrals" page, now one of the two enrollment
  *  channels shown on the Members hub (the other is DirectInvitesTab). */
 export function PurchasesTab() {
-  const { data: referrals } = useMyPartnerReferrals();
+  const { data: referrals, isPending, isError, refetch } = useMyPartnerReferrals();
   const [qInput, setQInput] = useState("");
   const q = useDebouncedSearch(qInput);
   const [page, setPage] = useState(1);
@@ -61,6 +63,21 @@ export function PurchasesTab() {
   const paid = all.filter((r) => r.status === "PAID");
   const confirmed = all.filter((r) => r.status === "CONFIRMED");
   const pending = all.filter((r) => r.status === "PENDING");
+
+  if (isPending) {
+    return <Card><CardContent className="py-12 text-center text-muted-foreground">Loading purchases...</CardContent></Card>;
+  }
+
+  if (isError) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+          <p className="text-sm text-destructive">Could not load purchase details. Your purchase history has not been confirmed as empty.</p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>Try again</Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -110,7 +127,7 @@ export function PurchasesTab() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">{r.studentName}</div>
-                      <div className="truncate text-xs text-muted-foreground">{r.courseTitle}</div>
+                      <CourseTitleList titles={r.courseTitles ?? [r.courseTitle]} className="text-xs text-muted-foreground" />
                     </div>
                     <Badge variant="outline" className={`shrink-0 ${statusBadge[r.status].cls}`}>
                       {statusBadge[r.status].label}
@@ -159,7 +176,9 @@ export function PurchasesTab() {
                   {paged.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.studentName}</TableCell>
-                      <TableCell className="text-muted-foreground">{r.courseTitle}</TableCell>
+                      <TableCell className="max-w-72 text-muted-foreground">
+                        <CourseTitleList titles={r.courseTitles ?? [r.courseTitle]} />
+                      </TableCell>
                       <TableCell className="font-mono text-xs">{r.campaignCode ?? "—"}</TableCell>
                       <TableCell>{formatMoney(r.orderTotalCents / 100, r.currency)}</TableCell>
                       <TableCell className={`font-mono font-medium ${r.reversedCents > 0 ? "text-destructive" : "text-success"}`}>

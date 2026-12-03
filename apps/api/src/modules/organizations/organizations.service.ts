@@ -277,7 +277,8 @@ export class OrganizationsService {
       );
 
     const { suspensionMode, graceDays, ...rest } = input;
-    const previousOrg = input.status ? await this.getRow(orgId) : null;
+    const previousOrg =
+      input.status || input.seatCount !== undefined ? await this.getRow(orgId) : null;
     const data: Prisma.OrganizationUpdateInput = { ...rest };
     if (input.status === "SUSPENDED") {
       const mode = suspensionMode ?? "LOCK_NOW";
@@ -295,7 +296,21 @@ export class OrganizationsService {
 
     const notifications = await this.prisma.$transaction(async (tx) => {
       await this.repo.updateOrganization(orgId, data, tx);
-      if (!input.status || input.status === previousOrg?.status) return [];
+      const sent: NotifyInput[] = [];
+      if (
+        previousOrg &&
+        input.seatCount !== undefined &&
+        input.seatCount !== previousOrg.seatCount
+      ) {
+        const raised = input.seatCount > previousOrg.seatCount;
+        sent.push(...(await this.notifyOrgAdmins(orgId, {
+          event: "ORG_SEATS_CHANGED",
+          title: raised ? "Seats increased" : "Seats decreased",
+          body: `${input.name ?? previousOrg.name} now has ${input.seatCount} seats (was ${previousOrg.seatCount}). ${previousOrg.usedSeats} ${previousOrg.usedSeats === 1 ? "is" : "are"} in use.`,
+          href: `/org/${previousOrg.slug}/members`,
+        }, tx)));
+      }
+      if (!input.status || input.status === previousOrg?.status) return sent;
       const statusCopy = input.status === "SUSPENDED"
         ? {
             title: "Organization suspended",
@@ -306,11 +321,12 @@ export class OrganizationsService {
         : input.status === "ACTIVE"
           ? { title: "Organization active", body: `${previousOrg!.name} is now active.` }
           : { title: "Organization trial", body: `${previousOrg!.name} is now on trial.` };
-      return this.notifyOrgAdmins(orgId, {
+      sent.push(...(await this.notifyOrgAdmins(orgId, {
         event: "ORG_STATUS_CHANGED",
         ...statusCopy,
         href: `/org/${previousOrg!.slug}`,
-      }, tx);
+      }, tx)));
+      return sent;
     });
     this.sendOrgNotificationEmails(notifications);
     return this.toDto(await this.getRow(orgId));

@@ -276,6 +276,7 @@ enum NotificationEvent {
   DELIVERY_PARTNER_COMMISSION_CHANGED
   PAYOUT_REQUESTED_ADMIN
   COURSE_REVISION_REQUESTED
+  ORG_SEATS_CHANGED
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
@@ -1314,6 +1315,11 @@ model DeliveryPartnerReferral {
   /// over-reversing. Status only flips to REVERSED once this reaches
   /// `commissionCents`.
   reversedCents   Int             @default(0)
+  /// When a refund last reduced this commission (null if never).
+  reversedAt      DateTime?
+  /// Partner's rate when the order was placed. Null on rows created before
+  /// it was recorded; the rate can be derived from commissionCents / order total.
+  commissionPercent Float?
   status          ReferralStatus  @default(PENDING)
   createdAt       DateTime        @default(now())
 
