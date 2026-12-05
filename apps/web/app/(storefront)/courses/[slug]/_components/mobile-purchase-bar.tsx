@@ -15,8 +15,8 @@ import { useEnrollFree } from "@/lib/api/hooks";
 import { CoursePurchaseCard } from "./course-purchase-card";
 
 /** Mobile-only fixed bottom bar: price + primary actions, with a "More"
- *  tap that opens the same purchase card (discount, includes list,
- *  guarantee) desktop shows in the sticky sidebar. Desktop hides this
+ *  tap that opens the same purchase card (discount, includes list)
+ *  desktop shows in the sticky sidebar. Desktop hides this
  *  entirely and keeps the sticky sidebar instead. */
 export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
   const { inCart, addToCart, isEnrolled } = useStore();

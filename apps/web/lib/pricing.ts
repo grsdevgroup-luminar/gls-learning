@@ -48,15 +48,3 @@ export function formatLocal(
 ): string {
   return formatLocalCents(toCents(aud), display, opts);
 }
-
-const AS_OF = new Intl.DateTimeFormat("en-AU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-/** "1 Dec 2026" — fixed locale/zone so SSR and the browser agree. */
-export function formatRateDate(iso: string): string {
-  return AS_OF.format(new Date(iso));
-}

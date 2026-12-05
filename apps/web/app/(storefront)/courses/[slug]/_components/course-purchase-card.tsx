@@ -188,12 +188,6 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
             </Button>
           </div>
         )}
-        {!managesCourseAccess && !isLoading && (
-          <p className="text-center text-xs text-muted-foreground">
-            30-day money-back guarantee
-          </p>
-        )}
-
         <Separator />
         <div>
           <h4 className="mb-2 text-sm font-semibold">This course includes</h4>
