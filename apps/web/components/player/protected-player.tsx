@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api/endpoints';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { gradientFor } from '@/lib/format';
-import { AlertTriangle, Clock, Play } from 'lucide-react';
+import { AlertTriangle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearPosition, readPosition, writePosition } from '@/lib/playback-position';
 
@@ -90,19 +90,6 @@ export function ProtectedPlayer({
     queryKey: ['playback', lessonId],
     queryFn: () => api.playback(lessonId),
   });
-
-  // Cloudflare's own pre-play poster button isn't ours to resize (it renders
-  // inside their cross-origin iframe). Instead we don't mount the iframe at
-  // all until the learner clicks our own play button, then load it with
-  // autoplay so exactly one click is still all it takes to start watching.
-  const [started, setStarted] = useState(false);
-  // Reset during render (not an effect) when the lesson changes — React's
-  // documented pattern for adjusting state in response to a prop change.
-  const [startedForLesson, setStartedForLesson] = useState(lessonId);
-  if (lessonId !== startedForLesson) {
-    setStartedForLesson(lessonId);
-    setStarted(false);
-  }
 
   // Nothing prefetches the playback query, so `ready` is only ever true after a
   // client-side fetch — which keeps this localStorage read out of SSR and out of
@@ -224,7 +211,7 @@ export function ProtectedPlayer({
       player?.removeEventListener('seeked', onPauseOrSeek);
       player?.removeEventListener('ended', onEnded);
     };
-  }, [courseId, lessonId, data?.iframeUrl, started]);
+  }, [courseId, lessonId, data?.iframeUrl]);
 
   if (isLoading) {
     return (
@@ -268,34 +255,27 @@ export function ProtectedPlayer({
   }
 
   // The signed URL always carries a query string, so `&` is safe here.
-  const src = startAt > 0 ? `${data.iframeUrl}&startTime=${startAt}` : data.iframeUrl;
+  // No play overlay of our own: the click must land inside Cloudflare's
+  // player. A click on our button only *mounted* the player and asked it to
+  // autoplay — which browsers (always Safari/iOS, sometimes Chrome/Brave)
+  // refuse for a cross-origin video with sound, so learners had to click
+  // Cloudflare's play button a second time. `primaryColor` tints their
+  // controls in the brand indigo.
+  const src =
+    `${data.iframeUrl}&primaryColor=%234f46e5` + (startAt > 0 ? `&startTime=${startAt}` : '');
 
   return (
     <div className="group relative w-full overflow-hidden rounded-xl bg-black">
       <div className="aspect-video">
-        {started ? (
-          <iframe
-            key={lessonId}
-            ref={iframeRef}
-            src={`${src}&autoplay=true`}
-            title={title}
-            className="h-full w-full border-0"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setStarted(true)}
-            aria-label={`Play ${title}`}
-            className="absolute inset-0 flex h-full w-full items-center justify-center bg-black/40"
-            style={{ backgroundImage: gradientFor(seed) }}
-          >
-            <span className="flex size-[50px] shrink-0 items-center justify-center rounded-full bg-black/50 transition-transform group-hover:scale-110">
-              <Play className="size-[25px] fill-primary text-primary" />
-            </span>
-          </button>
-        )}
+        <iframe
+          key={lessonId}
+          ref={iframeRef}
+          src={src}
+          title={title}
+          className="h-full w-full border-0"
+          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+          allowFullScreen
+        />
       </div>
 
       <Watermark text={watermark} />
