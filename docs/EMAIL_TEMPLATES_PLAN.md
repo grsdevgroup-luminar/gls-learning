@@ -23,7 +23,7 @@ losing (or duplicating) an email.
 - **Registry + DB override, not DB-only.** `email-templates.registry.ts` is the single
   source of truth for what emails exist, their default copy, and their documented
   `{{placeholders}}`. The `EmailTemplate` table (one row per customized key) only ever
-  holds an *override* — absent a row, the registry default renders. New email type =
+  holds an _override_ — absent a row, the registry default renders. New email type =
   one registry entry + one call site, no migration.
 - **LiquidJS for placeholder rendering**, not hand-rolled regex substitution (the
   approach `AutomationRule.template` already used). Autoescape is off at the Liquid
@@ -61,10 +61,10 @@ losing (or duplicating) an email.
 ### Backend (`apps/api/src/modules/email/`)
 
 - **`email-templates.registry.ts`** (new) — `EMAIL_TEMPLATES`: 21 entries (welcome,
-  password_reset, org_invite, org_admin_credentials, receipt, 12
-  `NotificationEvent`-keyed transactional emails, 4 `admin_alert_*`), each with
-  `label`, `category`, `description`, `defaultSubject`/`defaultBody`, `ctaLabel`, and
-  a documented `variables[]` list (name, description, sample value) used both for
+  password*reset, org_invite, org_admin_credentials, receipt, 12
+  `NotificationEvent`-keyed transactional emails, 4 `admin_alert*\*`), each with
+`label`, `category`, `description`, `defaultSubject`/`defaultBody`, `ctaLabel`, and
+a documented `variables[]` list (name, description, sample value) used both for
   admin-UI hints and to validate that a saved template doesn't reference an unknown
   placeholder.
 - **`email-templates.service.ts`** (new) — `EmailTemplatesService`: `render()`
@@ -125,13 +125,13 @@ losing (or duplicating) an email.
   (`useEmailTemplates`, `useUpdateEmailTemplate`, `useResetEmailTemplate`,
   `usePreviewEmailTemplate`, `useSendTestEmail`).
 
-### Rebrand follow-up (SkillStream → GRS Learning)
+### Rebrand follow-up (grslearning → GRS Learning)
 
 A separate, smaller commit after the feature landed: every default subject/body, the
 shared layout's header/footer, the `From` display name in both mail providers
 (Resend and SMTP), and the two static UI strings in the admin page all changed from
-"SkillStream" to "GRS Learning." The outbound sending domain also moved from
-`noreply@skillstream.dev` to `noreply@grslearning.dev` in `.env`/`.env.example`/the
+"grslearning" to "GRS Learning." The outbound sending domain also moved from
+`noreply@grslearning.dev` to `noreply@grslearning.dev` in `.env`/`.env.example`/the
 Zod config default — production already has its own real domain configured
 separately and needs no change here.
 
