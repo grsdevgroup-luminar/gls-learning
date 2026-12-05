@@ -10,22 +10,22 @@ import { BarChart3, Clock, Globe, Sparkles, Users } from "lucide-react";
 import { compactNumber, initials, relativeDate, levelLabel } from "@/lib/format";
 
 /**
- * Course header on the page background with the site's aurora glow. When the
- * course has an uploaded card image, it shows softly behind the header on the
- * right. Static, viewer-independent — safe to render on the server.
+ * Course header on the page background with the site's aurora glow. On
+ * mobile an uploaded card image shows softly behind the header; on desktop
+ * CourseDetail draws it as a panel on the right instead. Static,
+ * viewer-independent — safe to render on the server.
  */
 export function CourseHero({ course }: { course: CourseDetailDto }) {
   const instructor = course.instructor;
 
   return (
     <section className="relative isolate overflow-hidden border-b border-border">
+      {/* Mobile only — on desktop the image is a larger panel behind the
+          header and price card, drawn by CourseDetail. */}
       {isImageThumbnail(course.thumbnail) && (
         <>
-          <HeroBackdropImage src={course.thumbnail} />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 -z-10 bg-background/75 lg:w-[70%] lg:bg-transparent lg:bg-linear-to-r lg:from-background lg:via-background/80 lg:to-transparent"
-          />
+          <HeroBackdropImage src={course.thumbnail} className="lg:hidden" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-background/75 lg:hidden" />
         </>
       )}
       <AuroraGlow className="left-[30%]" />

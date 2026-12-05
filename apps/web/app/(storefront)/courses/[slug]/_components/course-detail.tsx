@@ -1,4 +1,6 @@
 import type { CourseDetailDto, ReviewDto } from "@grslearning/shared";
+import { isImageThumbnail } from "@/components/shared/course-art";
+import { CourseBackdrop } from "./course-backdrop";
 import { CourseComments } from "./course-comments";
 import { CourseHero } from "./course-hero";
 import { CoursePageContent } from "./course-page-content";
@@ -24,7 +26,11 @@ export function CourseDetail({
     course.sections[0]?.lessons[0];
 
   return (
-    <>
+    <div className="relative isolate">
+      {/* Desktop: the card image on the right, ending at the price card's
+          bottom edge. Mobile shows it inside the header instead. */}
+      {isImageThumbnail(course.thumbnail) && <CourseBackdrop src={course.thumbnail} />}
+
       <CourseHero course={course} />
 
       <div className="mx-auto grid max-w-7xl gap-8 px-4 pb-24 lg:pb-10 lg:grid-cols-[1fr_380px]">
@@ -42,12 +48,12 @@ export function CourseDetail({
 
         {/* Purchase card — pulled up to overlap the hero, then sticky. Desktop
             only: mobile gets the fixed bottom bar instead. */}
-        <div className="hidden min-w-0 lg:block lg:-mt-20">
+        <div data-purchase-column className="hidden min-w-0 lg:block lg:-mt-20">
           <CoursePurchaseCard course={course} />
         </div>
       </div>
 
       <MobilePurchaseBar course={course} />
-    </>
+    </div>
   );
 }

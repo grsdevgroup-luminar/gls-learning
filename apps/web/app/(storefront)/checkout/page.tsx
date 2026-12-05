@@ -10,7 +10,7 @@ import { api } from "@/lib/api/endpoints";
 import { ApiError, getApiErrorMessage } from "@/lib/api/errors";
 import { useSession } from "@/lib/api/session";
 import { qk } from "@/lib/api/query-keys";
-import { formatLocal, formatRateDate, regionalAud } from "@/lib/pricing";
+import { formatLocal, regionalAud } from "@/lib/pricing";
 import { formatMoney } from "@/lib/format";
 import { toast } from "sonner";
 import { CourseArt } from "@/components/shared/course-art";
@@ -20,8 +20,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import {
-  Lock, CreditCard, ShieldCheck, Check, Loader2, Globe2, ShoppingCart,
-  ChevronRight, BadgeCheck, Infinity as InfinityIcon, Award, ArrowLeft,
+  Lock, CreditCard, Check, Loader2, Globe2, ShoppingCart,
+  ChevronRight, Infinity as InfinityIcon, Award, ArrowLeft,
   Wallet,
 } from "lucide-react";
 import { StripeIcon, PaypalIcon } from "@/components/shared/payment-icons";
@@ -41,7 +41,6 @@ const CHECKOUT_TIMEOUT_MS = 60_000;
 const perks = [
   { icon: InfinityIcon, label: "Lifetime access on any device" },
   { icon: Award, label: "Certificate of completion" },
-  { icon: ShieldCheck, label: "30-day money-back guarantee" },
 ];
 
 function gatewayToMethod(gateway: string): string {
@@ -550,13 +549,8 @@ export default function CheckoutPage() {
                   <Separator className="my-2" />
                   <div className="flex min-w-0 flex-wrap justify-between gap-2 text-lg font-bold"><span>Total</span><span>{money(total)} {currency}</span></div>
                   {display && quoteReady && currency === BASE_CURRENCY && (
-                    <div className="space-y-0.5 text-right text-xs text-muted-foreground">
-                      <div className="font-medium text-foreground/80">
-                        ≈ {formatLocal(total, display, { precise: true })}
-                      </div>
-                      <div>
-                        1 AUD = {display.fxRate.toFixed(4)} {display.currency} · rate of {formatRateDate(display.asOf)}
-                      </div>
+                    <div className="text-right text-xs font-medium text-foreground/80">
+                      ≈ {formatLocal(total, display, { precise: true })}
                     </div>
                   )}
                   <p className="pt-1 text-xs text-muted-foreground">
@@ -577,9 +571,6 @@ export default function CheckoutPage() {
                       : <><Lock /> Pay {money(total)} {currency}</>}
                   </Button>
                 </Magnetic>
-                <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-                  <BadgeCheck className="h-3.5 w-3.5 text-success" /> 30-day money-back guarantee
-                </p>
               </CardContent>
             </Card>
           </Reveal>
