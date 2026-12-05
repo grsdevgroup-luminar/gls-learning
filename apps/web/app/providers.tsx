@@ -21,7 +21,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <PageTitle />
               <ForcePasswordChangeGate />
               {children}
-              <Toaster richColors position="top-center" offset={80} mobileOffset={72} />
+              <Toaster position="top-center" offset={80} mobileOffset={72} />
             </TooltipProvider>
           </StoreProvider>
         </SessionProvider>
