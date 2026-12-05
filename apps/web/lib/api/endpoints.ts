@@ -721,6 +721,9 @@ export const orgApi = {
       status: OrganizationDto["status"];
       suspensionMode: NonNullable<OrganizationDto["suspensionMode"]>;
       graceDays: number;
+      courseUploadEnabled: boolean;
+      courseLimit: number;
+      courseMinutesLimit: number;
     }>,
   ) => apiFetch<OrganizationDto>(`/organizations/${orgId}`, { method: "PATCH", body }),
   invite: (orgId: string, email: string) =>

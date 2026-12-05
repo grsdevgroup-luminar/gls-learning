@@ -31,6 +31,9 @@ export default async function OrgLayout({
   const items: NavItem[] = [
     { href: `/org/${slug}`, label: "Overview", icon: "LayoutDashboard", exact: true },
     { href: `/org/${slug}/courses`, label: "Courses", icon: "BookOpen" },
+    ...(org?.courseUploadEnabled
+      ? [{ href: `/org/${slug}/authoring`, label: "My Courses", icon: "GraduationCap" } satisfies NavItem]
+      : []),
     { href: `/org/${slug}/members`, label: "Members", icon: "Users" },
     { href: `/org/${slug}/account`, label: "Account", icon: "Settings" },
   ];

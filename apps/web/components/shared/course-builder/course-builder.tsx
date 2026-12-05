@@ -35,6 +35,7 @@ export function CourseBuilder({
   revisionApprovalRequestId,
   onApproveRevision,
   approvingRevision = false,
+  basePath,
 }: {
   courseId?: string;
   mode?: "admin" | "instructor";
@@ -42,6 +43,8 @@ export function CourseBuilder({
   revisionApprovalRequestId?: string;
   onApproveRevision?: () => void;
   approvingRevision?: boolean;
+  /** Course list route; edit pages live at `${basePath}/:id/edit`. Defaults to `/${mode}/courses`. */
+  basePath?: string;
 }) {
   const {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, setCategory,
@@ -55,7 +58,7 @@ export function CourseBuilder({
     submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, onBack,
-  } = useCourseBuilder({ courseId, mode, revisionMode });
+  } = useCourseBuilder({ courseId, mode, revisionMode, basePath });
   if (courseId && isLoading) {
     return (
       <div className="space-y-6 p-6 md:p-8">

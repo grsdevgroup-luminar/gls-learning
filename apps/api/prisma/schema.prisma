@@ -553,6 +553,11 @@ model Course {
   /// privacy) — see OrganizationsService.assignCourse.
   visibility CourseVisibility @default(PUBLIC)
 
+  /// Set when an org admin authored this course; counts toward the org's
+  /// courseLimit / courseMinutesLimit. Null for instructor/admin courses.
+  ownerOrgId String?
+  ownerOrg   Organization? @relation("OrgOwnedCourses", fields: [ownerOrgId], references: [id], onDelete: SetNull)
+
   sections                   Section[]
   enrollments                Enrollment[]
   reviews                    Review[]
@@ -573,6 +578,7 @@ model Course {
   courseResources            CourseResource[]
 
   @@index([revisionOfId])
+  @@index([ownerOrgId])
   @@index([status])
   @@index([archivedAt])
   @@index([instructorId])
@@ -1485,12 +1491,20 @@ model Organization {
   /// on DeliveryPartnerCourseAssignment for why this exists separately from
   /// usedSeats.
   totalInvitesSent Int              @default(0)
+  /// Platform-admin controlled: lets the org's admins author their own courses
+  /// through the normal instructor builder/review flow.
+  courseUploadEnabled Boolean       @default(false)
+  /// Max courses the org may own (revision copies don't count).
+  courseLimit         Int           @default(0)
+  /// Max total lesson minutes across the org's owned courses.
+  courseMinutesLimit  Int           @default(0)
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
   members           OrgMember[]
   invitations       OrgInvitation[]
   courseAssignments CourseOrgAssignment[]
+  ownedCourses      Course[]           @relation("OrgOwnedCourses")
 
   @@index([status])
 }

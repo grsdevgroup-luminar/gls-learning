@@ -24,7 +24,7 @@ export class CategoriesController {
   }
 
   @ApiBearerAuth()
-  @Roles("INSTRUCTOR", "ADMIN")
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Post("categories/proposals")
   propose(
     @CurrentUser() user: RequestUser,

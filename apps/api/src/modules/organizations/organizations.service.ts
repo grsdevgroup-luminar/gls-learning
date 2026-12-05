@@ -22,6 +22,7 @@ import type {
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
+import { orgCourseUsage } from "./org-course-usage";
 import { AuditService } from "../../common/audit/audit.service";
 import { EmailService } from "../email/email.service";
 import {
@@ -101,7 +102,25 @@ export class OrganizationsService {
         joinedAt: m.joinedAt.toISOString(),
       })),
       assignedCourseCount: o._count.courseAssignments,
+      courseUploadEnabled: o.courseUploadEnabled,
+      courseLimit: o.courseLimit,
+      courseMinutesLimit: o.courseMinutesLimit,
     };
+  }
+
+  private async withCourseUsage(dtos: OrganizationDto[]): Promise<OrganizationDto[]> {
+    const usage = await orgCourseUsage(this.prisma, dtos.map((d) => d.id));
+    return dtos.map((d) => {
+      const u = usage.get(d.id)!;
+      return {
+        ...d,
+        courseUsage: {
+          courses: u.courses,
+          publishedCourses: u.publishedCourses,
+          minutes: Math.ceil(u.seconds / 60),
+        },
+      };
+    });
   }
 
   /** Write to each current org admin's feed in the same transaction as the
@@ -224,7 +243,7 @@ export class OrganizationsService {
       rows.map((org) => org.id),
     );
     const adminByOrgId = new Map(adminRows.map((row) => [row.orgId, row]));
-    return Promise.all(
+    const dtos = await Promise.all(
       rows.map(async (org) => {
         const admin = adminByOrgId.get(org.id);
         const adminAvatar = admin?.user?.avatarKey
@@ -239,6 +258,7 @@ export class OrganizationsService {
         };
       }),
     );
+    return this.withCourseUsage(dtos);
   }
 
   async get(user: RequestUser, orgId: string): Promise<OrganizationDto> {
@@ -250,7 +270,7 @@ export class OrganizationsService {
       const member = await this.repo.findAdminMembership(row.id, user.id);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
     }
-    return this.toDto(row);
+    return (await this.withCourseUsage([this.toDto(row)]))[0];
   }
 
   /**
@@ -270,7 +290,10 @@ export class OrganizationsService {
       (input.seatCount !== undefined ||
         input.status !== undefined ||
         input.suspensionMode !== undefined ||
-        input.graceDays !== undefined)
+        input.graceDays !== undefined ||
+        input.courseUploadEnabled !== undefined ||
+        input.courseLimit !== undefined ||
+        input.courseMinutesLimit !== undefined)
     )
       throw new ForbiddenException(
         "Seat count and status are managed by GRS Learning — contact support",

@@ -30,7 +30,7 @@ function clientIp(req: Request): string | undefined {
 export class MediaController {
   constructor(private readonly media: MediaService) {}
 
-  @Roles("INSTRUCTOR", "ADMIN")
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post("media/tus")
   createTusUpload(
@@ -40,7 +40,7 @@ export class MediaController {
     return this.media.createTusUpload(user, body);
   }
 
-  @Roles("INSTRUCTOR", "ADMIN")
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Post("media/uploads/:uploadId/complete")
   @HttpCode(200)
   completeUpload(
@@ -50,7 +50,7 @@ export class MediaController {
     return this.media.completeUpload(user, uploadId);
   }
 
-  @Roles("INSTRUCTOR", "ADMIN")
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Get("media/uploads/:uploadId")
   getUploadStatus(
     @CurrentUser() user: RequestUser,
@@ -59,7 +59,7 @@ export class MediaController {
     return this.media.getUploadStatus(user, uploadId);
   }
 
-  @Roles("INSTRUCTOR", "ADMIN")
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Delete("media/uploads/:uploadId")
   @HttpCode(204)
   async discardUpload(

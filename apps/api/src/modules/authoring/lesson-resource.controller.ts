@@ -33,7 +33,7 @@ import {
  */
 @ApiTags("authoring")
 @ApiBearerAuth()
-@Roles("INSTRUCTOR", "ADMIN")
+@Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
 @Controller("authoring/lessons/:lessonId/resources")
 export class LessonResourceController {
   constructor(
@@ -84,7 +84,7 @@ export class LessonResourceController {
 
 @ApiTags("authoring")
 @ApiBearerAuth()
-@Roles("INSTRUCTOR", "ADMIN")
+@Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
 @Controller("authoring/lessons/:lessonId/pptx")
 export class LessonPptxController {
   constructor(private readonly resources: LessonResourceService) {}
