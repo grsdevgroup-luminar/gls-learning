@@ -45,7 +45,7 @@ import { AuthoringService } from "./authoring.service";
 
 @ApiTags("authoring")
 @ApiBearerAuth()
-@Roles("INSTRUCTOR", "ADMIN")
+@Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
 @Controller()
 export class AuthoringController {
   constructor(private readonly authoring: AuthoringService) {}

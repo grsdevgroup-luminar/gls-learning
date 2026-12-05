@@ -8,7 +8,7 @@ import { ResourceFilePipe, type ValidatedResourceFile } from "./pipes/resource-f
 
 @ApiTags("authoring")
 @ApiBearerAuth()
-@Roles("INSTRUCTOR", "ADMIN")
+@Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
 @Controller("authoring/courses/:courseId/resources")
 export class CourseResourceController {
   constructor(private readonly resources: CourseResourceService) {}

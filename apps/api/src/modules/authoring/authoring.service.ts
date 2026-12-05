@@ -38,6 +38,8 @@ import { MediaService } from "../media/media.service";
 import { CategoriesService } from "../categories/categories.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { randomUUID } from "node:crypto";
+import { isOrgAccessLocked } from "@grslearning/shared";
+import { courseSeconds, orgCourseUsage } from "../organizations/org-course-usage";
 
 type CourseAccess = Awaited<ReturnType<AuthoringRepository["findCourseInstructor"]>>;
 // `instructorId` is selected by findCourseInstructor and is present at
@@ -98,6 +100,7 @@ export class AuthoringService {
   private async assertCourseWritable(courseId: string, user: RequestUser) {
     const course = await this.assertCourseAccess(courseId, user);
     if (user.role === "ADMIN") return course;
+    if (user.role === "ORG_ADMIN") await this.authoringOrg(user);
     if (course.status === "PUBLISHED" && !course.revisionOfId) {
       throw new ConflictException(
         "Published courses must be edited as a revision and submitted for review",
@@ -116,6 +119,47 @@ export class AuthoringService {
     }
     return course;
   }
+  // ── organization authoring ────────────────────────────────────────────
+  /** The org an ORG_ADMIN authors for. Uploads must be switched on by a
+   *  platform admin, and a suspended org can't author. */
+  private async authoringOrg(user: RequestUser) {
+    const member = await this.prisma.orgMember.findFirst({
+      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
+      select: {
+        org: {
+          select: { id: true, status: true, accessLocksAt: true, courseLimit: true, courseMinutesLimit: true },
+        },
+      },
+    });
+    if (!member)
+      throw new ForbiddenException(
+        "Course uploads are not enabled for your organization — contact GRS Learning",
+      );
+    if (isOrgAccessLocked(member.org))
+      throw new ForbiddenException("This organization's access is currently suspended");
+    return member.org;
+  }
+
+  /** Org courses share one minutes budget. A revision is counted in place of
+   *  its live original. `extraSeconds` is a lesson change not yet saved. */
+  private async assertOrgMinutes(user: RequestUser, courseId: string, extraSeconds = 0) {
+    if (user.role !== "ORG_ADMIN") return;
+    const org = await this.authoringOrg(user);
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { revisionOfId: true },
+    });
+    let seconds = (await orgCourseUsage(this.prisma, [org.id])).get(org.id)!.seconds + extraSeconds;
+    if (course?.revisionOfId)
+      seconds +=
+        (await courseSeconds(this.prisma, courseId)) -
+        (await courseSeconds(this.prisma, course.revisionOfId));
+    if (seconds > org.courseMinutesLimit * 60)
+      throw new BadRequestException(
+        `This exceeds your organization's course minutes limit (${Math.ceil(seconds / 60)} of ${org.courseMinutesLimit} minutes). Contact GRS Learning to raise it.`,
+      );
+  }
+
   // ── admin-edit notifications ──────────────────────────────────────────
   /** An admin acting on a course they don't own — the case this whole
    *  section exists to notify the instructor about. */
@@ -698,6 +742,16 @@ export class AuthoringService {
     }
   }
   async create(user: RequestUser, input: CreateCourseInput) {
+    let ownerOrgId: string | undefined;
+    if (user.role === "ORG_ADMIN") {
+      const org = await this.authoringOrg(user);
+      const { courses } = (await orgCourseUsage(this.prisma, [org.id])).get(org.id)!;
+      if (courses >= org.courseLimit)
+        throw new BadRequestException(
+          `Your organization has reached its course limit (${org.courseLimit}). Contact GRS Learning to raise it.`,
+        );
+      ownerOrgId = org.id;
+    }
     await this.assertUniqueCourseTitle(user.id, input.title);
     const category = await this.categories.ensureForAuthor(input.category, user);
     const slug = await this.uniqueSlug(input.slug ?? slugify(input.title));
@@ -718,6 +772,7 @@ export class AuthoringService {
       requirements: input.requirements,
       pageContent: input.pageContent ?? {},
       instructor: { connect: { id: user.id } },
+      ...(ownerOrgId ? { ownerOrg: { connect: { id: ownerOrgId } } } : {}),
       status: "DRAFT",
     });
     return this.detail(course.id);
@@ -868,6 +923,7 @@ export class AuthoringService {
       );
     }
 
+    if (status === "REVIEW") await this.assertOrgMinutes(user, id);
     if (status === "REVIEW" || status === "PUBLISHED") {
       if (status === "PUBLISHED") await this.categories.assertActive(course.category);
       const lessons = await this.repo.findLessonsForPublishValidation(id);
@@ -1220,6 +1276,7 @@ export class AuthoringService {
   async addLesson(user: RequestUser, sectionId: string, input: LessonInput) {
     const courseId = await this.courseIdOfSection(sectionId);
     const course = await this.assertCourseWritable(courseId, user);
+    if (input.durationSec > 0) await this.assertOrgMinutes(user, courseId, input.durationSec);
     if (input.cfVideoUid) {
       await this.media.assertAttachableUpload({
         uid: input.cfVideoUid,
@@ -1259,6 +1316,12 @@ export class AuthoringService {
 
     const priorVideo = await this.repo.findLessonCfVideoUid(lessonId);
     const priorUid = priorVideo?.cfVideoUid ?? null;
+
+    if (user.role === "ORG_ADMIN" && input.durationSec !== undefined) {
+      const prior = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { durationSec: true } });
+      const delta = input.durationSec - (prior?.durationSec ?? 0);
+      if (delta > 0) await this.assertOrgMinutes(user, courseId, delta);
+    }
 
     if (input.cfVideoUid) {
       if (input.cfVideoUid !== priorUid) {

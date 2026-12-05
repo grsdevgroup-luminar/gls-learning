@@ -20,6 +20,10 @@ export const UpdateOrganizationSchema = z.object({
   suspensionMode: z.nativeEnum(OrgSuspensionMode).optional(),
   /** Required when `suspensionMode` is GRACE_PERIOD. */
   graceDays: z.number().int().min(1).max(90).optional(),
+  /** Platform-admin only: org course authoring switch and quotas. */
+  courseUploadEnabled: z.boolean().optional(),
+  courseLimit: z.number().int().min(0).max(10000).optional(),
+  courseMinutesLimit: z.number().int().min(0).max(1_000_000).optional(),
 });
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
 
@@ -76,6 +80,13 @@ export const OrganizationDto = z.object({
   /** Courses assigned to this org — public or private; assignment is
    *  distribution/curation, not a privacy signal, so this counts both. */
   assignedCourseCount: z.number(),
+  courseUploadEnabled: z.boolean(),
+  courseLimit: z.number(),
+  courseMinutesLimit: z.number(),
+  /** Org-authored course usage — populated by the admin list and GET /organizations/:id. */
+  courseUsage: z
+    .object({ courses: z.number(), publishedCourses: z.number(), minutes: z.number() })
+    .optional(),
 });
 export type OrganizationDto = z.infer<typeof OrganizationDto>;
 

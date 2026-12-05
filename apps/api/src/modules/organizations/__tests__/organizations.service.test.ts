@@ -59,6 +59,7 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
 
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: object) => Promise<unknown>) => fn({})),
+    $queryRaw: vi.fn().mockResolvedValue([]),
   } as unknown as PrismaService;
 
   const email = {

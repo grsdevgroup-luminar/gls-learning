@@ -16,10 +16,9 @@ import {
   type BLesson, type BSection, type BuilderLessonType,
 } from "./course-builder.types";
 
-export function useCourseBuilder({ courseId, mode, revisionMode = false }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean }) {  const router = useRouter();
+export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string }) {  const router = useRouter();
   const qc = useQueryClient();
-  const backHref =
-    mode === "instructor" ? "/instructor/courses" : "/admin/courses";
+  const backHref = basePath ?? `/${mode}/courses`;
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ["authoring", "course", courseId],
@@ -788,7 +787,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false }: { cou
             : title || "Untitled course",
       });
       if (!courseId && action !== "review") {
-        router.replace(`/${mode}/courses/${id}/edit`);
+        router.replace(`${backHref}/${id}/edit`);
       } else if (action === "review") {
         router.push(backHref);
       }

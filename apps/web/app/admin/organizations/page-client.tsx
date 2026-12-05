@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { PlanDialog } from "./plan-dialog";
+import { CourseUploadDialog } from "./course-upload-dialog";
 import { CredentialsPanel } from "./credentials-panel";
 import { ManageOrgCoursesDialog } from "@/components/shared/manage-org-courses-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -85,6 +86,8 @@ export default function AdminOrganizations() {
     { icon: Building2, label: "Active", value: orgs?.filter((o) => o.status === "ACTIVE").length ?? 0 },
     { icon: Users, label: "Total members", value: orgs?.reduce((s, o) => s + o.usedSeats, 0) ?? 0 },
     { icon: BookOpen, label: "Course assignments", value: orgs?.reduce((s, o) => s + o.assignedCourseCount, 0) ?? 0 },
+    { icon: BookOpen, label: "Org-authored courses", value: orgs?.reduce((s, o) => s + (o.courseUsage?.courses ?? 0), 0) ?? 0 },
+    { icon: BookOpen, label: "Org-authored minutes", value: orgs?.reduce((s, o) => s + (o.courseUsage?.minutes ?? 0), 0) ?? 0 },
   ];
 
   if (isLoading) {
@@ -169,7 +172,7 @@ export default function AdminOrganizations() {
       <CollapsibleStats
         summary={`${stats[0].value} orgs · ${stats[1].value} active · ${stats[2].value} members · ${stats[3].value} assignments`}
       >
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
           {stats.map((s) => (
             <Card key={s.label}>
               <CardContent className="flex items-center gap-3 pt-6">
@@ -200,6 +203,7 @@ export default function AdminOrganizations() {
                 <TableHead>Domain</TableHead>
                 <TableHead>Seats</TableHead>
                 <TableHead>Courses</TableHead>
+                <TableHead>Uploads</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead />
@@ -208,7 +212,7 @@ export default function AdminOrganizations() {
             <TableBody>
               {filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-12 text-center text-muted-foreground">No organizations found.</TableCell>
+                  <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">No organizations found.</TableCell>
                 </TableRow>
               ) : (
                 filtered?.map((o) => (
@@ -235,6 +239,18 @@ export default function AdminOrganizations() {
                       </span>
                     </TableCell>
                     <TableCell className="text-sm">{o.assignedCourseCount}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.courseUploadEnabled ? (
+                        <>
+                          {o.courseUsage?.courses ?? 0} / {o.courseLimit} courses
+                          <div className="text-xs text-muted-foreground">
+                            {o.courseUsage?.minutes ?? 0} / {o.courseMinutesLimit} min · {o.courseUsage?.publishedCourses ?? 0} published
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">Off</span>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Badge variant="outline" className={statusColors[o.status] ?? ""}>
                         {o.status.charAt(0) + o.status.slice(1).toLowerCase()}
@@ -246,6 +262,7 @@ export default function AdminOrganizations() {
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <ManageOrgCoursesDialog orgId={o.id} orgName={o.name} />
+                        <CourseUploadDialog org={o} />
                         <PlanDialog org={o} />
                       </div>
                     </TableCell>

@@ -7,7 +7,8 @@ import { CourseBuilder } from "@/components/shared/course-builder";
 import { authoringApi } from "@/lib/api/endpoints";
 import { ApprovalGate } from "../../../_components/approval-gate";
 
-function RevisionAwareBuilder({ id }: { id: string }) {
+/** Shared with the org portal (app/org/[slug]/authoring), which passes its own basePath. */
+export function RevisionAwareBuilder({ id, basePath = "/instructor/courses" }: { id: string; basePath?: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["authoring", "course-revision", id],
     queryFn: () => authoringApi.ensureCourseRevision(id),
@@ -23,7 +24,7 @@ function RevisionAwareBuilder({ id }: { id: string }) {
         <p className="text-sm text-muted-foreground">
           Your submitted version is locked while the admin reviews it. Students continue to see the current live course until approval.
         </p>
-        <Link className="text-sm text-primary underline" href="/instructor/courses">
+        <Link className="text-sm text-primary underline" href={basePath}>
           Back to my courses
         </Link>
       </div>
@@ -34,6 +35,7 @@ function RevisionAwareBuilder({ id }: { id: string }) {
       courseId={data.courseId}
       mode="instructor"
       revisionMode={data.isRevision}
+      basePath={basePath}
     />
   );
 }
