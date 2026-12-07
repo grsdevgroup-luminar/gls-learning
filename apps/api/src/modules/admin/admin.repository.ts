@@ -128,7 +128,7 @@ export class AdminRepository {
               },
             },
             lessonProgress: { where: { completed: true }, select: { lessonId: true } },
-            certificate: { select: { issuedAt: true } },
+            certificate: { select: { issuedAt: true, revokedAt: true } },
           },
         },
       },

@@ -8,6 +8,8 @@ export interface CertificateDto {
   learnerName: string;
   courseNumber: string;
   isoStandard?: string;
+  certifiedBy?: string;
+  certifiedFor?: string;
   pdfUrl: string | null;
   issuedAt: string;
   courseStartDate?: string;
@@ -84,6 +86,9 @@ export interface CertificateVerificationDto {
   courseEndDate: string;
   verificationUrl: string;
   isoStandard: string;
+  /** Empty for legacy certificates (the line is then left off). */
+  certifiedBy: string;
+  certifiedFor: string;
   issuedAt: string;
 }
 

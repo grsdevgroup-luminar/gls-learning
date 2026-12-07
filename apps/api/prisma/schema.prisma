@@ -277,6 +277,8 @@ enum NotificationEvent {
   PAYOUT_REQUESTED_ADMIN
   COURSE_REVISION_REQUESTED
   ORG_SEATS_CHANGED
+  CERTIFICATE_REVOKED
+  CERTIFICATE_RESTORED
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
@@ -522,6 +524,10 @@ model Course {
   description        String       @default("")
   category           String
   isoStandard        String       @default("")
+  /// Certificate line: "This Course is certified by {certifiedBy} for
+  /// Training of {certifiedFor}." Required in the course builder.
+  certifiedBy        String       @default("")
+  certifiedFor       String       @default("")
   level              CourseLevel  @default(ALL_LEVELS)
   thumbnail          String       @default("")
   instructorId       String
@@ -876,6 +882,15 @@ model Certificate {
   courseNumber String
   pdfUrl       String?
   issuedAt     DateTime   @default(now())
+  /// Admin corrections to the printed course dates. Null = use the
+  /// enrollment's enrolledAt / completedAt, as before.
+  courseStartDate DateTime?
+  courseEndDate   DateTime?
+  /// Set when an admin revokes the certificate: it stops verifying, leaves the
+  /// learner's dashboard and is never re-issued for this enrollment (the row
+  /// still exists). Clearing it restores the certificate.
+  revokedAt     DateTime?
+  revokedReason String?
 }
 
 /// Certificates issued by the previous site have no enrollment on this platform.

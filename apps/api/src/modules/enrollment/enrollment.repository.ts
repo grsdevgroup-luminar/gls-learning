@@ -449,7 +449,8 @@ export class EnrollmentRepository {
 
   findCertificatesByUser(userId: string) {
     return this.prisma.certificate.findMany({
-      where: { enrollment: { userId } },
+      // Revoked certificates disappear from the learner's list.
+      where: { enrollment: { userId }, revokedAt: null },
       select: {
         serial: true,
         uniqueId: true,
@@ -457,12 +458,14 @@ export class EnrollmentRepository {
         courseNumber: true,
         pdfUrl: true,
         issuedAt: true,
+        courseStartDate: true,
+        courseEndDate: true,
         enrollment: {
           select: {
             courseId: true,
             enrolledAt: true,
             completedAt: true,
-            course: { select: { title: true, slug: true, isoStandard: true } },
+            course: { select: { title: true, slug: true, isoStandard: true, certifiedBy: true, certifiedFor: true } },
           },
         },
       },

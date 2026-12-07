@@ -177,6 +177,8 @@ export interface CourseSummaryDto {
   subtitle: string;
   category: string;
   isoStandard: string;
+  certifiedBy: string;
+  certifiedFor: string;
   level: CourseLevel;
   thumbnail: string;
   status: CourseStatus;

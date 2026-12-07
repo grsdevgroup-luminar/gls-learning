@@ -19,11 +19,25 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  AtSign,
   Award,
+  Briefcase,
   Download,
   GraduationCap,
+  Link2,
+  Mail,
+  MessageCircle,
   Share2,
   ShieldCheck,
+  Smartphone,
+  Users,
 } from 'lucide-react';
 
 interface CertificateDto {
@@ -32,6 +46,8 @@ interface CertificateDto {
   learnerName: string;
   courseNumber: string;
   isoStandard: string;
+  certifiedBy?: string;
+  certifiedFor?: string;
   pdfUrl: string | null;
   issuedAt: string;
   courseId: string;
@@ -103,38 +119,6 @@ export default function CertificatesPage() {
     toast.error('Copying is not available in this browser');
   };
 
-  // Shares the public verification page — a link anyone can open, unlike the
-  // dashboard route it used to point at.
-  const share = async (cert: CertificateDto) => {
-    const url = verificationUrl(cert);
-    const data = {
-      title: `${cert.courseTitle} — Certificate of Completion`,
-      text: `I just completed "${cert.courseTitle}" on GRS Learning 🎓 Verify my certificate using this link.`,
-      url,
-    };
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share(data);
-        toast.success('Certificate share sheet opened');
-        return;
-      } catch {
-        // Fall back to copying the public verification link.
-      }
-    }
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(url);
-        toast.success('Verification link copied', {
-          description: 'Send this link to an employer or anyone who needs to verify your certificate.',
-        });
-        return;
-      } catch {
-        toast.error('Could not copy verification link');
-        return;
-      }
-    }
-    toast.error('Sharing is not available in this browser');
-  };
 
   const downloadCertificate = async (cert: CertificateDto) => {
     setDownloading(cert.serial);
@@ -242,9 +226,14 @@ export default function CertificatesPage() {
                     Anyone with this link can verify that this certificate was issued by GRS Learning.
                   </p>
                   <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <code className="min-w-0 flex-1 break-all rounded-md border border-border bg-background px-3 py-2 text-xs">
+                    <a
+                      href={verificationUrl(active)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-w-0 flex-1 break-all rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-primary underline-offset-2 hover:underline"
+                    >
                       {verificationUrl(active)}
-                    </code>
+                    </a>
                     <Button variant="outline" onClick={() => copyVerificationLink(active)}>
                       Copy verification link
                     </Button>
@@ -260,9 +249,11 @@ export default function CertificatesPage() {
                   >
                     <ShieldCheck className="mr-1.5 h-4 w-4" /> Verify
                   </Button>
-                  <Button variant="outline" onClick={() => share(active)}>
-                    <Share2 className="mr-1.5 h-4 w-4" /> Share
-                  </Button>
+                  <CertificateShareMenu
+                    cert={active}
+                    url={verificationUrl(active)}
+                    onCopy={() => copyVerificationLink(active)}
+                  />
                   <Button
                     onClick={() => downloadCertificate(active)}
                     disabled={downloading === active.serial}
@@ -277,6 +268,82 @@ export default function CertificatesPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * Share the public verification page. Desktop browsers' native share (the
+ * Windows share panel in Chrome/Edge, nothing at all in Firefox) is unreliable,
+ * so this is a menu of direct share links. The device's own share sheet is
+ * offered only on touch devices, where it works well.
+ */
+function CertificateShareMenu({
+  cert,
+  url,
+  onCopy,
+}: {
+  cert: CertificateDto;
+  url: string;
+  onCopy: () => void;
+}) {
+  const text = `I completed "${cert.courseTitle}" with GRS Learning. Verify my certificate:`;
+  const u = encodeURIComponent(url);
+  const t = encodeURIComponent(text);
+  const targets = [
+    { label: 'LinkedIn', icon: Briefcase, href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
+    { label: 'Facebook', icon: Users, href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
+    { label: 'X (Twitter)', icon: AtSign, href: `https://twitter.com/intent/tweet?text=${t}&url=${u}` },
+    { label: 'WhatsApp', icon: MessageCircle, href: `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}` },
+    {
+      label: 'Email',
+      icon: Mail,
+      href: `mailto:?subject=${encodeURIComponent(`My certificate: ${cert.courseTitle}`)}&body=${encodeURIComponent(`${text}\n${url}`)}`,
+    },
+  ];
+  // Rendered only inside the opened dialog (never on the server), so reading
+  // the browser here can't cause a hydration mismatch.
+  const nativeShare =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
+  const shareNative = async () => {
+    try {
+      await navigator.share({ title: `${cert.courseTitle} — Certificate`, text, url });
+    } catch (error) {
+      // Closing the share sheet is not an error.
+      if ((error as DOMException)?.name !== 'AbortError') onCopy();
+    }
+  };
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="outline" />}>
+        <Share2 className="mr-1.5 h-4 w-4" /> Share
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-48">
+        {nativeShare && (
+          <>
+            <DropdownMenuItem onClick={shareNative}>
+              <Smartphone /> Share via…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {targets.map(({ label, icon: Icon, href }) => (
+          <DropdownMenuItem
+            key={label}
+            render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+          >
+            <Icon /> {label}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onCopy}>
+          <Link2 /> Copy link
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -350,11 +417,12 @@ function templateData(cert: CertificateDto) {
     certificateNumber: cert.serial,
     uniqueId: cert.uniqueId,
     courseNumber: cert.courseNumber,
-    isoStandard: cert.isoStandard,
     courseStartDate: formatDate(cert.courseStartDate),
     courseEndDate: formatDate(cert.courseEndDate),
     issueDate: formatDate(cert.issuedAt),
     verificationUrl: certificateVerificationUrl(cert.serial),
+    certifiedBy: cert.certifiedBy,
+    certifiedFor: cert.certifiedFor,
   };
 }
 

@@ -870,6 +870,8 @@ export interface CourseFieldsInput {
   description?: string;
   category?: string;
   isoStandard?: string;
+  certifiedBy?: string;
+  certifiedFor?: string;
   level?: CourseLevelInput;
   thumbnail?: string;
   language?: string;
