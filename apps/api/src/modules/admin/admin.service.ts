@@ -316,7 +316,10 @@ export class AdminService {
         enrolledAt: enrollment.enrolledAt.toISOString(),
         lastActivityAt: enrollment.lastActivityAt.toISOString(),
         completedAt: enrollment.completedAt?.toISOString() ?? null,
-        certificateIssuedAt: enrollment.certificate?.issuedAt.toISOString() ?? null,
+        // A revoked certificate counts as none.
+        certificateIssuedAt: enrollment.certificate && !enrollment.certificate.revokedAt
+          ? enrollment.certificate.issuedAt.toISOString()
+          : null,
       };
     });
 

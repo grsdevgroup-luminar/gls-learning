@@ -231,9 +231,6 @@ export default function CartPage() {
             <CardContent className="min-w-0 space-y-4 pt-6">
               {region.multiplier < 1 && (
                 <>
-                  <p className="rounded-md bg-muted/60 p-2 text-xs text-muted-foreground">
-                    Regional pricing applied — {Math.round((1 - region.multiplier) * 100)}% off for {region.country}.
-                  </p>
 
                   <Separator />
                 </>

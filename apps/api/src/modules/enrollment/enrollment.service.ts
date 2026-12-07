@@ -71,7 +71,9 @@ function mapCertificate(
   cert: EnrollmentRow["certificate"],
   apiBase: string,
 ): CertificateDto | null {
-  if (!cert) return null;
+  // Revoked: hidden from the learner. The row still exists, so
+  // manageCertificate finds it and never issues a replacement.
+  if (!cert || cert.revokedAt) return null;
   return {
     serial: cert.serial,
     uniqueId: cert.uniqueId,
@@ -188,9 +190,11 @@ export class EnrollmentService {
       courseId: c.enrollment.courseId,
       courseTitle: (c.enrollment.course as { title: string }).title,
       isoStandard: c.enrollment.course.isoStandard,
+      certifiedBy: c.enrollment.course.certifiedBy,
+      certifiedFor: c.enrollment.course.certifiedFor,
       courseSlug: (c.enrollment.course as { slug: string }).slug,
-      courseStartDate: c.enrollment.enrolledAt.toISOString(),
-      courseEndDate: (c.enrollment.completedAt ?? c.issuedAt).toISOString(),
+      courseStartDate: (c.courseStartDate ?? c.enrollment.enrolledAt).toISOString(),
+      courseEndDate: (c.courseEndDate ?? c.enrollment.completedAt ?? c.issuedAt).toISOString(),
     }));
   }
 

@@ -34,6 +34,8 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
   const [category, setCategory] = useState("");
   const [isoStandard, setIsoStandard] = useState("");
   const [customIsoStandard, setCustomIsoStandard] = useState("");
+  const [certifiedBy, setCertifiedBy] = useState("");
+  const [certifiedFor, setCertifiedFor] = useState("");
   const [level, setLevel] = useState<keyof typeof LEVEL_TO_API>("Beginner");
   const [description, setDescription] = useState("");
   const [whatYouLearn, setWhatYouLearn] = useState<string[]>([]);
@@ -112,6 +114,8 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
     setCustomIsoStandard(
       savedIsoStandard && !isPresetIsoStandard ? savedIsoStandard : "",
     );
+    setCertifiedBy(detail.certifiedBy ?? "");
+    setCertifiedFor(detail.certifiedFor ?? "");
     setLevel(LEVEL_FROM_API[detail.level] ?? "Beginner");
     setDescription(detail.description);
     setWhatYouLearn(detail.whatYouLearn ?? []);
@@ -462,6 +466,16 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
       );
       return;
     }
+    if (!certifiedBy.trim()) {
+      toast.error("Certified by is required.");
+      document.getElementById("course-certified-by")?.focus();
+      return;
+    }
+    if (!certifiedFor.trim()) {
+      toast.error("Certified for training of is required.");
+      document.getElementById("course-certified-for")?.focus();
+      return;
+    }
     if (!description.trim()) {
       toast.error("Description is required.");
       return;
@@ -560,6 +574,8 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
         category: categoryValue,
         isoStandard:
           isoStandard === "OTHER" ? customIsoStandard.trim() : isoStandard,
+        certifiedBy: certifiedBy.trim(),
+        certifiedFor: certifiedFor.trim(),
         level: LEVEL_TO_API[level],
         thumbnail,
         basePriceCents: priceCents,
@@ -814,7 +830,8 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
 
   return {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, category, setCategory,
-    isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard, level, setLevel,
+    isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard,
+    certifiedBy, setCertifiedBy, certifiedFor, setCertifiedFor, level, setLevel,
     description, setDescription, whatYouLearn, setWhatYouLearn, requirements, setRequirements, pageContent, setPageContent, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
     thumbError, setThumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,

@@ -77,6 +77,28 @@ describe("CertificatesService persistence after progress changes", () => {
     expect(result.verificationUrl).toBe("https://app.example/verify/GTO%2FG63Y%2F09");
   });
 
+  it("treats a revoked certificate as not found for verification and PDFs", async () => {
+    const revoked = { ...certRow, revokedAt: new Date("2026-12-01T00:00:00.000Z") };
+    const { service } = makeService({
+      findBySerial: vi.fn().mockResolvedValue(revoked),
+      findByUniqueId: vi.fn().mockResolvedValue(revoked),
+    });
+    await expect(service.verify(certRow.serial)).rejects.toThrow("Certificate not found");
+    await expect(service.pdf(certRow.serial)).rejects.toThrow("Certificate not found");
+  });
+
+  it("prints an admin's corrected course dates instead of the enrollment's", async () => {
+    const corrected = {
+      ...certRow,
+      courseStartDate: new Date("2026-07-28T00:00:00.000Z"),
+      courseEndDate: new Date("2026-08-30T00:00:00.000Z"),
+    };
+    const { service } = makeService({ findBySerial: vi.fn().mockResolvedValue(corrected) });
+    const result = await service.verify(certRow.serial);
+    expect(result.courseStartDate).toBe("2026-07-28T00:00:00.000Z");
+    expect(result.courseEndDate).toBe("2026-08-30T00:00:00.000Z");
+  });
+
   it("verify resolves a certificate by serial after it would have been retained", async () => {
     const { service, repository } = makeService({});
 

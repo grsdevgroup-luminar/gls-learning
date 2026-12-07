@@ -7,6 +7,8 @@ import { CourseVisibility } from "../enums.js";
 
 export const MAX_COURSE_DESCRIPTION_LENGTH = 2000;
 export const COURSE_BULLET_LIMITS = { items: 50, characters: 500 } as const;
+/** Sized to keep the certificate's "certified by…" sentence within two lines. */
+export const CERTIFICATION_LIMITS = { certifiedBy: 60, certifiedFor: 100 } as const;
 import { countryCodeSchema } from "./auth.js";
 
 const levelEnum = z.enum([
@@ -45,6 +47,9 @@ export const createCourseSchema = z.object({
     .trim().min(1, "Description is required."),
   category: learningCategorySchema,
   isoStandard: z.string().trim().min(1, "ISO Standard is required.").max(200, "ISO Standard cannot exceed 200 characters"),
+  /** Certificate line: "certified by {certifiedBy} for Training of {certifiedFor}". */
+  certifiedBy: z.string().trim().min(1, "Certified by is required.").max(CERTIFICATION_LIMITS.certifiedBy, `Certified by cannot exceed ${CERTIFICATION_LIMITS.certifiedBy} characters`),
+  certifiedFor: z.string().trim().min(1, "Certified for training of is required.").max(CERTIFICATION_LIMITS.certifiedFor, `Certified for training of cannot exceed ${CERTIFICATION_LIMITS.certifiedFor} characters`),
   level: levelEnum.default("ALL_LEVELS"),
   thumbnail: z.string().trim().min(1, "Course thumbnail is required."),
   language: z.string().default("English"),

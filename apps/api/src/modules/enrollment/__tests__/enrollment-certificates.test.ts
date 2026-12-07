@@ -24,6 +24,10 @@ const certRow = {
   courseNumber: "C-1",
   pdfUrl: null,
   issuedAt,
+  courseStartDate: null,
+  courseEndDate: null,
+  revokedAt: null,
+  revokedReason: null,
 };
 
 function p2002() {

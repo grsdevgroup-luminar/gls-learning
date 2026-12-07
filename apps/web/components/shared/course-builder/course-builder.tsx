@@ -48,7 +48,8 @@ export function CourseBuilder({
 }) {
   const {
     detail, isLoading, title, setTitle, subtitle, setSubtitle, setCategory,
-    isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard, level, setLevel,
+    isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard,
+    certifiedBy, setCertifiedBy, certifiedFor, setCertifiedFor, level, setLevel,
     description, setDescription, whatYouLearn, setWhatYouLearn, requirements, setRequirements, pageContent, setPageContent, price, setPrice, thumbnail, setThumbnail, thumbDrag, setThumbDrag,
     thumbError, thumbInputRef, categoryValue, titleTooLong, subtitleTooLong,
     descriptionTooLong, published, setPublished, visibility, setVisibility, courseResources,
@@ -107,6 +108,8 @@ export function CourseBuilder({
               levelOptions={Object.keys(LEVEL_TO_API)}
               isoStandard={isoStandard}
               customIsoStandard={customIsoStandard}
+              certifiedBy={certifiedBy}
+              certifiedFor={certifiedFor}
               description={description}
               titleTooLong={titleTooLong}
               subtitleTooLong={subtitleTooLong}
@@ -121,6 +124,8 @@ export function CourseBuilder({
                 if (value !== "OTHER") setCustomIsoStandard("");
               }}
               onCustomIsoStandardChange={setCustomIsoStandard}
+              onCertifiedByChange={setCertifiedBy}
+              onCertifiedForChange={setCertifiedFor}
               onDescriptionChange={setDescription}
             />
             <CoursePageForm value={pageContent} onChange={setPageContent}

@@ -1,15 +1,28 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { useDebouncedSearch } from "@/lib/use-debounced-value";
+import { AdminPagination, AdminRowsPerPage } from "../_components/admin-pagination";
+import { IssuedCertificates } from "./_components/issued-certificates";
+import { CertificateRowActions } from "./_components/certificate-row-actions";
 
 type CertificateFields = {
   learnerName: string;
@@ -21,7 +34,16 @@ type CertificateFields = {
   courseEndDate: string;
   issuedAt: string;
 };
-type LegacyCertificate = CertificateFields & { source: string; importedAt: string };
+type LegacyCertificate = CertificateFields & { id: string; source: string; importedAt: string };
+type LegacyCertificatePage = {
+  items: LegacyCertificate[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+const LIST_KEY = ["admin", "legacy-certificates"] as const;
 
 const empty: CertificateFields = {
   learnerName: "", standard: "", serial: "", uniqueId: "", courseNumber: "",
@@ -36,14 +58,84 @@ const textFields: { name: keyof CertificateFields; label: string; placeholder: s
   { name: "courseNumber", label: "Course Number", placeholder: "Course Number as printed" },
 ];
 
-export default function LegacyCertificatesPage() {
+const dateFields = [
+  ["courseStartDate", "Course start date"],
+  ["courseEndDate", "Course end date"],
+  ["issuedAt", "Issue date"],
+] as const;
+
+function dateOrderError(form: CertificateFields) {
+  return form.courseStartDate > form.courseEndDate || form.courseEndDate > form.issuedAt
+    ? "Course start must be on or before course end, and the issue date must follow the course end."
+    : "";
+}
+
+export default function CertificatesAdminPage() {
+  const [tab, setTab] = useState("issued");
+  return (
+    <div className="w-full min-w-0 space-y-6 p-4 md:p-6 lg:p-8">
+      <div>
+        <h1 className="text-2xl font-bold">Certificates</h1>
+        <p className="text-sm text-muted-foreground">
+          Edit or remove certificates issued on this platform and those from the previous site.
+        </p>
+      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="issued">Issued certificates</TabsTrigger>
+          <TabsTrigger value="legacy">Legacy certificates</TabsTrigger>
+          <TabsTrigger value="add">Add legacy certificate</TabsTrigger>
+        </TabsList>
+        <TabsContent value="issued">
+          <IssuedCertificates />
+        </TabsContent>
+        <TabsContent value="legacy">
+          <ManageCertificates />
+        </TabsContent>
+        <TabsContent value="add">
+          <AddCertificate onAdded={() => setTab("legacy")} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+/* ─── Shared field grid ──────────────────────────────────────────────── */
+
+function CertificateFieldsGrid({
+  form,
+  onChange,
+  idPrefix,
+}: {
+  form: CertificateFields;
+  onChange: (name: keyof CertificateFields, value: string) => void;
+  idPrefix: string;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {textFields.map(({ name, label, placeholder }) => (
+        <label key={name} htmlFor={`${idPrefix}-${name}`} className="min-w-0 space-y-1 text-sm">
+          <span>{label}</span>
+          <Input id={`${idPrefix}-${name}`} value={form[name]} onChange={(event) => onChange(name, event.target.value)} placeholder={placeholder} maxLength={300} required />
+        </label>
+      ))}
+      {dateFields.map(([name, label]) => (
+        <label key={name} htmlFor={`${idPrefix}-${name}`} className="min-w-0 space-y-1 text-sm">
+          <span>{label}</span>
+          <Input id={`${idPrefix}-${name}`} type="date" value={form[name]} onChange={(event) => onChange(name, event.target.value)} required />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/* ─── Add tab ────────────────────────────────────────────────────────── */
+
+function AddCertificate({ onAdded }: { onAdded: () => void }) {
+  const queryClient = useQueryClient();
   const [form, setForm] = useState<CertificateFields>(empty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const { data: certificates = [], isLoading: loadingList, error: listError, refetch } = useQuery({
-    queryKey: ["admin", "legacy-certificates"],
-    queryFn: () => apiFetch<LegacyCertificate[]>("/admin/legacy-certificates"),
-  });
 
   function update(name: keyof CertificateFields, value: string) {
     setForm((previous) => ({ ...previous, [name]: value }));
@@ -52,19 +144,18 @@ export default function LegacyCertificatesPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    if (form.courseStartDate > form.courseEndDate || form.courseEndDate > form.issuedAt) {
-      setError("Course start must be on or before course end, and the issue date must follow the course end.");
+    const orderError = dateOrderError(form);
+    if (orderError) {
+      setError(orderError);
       return;
     }
     setSaving(true);
     try {
-      await apiFetch<{ created: boolean }>("/admin/legacy-certificates", {
-        method: "POST", body: form,
-      });
+      await apiFetch<{ created: boolean }>("/admin/legacy-certificates", { method: "POST", body: form });
       toast.success("Legacy certificate added. Its Certificate Number can now be verified.");
       setForm(empty);
-      await refetch();
+      await queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      onAdded();
     } catch (cause) {
       setError(getApiErrorMessage(cause));
     } finally {
@@ -73,63 +164,245 @@ export default function LegacyCertificatesPage() {
   }
 
   return (
-    <div className="w-full min-w-0 space-y-6 p-4 md:p-6 lg:p-8">
+    <Card><CardContent className="space-y-4 py-6">
       <div>
-        <h1 className="text-2xl font-bold">Legacy certificates</h1>
-        <p className="text-sm text-muted-foreground">Add a certificate issued by the previous site. Bulk migration is handled by a separate script.</p>
+        <h2 className="font-semibold">Add one certificate</h2>
+        <p className="text-sm text-muted-foreground">Copy each value exactly as printed on the original certificate. All fields are required.</p>
       </div>
-      <Card><CardContent className="space-y-4 py-6">
+      <form onSubmit={(event) => void save(event)} className="space-y-4">
+        <CertificateFieldsGrid form={form} onChange={update} idPrefix="add" />
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Add certificate"}</Button>
+      </form>
+    </CardContent></Card>
+  );
+}
+
+/* ─── Manage tab ─────────────────────────────────────────────────────── */
+
+function ManageCertificates() {
+  const [qInput, setQInput] = useState("");
+  const q = useDebouncedSearch(qInput);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [editing, setEditing] = useState<LegacyCertificate | null>(null);
+  const [removing, setRemoving] = useState<LegacyCertificate | null>(null);
+
+  const { data, isLoading, isFetching, error } = useQuery({
+    queryKey: [...LIST_KEY, { page, pageSize, q }],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      if (q) params.set("q", q);
+      return apiFetch<LegacyCertificatePage>(`/admin/legacy-certificates?${params}`);
+    },
+    placeholderData: keepPreviousData,
+  });
+  const items = data?.items ?? [];
+
+  return (
+    <Card><CardContent className="space-y-4 py-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-semibold">Add one certificate</h2>
-          <p className="text-sm text-muted-foreground">Copy each value exactly as printed on the original certificate. All fields are required.</p>
+          <h2 className="font-semibold">Legacy certificates</h2>
+          <p className="text-sm text-muted-foreground">Certificates from the previous site. Correct or remove one; every change needs a reason and is recorded in the audit log.</p>
         </div>
-        <form onSubmit={(event) => void save(event)} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            {textFields.map(({ name, label, placeholder }) => (
-              <label key={name} className="min-w-0 space-y-1 text-sm">
-                <span>{label}</span>
-                <Input value={form[name]} onChange={(event) => update(name, event.target.value)} placeholder={placeholder} maxLength={300} required />
-              </label>
-            ))}
-            {([
-              ["courseStartDate", "Course start date"],
-              ["courseEndDate", "Course end date"],
-              ["issuedAt", "Issue date"],
-            ] as const).map(([name, label]) => (
-              <label key={name} className="min-w-0 space-y-1 text-sm">
-                <span>{label}</span>
-                <Input type="date" value={form[name]} onChange={(event) => update(name, event.target.value)} required />
-              </label>
-            ))}
-          </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Add certificate"}</Button>
-        </form>
-      </CardContent></Card>
-      <Card><CardContent className="space-y-3 py-6">
-        <div>
-          <h2 className="font-semibold">Imported certificates</h2>
-          <p className="text-sm text-muted-foreground">Most recent 100 records, including certificates added by script.</p>
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={qInput}
+            onChange={(event) => { setQInput(event.target.value); setPage(1); }}
+            placeholder="Search name, number or ID"
+            className="pl-8"
+            aria-label="Search legacy certificates"
+          />
         </div>
-        {loadingList ? <p className="text-sm">Loading certificates…</p> : listError ? <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(listError)}</p> : certificates.length === 0 ? <p className="text-sm text-muted-foreground">No legacy certificates found.</p> : (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead className="bg-muted/40"><tr>
-                <th className="p-2">Holder</th><th className="p-2">Unique ID</th><th className="p-2">Certificate Number</th>
-                <th className="p-2">Standard</th><th className="p-2">Issued</th><th className="p-2">Verify</th>
-              </tr></thead>
-              <tbody>{certificates.map((certificate) => <tr key={certificate.uniqueId} className="border-t">
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm">Loading certificates…</p>
+      ) : error ? (
+        <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(error)}</p>
+      ) : items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{q ? `No certificates match “${q}”.` : "No legacy certificates found."}</p>
+      ) : (
+        <div className={`overflow-x-auto rounded-lg border transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+          <table className="w-full min-w-215 text-left text-sm">
+            <thead className="bg-muted/40"><tr>
+              <th className="p-2">Holder</th><th className="p-2">Certificate Number</th><th className="p-2">Unique ID</th>
+              <th className="p-2">Standard</th><th className="p-2">Issued</th><th className="p-2 text-right">Actions</th>
+            </tr></thead>
+            <tbody>{items.map((certificate) => (
+              <tr key={certificate.id} className="border-t align-middle">
                 <td className="p-2">{certificate.learnerName}</td>
-                <td className="p-2 font-mono text-xs">{certificate.uniqueId}</td>
                 <td className="p-2 font-mono text-xs">{certificate.serial}</td>
-                <td className="p-2">{certificate.standard}</td>
-                <td className="p-2">{certificate.issuedAt.slice(0, 10)}</td>
-                <td className="p-2"><Link className="text-primary underline" href={`/verify/${encodeURIComponent(certificate.serial)}`}>Open</Link></td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-        )}
-      </CardContent></Card>
-    </div>
+                <td className="p-2 font-mono text-xs">{certificate.uniqueId}</td>
+                <td className="max-w-64 truncate p-2" title={certificate.standard}>{certificate.standard}</td>
+                <td className="whitespace-nowrap p-2">{certificate.issuedAt.slice(0, 10)}</td>
+                <td className="p-2 text-right">
+                  <CertificateRowActions
+                    serial={certificate.serial}
+                    onEdit={() => setEditing(certificate)}
+                    onRemove={() => setRemoving(certificate)}
+                  />
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+
+      {data && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <AdminRowsPerPage value={pageSize} onChange={(size) => { setPageSize(size); setPage(1); }} />
+          <AdminPagination page={data.page} totalPages={data.totalPages} onPageChange={setPage} total={data.total} itemLabel="certificate" />
+        </div>
+      )}
+
+      {editing && <EditCertificateDialog certificate={editing} onClose={() => setEditing(null)} />}
+      {removing && <RemoveCertificateDialog certificate={removing} onClose={() => setRemoving(null)} />}
+    </CardContent></Card>
+  );
+}
+
+function toFields(certificate: LegacyCertificate): CertificateFields {
+  return {
+    learnerName: certificate.learnerName,
+    standard: certificate.standard,
+    serial: certificate.serial,
+    uniqueId: certificate.uniqueId,
+    courseNumber: certificate.courseNumber,
+    courseStartDate: certificate.courseStartDate.slice(0, 10),
+    courseEndDate: certificate.courseEndDate.slice(0, 10),
+    issuedAt: certificate.issuedAt.slice(0, 10),
+  };
+}
+
+function EditCertificateDialog({ certificate, onClose }: { certificate: LegacyCertificate; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const original = toFields(certificate);
+  const [form, setForm] = useState<CertificateFields>(original);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const changed = (Object.keys(original) as (keyof CertificateFields)[]).filter((key) => form[key].trim() !== original[key]);
+  const numbersChanged = changed.includes("serial") || changed.includes("uniqueId");
+
+  function update(name: keyof CertificateFields, value: string) {
+    setForm((previous) => ({ ...previous, [name]: value }));
+    setError("");
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const orderError = dateOrderError(form);
+    if (orderError) return setError(orderError);
+    if (changed.length === 0) return setError("Nothing has changed.");
+    if (reason.trim().length < 5) return setError("Give a reason for this change (at least 5 characters).");
+    setSaving(true);
+    try {
+      await apiFetch(`/admin/legacy-certificates/${encodeURIComponent(certificate.id)}`, {
+        method: "PATCH",
+        body: { ...form, reason: reason.trim() },
+      });
+      toast.success("Certificate updated.");
+      await queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      onClose();
+    } catch (cause) {
+      setError(getApiErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Edit certificate</DialogTitle>
+          <DialogDescription>
+            Correct the details for <span className="font-mono">{certificate.serial}</span>. Copy values exactly as printed on the original certificate.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void save(event)} className="space-y-4">
+          <CertificateFieldsGrid form={form} onChange={update} idPrefix="edit" />
+          {numbersChanged && (
+            <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs">
+              You are changing the Certificate Number or Unique ID. Links and QR codes using the old number will stop verifying.
+            </p>
+          )}
+          <label htmlFor="edit-reason" className="block space-y-1 text-sm">
+            <span>Reason for change <span className="text-destructive">*</span></span>
+            <Textarea id="edit-reason" value={reason} onChange={(event) => { setReason(event.target.value); setError(""); }} placeholder="e.g. Holder's name was misspelled on import" maxLength={500} rows={2} required />
+          </label>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" disabled={saving || changed.length === 0}>
+              {saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoveCertificateDialog({ certificate, onClose }: { certificate: LegacyCertificate; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [confirmSerial, setConfirmSerial] = useState("");
+  const [reason, setReason] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState("");
+  const confirmed = confirmSerial.trim().toLowerCase() === certificate.serial.toLowerCase();
+  const ready = confirmed && reason.trim().length >= 5;
+
+  async function remove(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready) return;
+    setRemoving(true);
+    try {
+      await apiFetch(`/admin/legacy-certificates/${encodeURIComponent(certificate.id)}`, {
+        method: "DELETE",
+        body: { confirmSerial: confirmSerial.trim(), reason: reason.trim() },
+      });
+      toast.success("Certificate removed. It can no longer be verified.");
+      await queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      onClose();
+    } catch (cause) {
+      setError(getApiErrorMessage(cause));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !removing && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-destructive">Remove certificate</DialogTitle>
+          <DialogDescription>
+            This permanently removes the certificate for <strong className="text-foreground">{certificate.learnerName}</strong>.
+            Its Certificate Number and Unique ID will no longer verify. A copy is kept in the audit log.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void remove(event)} className="space-y-4">
+          <label htmlFor="remove-confirm" className="block space-y-1 text-sm">
+            <span>Type <span className="select-all rounded bg-muted px-1 font-mono">{certificate.serial}</span> to confirm</span>
+            <Input id="remove-confirm" value={confirmSerial} onChange={(event) => { setConfirmSerial(event.target.value); setError(""); }} autoComplete="off" spellCheck={false} aria-invalid={confirmSerial.length > 0 && !confirmed} />
+          </label>
+          <label htmlFor="remove-reason" className="block space-y-1 text-sm">
+            <span>Reason for removal <span className="text-destructive">*</span></span>
+            <Textarea id="remove-reason" value={reason} onChange={(event) => { setReason(event.target.value); setError(""); }} placeholder="e.g. Duplicate of another record" maxLength={500} rows={2} required />
+          </label>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={removing}>Cancel</Button>
+            <Button type="submit" variant="destructive" disabled={!ready || removing}>
+              {removing && <Loader2 className="animate-spin" />}{removing ? "Removing…" : "Remove certificate"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
