@@ -28,7 +28,8 @@ export class StreamCleanupService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** Queues a best-effort Cloudflare Stream delete (deduped while in-flight). */
+  /** Queues a best-effort provider video delete (deduped while in-flight). The
+   *  job name predates Bunny and is kept so already-queued jobs still run. */
   async enqueueCloudflareDelete(cloudflareUid: string): Promise<void> {
     try {
       await this.queue.add(
@@ -49,7 +50,7 @@ export class StreamCleanupService {
     }
   }
 
-  /** Deletes a CF video when no lesson row still references the UID. */
+  /** Deletes a video when no lesson row still references the UID. */
   async maybeEnqueueCloudflareDeleteIfUnreferenced(
     cloudflareUid: string,
   ): Promise<void> {

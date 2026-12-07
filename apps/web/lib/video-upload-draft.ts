@@ -1,10 +1,28 @@
+import type { TusUploadTarget } from "@grslearning/shared";
+
+/** Everything needed to resume an interrupted upload after a reload. The tus
+ *  headers are presigned for this one video and expire with `expiresAt`. */
 export interface VideoUploadDraft {
   uploadId: string;
-  uploadUrl: string;
   uid: string;
+  tus: TusUploadTarget;
+  /** tus upload URL once the first request created it; null before that. */
+  uploadUrl: string | null;
   fileFingerprint: string;
   filename: string;
   expiresAt: string;
+}
+
+function isValidDraft(draft: Partial<VideoUploadDraft> | null): draft is VideoUploadDraft {
+  return !!(
+    draft &&
+    draft.uploadId &&
+    draft.uid &&
+    draft.fileFingerprint &&
+    draft.expiresAt &&
+    draft.tus?.endpoint &&
+    draft.tus.headers
+  );
 }
 
 function draftKey(courseId: string | undefined, lessonId: string): string {
@@ -19,9 +37,9 @@ export function readVideoUploadDraft(
   try {
     const raw = localStorage.getItem(draftKey(courseId, lessonId));
     if (!raw) return null;
-    const draft = JSON.parse(raw) as VideoUploadDraft;
-    if (!draft.uploadId || !draft.uploadUrl || !draft.fileFingerprint) return null;
-    if (Date.parse(draft.expiresAt) <= Date.now()) {
+    const draft = JSON.parse(raw) as Partial<VideoUploadDraft> | null;
+    // Drafts from the previous video provider lack `tus` and can't resume.
+    if (!isValidDraft(draft) || Date.parse(draft.expiresAt) <= Date.now()) {
       localStorage.removeItem(draftKey(courseId, lessonId));
       return null;
     }
