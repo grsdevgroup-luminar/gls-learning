@@ -104,23 +104,31 @@
 .certificate-template__footer span { display: block; height: 4.15mm; }
 .certificate-template__footer-contact strong { color: #5b2bd6; font-weight: 400; }
 .certificate-template__footer span:last-child { font-size: 3.35mm; }
+.certificate-template__footer-verify a { color: #5b2bd6; text-decoration: underline; }
 .certificate-template__content { position: absolute; inset: 0; z-index: 2; text-align: left; }
 .certificate-template h1 { position: absolute; top: 61.6mm; left: 18mm; margin: 0; color: #303030; font-family: "Times New Roman", serif; font-size: 9.86mm; font-weight: 400; line-height: 1; white-space: nowrap; }
 .certificate-template h1 span { font-weight: 700; }
 .certificate-template h1 strong { font-weight: 700; }
 .certificate-template__intro { position: absolute; top: 77.2mm; left: 18mm; margin: 0; font-size: 4.95mm; line-height: 1.1; }
-.certificate-template__student { position: absolute; top: 94.5mm; left: 18mm; width: 177mm; margin: 0; overflow-wrap: anywhere; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 8.12mm; font-weight: 700; line-height: 1.05; }
+/* Holder's name: one line, up to 11mm (shrinks to fit long names — see
+   singleLineFontSize), centred between the intro and completion lines. */
+.certificate-template__student { position: absolute; top: 91.5mm; left: 18mm; width: 177mm; margin: 0; overflow: hidden; white-space: nowrap; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11mm; font-weight: 700; line-height: 1.05; }
 .certificate-template__completion { position: absolute; top: 111.8mm; left: 18mm; width: 176mm; margin: 0; font-size: 4.95mm; line-height: 1.15; }
 .certificate-template__course-details { position: absolute; top: 133.5mm; left: 18mm; width: 176mm; }
-.certificate-template__iso { min-height: 13mm; margin: 0; overflow-wrap: anywhere; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11.3mm; font-weight: 700; line-height: 1.05; }
-.certificate-template h2 { min-height: 16.5mm; margin: 0; padding-bottom: 3mm; box-sizing: border-box; overflow-wrap: anywhere; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11.3mm; font-weight: 700; line-height: 1.05; }
-.certificate-template__certification { width: 133mm; margin: 0 0 7.4mm; font-size: 4.95mm; line-height: 1.15; }
-.certificate-template__metadata { width: 175.3mm; margin: 0 0 0 0.7mm; }
+/* Course title: the full name, up to 3 lines in a 27mm box (font shrinks to
+   fit — see courseTitleFontSize). Clipped as a last resort so it can never
+   push the details below into the validity line. */
+.certificate-template h2 { max-height: 27mm; margin: 0 0 4mm; overflow: hidden; overflow-wrap: anywhere; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11.3mm; font-weight: 700; line-height: 1.1; }
+/* Per-course sentence (certifiedBy / certifiedFor, capped at 60 / 100 chars):
+   wraps naturally, at most 3 lines. */
+.certificate-template__certification { width: 172mm; max-height: 17.1mm; overflow: hidden; margin: 0 0 6mm; font-size: 4.95mm; line-height: 1.15; }
+.certificate-template__metadata { width: 176mm; margin: 0; }
 .certificate-template__metadata-item { display: grid; grid-template-columns: 48mm minmax(0, 1fr); column-gap: 7mm; align-items: baseline; height: 5.68mm; margin: 0; font-size: 4.95mm; line-height: 1.05; white-space: nowrap; }
 .certificate-template__metadata-item span { display: block; }
 .certificate-template__metadata-item strong { font-weight: 400; }
-.certificate-template__validity { position: absolute; top: 225mm; left: 18.7mm; width: 178mm; margin: 0; font-size: 3.9mm; line-height: 1.12; }
-.certificate-template--without-iso .certificate-template__validity { top: 212mm; }
+/* Below the tallest details block: 133.5 + 27 + 4 title, 17.1 + 6
+   certification text, ~28.5 metadata ≈ 216mm. */
+.certificate-template__validity { position: absolute; top: 218mm; left: 18mm; width: 178mm; margin: 0; font-size: 3.9mm; line-height: 1.12; }
 @media print {
   .certificate-template, .certificate-template--print { width: 210mm !important; height: 297mm !important; max-width: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; page-break-inside: avoid; break-inside: avoid; }
 }

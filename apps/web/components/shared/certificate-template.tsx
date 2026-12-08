@@ -14,8 +14,14 @@ export type CertificateTemplateData = {
   courseEndDate: string;
   issueDate: string;
   verificationUrl: string;
-  isoStandard?: string;
+  /** "This Course is certified by {certifiedBy} for Training of {certifiedFor}."
+   *  The line is left off if either is empty. */
+  certifiedBy?: string;
+  certifiedFor?: string;
 };
+
+/** Printed on every certificate; the QR code still links the exact certificate. */
+const VERIFY_PAGE_URL = "https://grslearning.com/verify";
 
 type CertificateTemplateProps = {
   data: CertificateTemplateData;
@@ -27,14 +33,15 @@ type CertificateTemplateProps = {
  * overlaid at the source PDF's measured coordinates. */
 export function CertificateTemplate({ data, variant = "preview" }: CertificateTemplateProps) {
   const courseDates = formatCourseDates(data.courseStartDate, data.courseEndDate);
-  const hasIsoStandard = Boolean(data.isoStandard?.trim());
+  const certifiedBy = data.certifiedBy?.trim();
+  const certifiedFor = data.certifiedFor?.trim();
   const websiteLabel = CERTIFICATE_WEBSITE
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
 
   return (
     <article
-      className={`certificate-template certificate-template--${variant}${hasIsoStandard ? "" : " certificate-template--without-iso"}`}
+      className={`certificate-template certificate-template--${variant}`}
       aria-label="Achievement Certificate"
     >
       <img className="certificate-template__background" src="/certificate/certificate-background-clean.png" alt="" aria-hidden="true" />
@@ -45,7 +52,10 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
         <span className="certificate-template__footer-contact">
           Phone: (+61) 1300 007 477 | Email: <strong>{CERTIFICATE_CONTACT_EMAIL}</strong> | Web: <strong>{websiteLabel}</strong>
         </span>
-        <span>Verification of this certificate can be found visiting the public link.</span>
+        <span className="certificate-template__footer-verify">
+          Verify this certificate at:{" "}
+          <a href={VERIFY_PAGE_URL} target="_blank" rel="noopener noreferrer">{VERIFY_PAGE_URL}</a>
+        </span>
       </div>
       <div className="certificate-template__qr" aria-label="Scan to verify this certificate">
         <QRCodeSVG value={data.verificationUrl} size={200} includeMargin bgColor="#ffffff" fgColor="#111111" />
@@ -53,17 +63,15 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
       <main className="certificate-template__content">
         <h1><span>Achievement</span> <strong>Certificate</strong></h1>
         <p className="certificate-template__intro">This is to certify that:</p>
-        <p className="certificate-template__student" style={{ fontSize: fittedFontSize(data.studentName, 8.12, 4, 32) }}>{data.studentName}</p>
+        <p className="certificate-template__student" style={{ fontSize: singleLineFontSize(data.studentName, 11, 177) }}>{data.studentName}</p>
         <p className="certificate-template__completion">has successfully completed the course assessment and examination for the:</p>
         <div className="certificate-template__course-details">
-          {hasIsoStandard ? (
-            <p className="certificate-template__iso" style={{ fontSize: fittedFontSize(data.isoStandard!, 11.3, 4, 22) }}>{data.isoStandard}</p>
+          <h2 style={{ fontSize: courseTitleFontSize(data.courseName) }}>{data.courseName}</h2>
+          {certifiedBy && certifiedFor ? (
+            <p className="certificate-template__certification">
+              This Course is certified by <strong>{certifiedBy}</strong> for Training of {certifiedFor}.
+            </p>
           ) : null}
-          <h2 style={{ fontSize: fittedFontSize(data.courseName, 11.3, 4, 28) }}>{data.courseName}</h2>
-          <p className="certificate-template__certification">
-            This Course is certified by <strong>Exemplar Global</strong> for Training of<br />
-            Occupational Health &amp; Safety Management Systems.
-          </p>
           <section className="certificate-template__metadata" aria-label="Certificate details">
             <MetadataItem label="Certificate Number" value={data.certificateNumber} />
             <MetadataItem label="Unique ID Number" value={data.uniqueId} />
@@ -87,7 +95,50 @@ function formatCourseDates(startDate: string, endDate: string) {
   return startDate || endDate || "-";
 }
 
-function fittedFontSize(value: string, max: number, min: number, idealLength: number) {
-  const excess = Math.max(0, value.trim().length - idealLength);
-  return `${Math.max(min, max - excess * 0.11)}mm`;
+/** The course title has a fixed box (176mm wide, up to 3 lines, 27mm tall),
+ * so short titles print large and long ones shrink just enough to fit.
+ * Widths are estimated from an average Times bold glyph (~0.5em). */
+const TITLE_WIDTH_MM = 176;
+const TITLE_MAX_HEIGHT_MM = 27;
+const TITLE_MAX_LINES = 3;
+const TITLE_LINE_HEIGHT = 1.1;
+
+function courseTitleFontSize(title: string) {
+  const length = Math.max(1, title.trim().length);
+  for (let size = 11.3; size > 5; size -= 0.1) {
+    const charsPerLine = Math.floor(TITLE_WIDTH_MM / (size * 0.5));
+    const lines = estimateLines(title.trim(), charsPerLine, length);
+    if (lines <= TITLE_MAX_LINES && lines * size * TITLE_LINE_HEIGHT <= TITLE_MAX_HEIGHT_MM) {
+      return `${size.toFixed(1)}mm`;
+    }
+  }
+  return "5mm";
+}
+
+/** Word-wrap estimate, so a long word isn't counted as fitting mid-line. */
+function estimateLines(text: string, charsPerLine: number, length: number) {
+  if (length <= charsPerLine) return 1;
+  let lines = 1;
+  let current = 0;
+  for (const word of text.split(/\s+/)) {
+    if (current > 0 && current + 1 + word.length <= charsPerLine) {
+      current += 1 + word.length;
+    } else if (current === 0 && word.length <= charsPerLine) {
+      current = word.length;
+    } else {
+      // New line; a word longer than a line breaks over several.
+      const wordLines = Math.ceil(word.length / charsPerLine);
+      lines += current === 0 ? wordLines - 1 : wordLines;
+      current = word.length - (wordLines - 1) * charsPerLine;
+    }
+  }
+  return lines;
+}
+
+/** Largest size (up to `max` mm) that keeps `value` on one line `widthMm`
+ * wide, using the same ~0.52em average Times bold glyph estimate. */
+function singleLineFontSize(value: string, max: number, widthMm: number) {
+  const length = Math.max(1, value.trim().length);
+  const size = Math.min(max, widthMm / (length * 0.52));
+  return `${Math.max(5, size).toFixed(1)}mm`;
 }

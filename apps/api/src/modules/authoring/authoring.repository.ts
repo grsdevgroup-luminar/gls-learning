@@ -34,6 +34,8 @@ export class AuthoringRepository {
         subtitle: true,
         description: true,
         isoStandard: true,
+        certifiedBy: true,
+        certifiedFor: true,
         level: true,
         thumbnail: true,
         basePriceCents: true,

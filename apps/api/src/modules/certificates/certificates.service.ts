@@ -22,12 +22,14 @@ export class CertificatesService {
    */
   private async findBySerial(serial: string) {
     const cert = await this.repo.findBySerial(serial);
-    if (!cert) throw new NotFoundException("Certificate not found");
+    // A revoked certificate is treated exactly like one that doesn't exist.
+    if (!cert || cert.revokedAt) throw new NotFoundException("Certificate not found");
     return cert;
   }
 
   async verify(serial: string): Promise<CertificateVerificationDto> {
-    const cert = await this.repo.findBySerial(serial) ?? await this.repo.findByUniqueId(serial);
+    const found = await this.repo.findBySerial(serial) ?? await this.repo.findByUniqueId(serial);
+    const cert = found && !found.revokedAt ? found : null;
     if (!cert) {
       const legacy = await this.repo.findLegacyBySerial(serial.trim())
         ?? await this.repo.findLegacyByUniqueId(serial.trim());
@@ -45,6 +47,8 @@ export class CertificatesService {
         courseEndDate: legacy.courseEndDate.toISOString(),
         issuedAt: legacy.issuedAt.toISOString(),
         isoStandard: legacy.standard,
+        certifiedBy: "",
+        certifiedFor: "",
         verificationUrl: certificateVerifyUrl(
           this.config.get("FRONTEND_URL", { infer: true }),
           legacy.serial,
@@ -63,10 +67,12 @@ export class CertificatesService {
       courseSlug: cert.enrollment.course.slug,
       uniqueId: cert.uniqueId,
       courseNumber: cert.courseNumber,
-      courseStartDate: cert.enrollment.enrolledAt.toISOString(),
-      courseEndDate: (cert.enrollment.completedAt ?? cert.issuedAt).toISOString(),
+      courseStartDate: (cert.courseStartDate ?? cert.enrollment.enrolledAt).toISOString(),
+      courseEndDate: (cert.courseEndDate ?? cert.enrollment.completedAt ?? cert.issuedAt).toISOString(),
       verificationUrl,
       isoStandard: cert.enrollment.course.isoStandard,
+      certifiedBy: cert.enrollment.course.certifiedBy,
+      certifiedFor: cert.enrollment.course.certifiedFor,
       issuedAt: cert.issuedAt.toISOString(),
     };
   }
@@ -78,7 +84,7 @@ export class CertificatesService {
 
   async pdfForUser(serial: string, userId: string): Promise<Buffer> {
     const cert = await this.repo.findBySerialForUser(serial, userId);
-    if (!cert) throw new NotFoundException("Certificate not found");
+    if (!cert || cert.revokedAt) throw new NotFoundException("Certificate not found");
     return this.certificatePdfService.render(cert.serial);
   }
 

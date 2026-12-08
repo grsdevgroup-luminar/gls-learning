@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CERTIFICATION_LIMITS,
   MAX_COURSE_DESCRIPTION_LENGTH,
   ISO_STANDARD_OPTIONS,
 } from "@grslearning/shared";
@@ -29,6 +30,8 @@ export function CourseDetailsForm({
   levelOptions,
   isoStandard,
   customIsoStandard,
+  certifiedBy,
+  certifiedFor,
   description,
   titleTooLong,
   subtitleTooLong,
@@ -40,6 +43,8 @@ export function CourseDetailsForm({
   onLevelChange,
   onIsoStandardChange,
   onCustomIsoStandardChange,
+  onCertifiedByChange,
+  onCertifiedForChange,
   onDescriptionChange,
 }: {
   title: string;
@@ -49,6 +54,8 @@ export function CourseDetailsForm({
   levelOptions: readonly string[];
   isoStandard: string;
   customIsoStandard: string;
+  certifiedBy: string;
+  certifiedFor: string;
   description: string;
   titleTooLong: boolean;
   subtitleTooLong: boolean;
@@ -60,6 +67,8 @@ export function CourseDetailsForm({
   onLevelChange: (value: string) => void;
   onIsoStandardChange: (value: string) => void;
   onCustomIsoStandardChange: (value: string) => void;
+  onCertifiedByChange: (value: string) => void;
+  onCertifiedForChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
 }) {
   return (
@@ -206,6 +215,40 @@ export function CourseDetailsForm({
                     />
                   )}
                 </div>
+                <fieldset className="space-y-3 rounded-lg border p-3">
+                  <legend className="px-1 text-sm font-medium">Certificate</legend>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="course-certified-by">Certified by <span className="text-destructive" aria-hidden="true">*</span></Label>
+                      <Input
+                        id="course-certified-by"
+                        value={certifiedBy}
+                        onChange={(e) => onCertifiedByChange(e.target.value)}
+                        placeholder="e.g. Exemplar Global"
+                        required
+                        aria-required="true"
+                        maxLength={CERTIFICATION_LIMITS.certifiedBy}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="course-certified-for">Certified for training of <span className="text-destructive" aria-hidden="true">*</span></Label>
+                      <Input
+                        id="course-certified-for"
+                        value={certifiedFor}
+                        onChange={(e) => onCertifiedForChange(e.target.value)}
+                        placeholder="e.g. Quality Management Systems"
+                        required
+                        aria-required="true"
+                        maxLength={CERTIFICATION_LIMITS.certifiedFor}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Printed on the certificate: “This Course is certified by{" "}
+                    <strong className="text-foreground">{certifiedBy.trim() || "…"}</strong> for Training of{" "}
+                    {certifiedFor.trim() || "…"}.”
+                  </p>
+                </fieldset>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-3">
                     <Label htmlFor="course-description">Description <span className="text-destructive" aria-hidden="true">*</span></Label>
