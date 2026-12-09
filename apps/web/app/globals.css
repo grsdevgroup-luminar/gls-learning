@@ -693,35 +693,31 @@
 /* ── Aurora toasts (sonner). Classname set in components/ui/sonner.tsx.
    Selectors carry [data-sonner-toaster] so they out-rank sonner's own CSS. */
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast {
+  /* Success uses the brand indigo, not green — most toasts are success. */
   --c: var(--primary);
-  --glass: color-mix(in oklab, var(--card) 88%, transparent);
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 34px 10px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 38px 12px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, var(--foreground) 6%);
   color: var(--foreground);
   font-family: var(--font-sans);
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  /* layers: countdown line · status glow · glass */
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  /* layers: countdown line · glass */
   background:
-    linear-gradient(var(--c), var(--c)) left bottom / 0% 2px no-repeat,
-    radial-gradient(90px 60px at 0% 0%, color-mix(in oklab, var(--c) 16%, transparent), transparent 70%),
-    var(--glass);
+    linear-gradient(color-mix(in oklab, var(--c) 70%, transparent), color-mix(in oklab, var(--c) 70%, transparent)) left bottom / 0% 2px no-repeat,
+    color-mix(in oklab, var(--popover) 94%, transparent);
   box-shadow:
-    inset 0 1px 0 0 rgb(255 255 255 / 0.5),
-    0 12px 32px -12px rgb(16 15 23 / 0.22),
-    0 2px 6px -2px rgb(16 15 23 / 0.08);
+    0 1px 2px rgb(16 15 23 / 0.04),
+    0 8px 24px -8px rgb(16 15 23 / 0.16);
 }
 .dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast {
-  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 12px 32px -10px rgb(0 0 0 / 0.6);
 }
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="success"] { --c: var(--success); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="error"] { --c: var(--destructive); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="warning"] { --c: var(--warning); }
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: #2563eb; }
-.dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: oklch(0.72 0.14 250); }
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: var(--muted-foreground); }
 
 /* Countdown line: matches sonner's default 4s; sonner pauses its timer on hover, so do we. */
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast:not([data-type="loading"]):not([data-swipe-out="true"]) {
@@ -737,16 +733,16 @@
   width: 24px;
   height: 24px;
   margin: 0;
+  flex-shrink: 0;
   justify-content: center;
-  border-radius: 7px;
-  color: #fff;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--c) 80%, white), var(--c));
-  box-shadow: 0 4px 12px -2px color-mix(in oklab, var(--c) 55%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.35);
+  border-radius: 999px;
+  color: var(--c);
+  background: color-mix(in oklab, var(--c) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 22%, transparent);
 }
-.dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-icon] { color: oklch(0.17 0.03 274); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-icon] > * { margin: 0; }
 
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-content] { padding-top: 3px; gap: 1px; }
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-content] { gap: 2px; }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-title] {
   font-size: 13px;
   font-weight: 600;
