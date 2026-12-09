@@ -222,6 +222,35 @@ export class OrganizationsRepository {
     });
   }
 
+  /** What would make deleting this org destructive beyond the org itself:
+   *  courses it authored, and certificates issued with its branding. */
+  countDeletionBlockers(orgId: string) {
+    return Promise.all([
+      this.prisma.course.count({ where: { ownerOrgId: orgId } }),
+      this.prisma.certificate.count({ where: { branding: { orgId } } }),
+    ]);
+  }
+
+  /** Deletes the org (members, invitations and course assignments cascade)
+   *  and returns its provisioned ORG_ADMIN accounts to STUDENT unless they
+   *  still admin another org. */
+  async deleteOrganization(orgId: string, tx: Db) {
+    const admins = await tx.orgMember.findMany({
+      where: { orgId, role: "ADMIN", userId: { not: null } },
+      select: { userId: true },
+    });
+    await tx.orgCertificateBranding.deleteMany({ where: { orgId } });
+    await tx.organization.delete({ where: { id: orgId } });
+    await tx.user.updateMany({
+      where: {
+        id: { in: admins.map((a) => a.userId!) },
+        role: "ORG_ADMIN",
+        orgMemberships: { none: { role: "ADMIN", removedAt: null } },
+      },
+      data: { role: "STUDENT" },
+    });
+  }
+
   updateUserRole(
     userId: string,
     role: Prisma.UserUpdateInput["role"],

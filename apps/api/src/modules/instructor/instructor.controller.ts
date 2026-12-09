@@ -266,6 +266,12 @@ export class InstructorController {
   }
 
   @Roles("ADMIN")
+  @Delete("admin/instructor-applications/:id")
+  deleteApplication(@Param("id") id: string) {
+    return this.instructor.deleteApplication(id);
+  }
+
+  @Roles("ADMIN")
   @Post("admin/instructor-applications/:id/reject")
   reject(
     @CurrentUser() admin: RequestUser,

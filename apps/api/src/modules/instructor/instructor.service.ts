@@ -1109,6 +1109,16 @@ export class InstructorService {
     return this.toAppDto(updated);
   }
 
+  /** Removes the application record and its CV. An approved instructor's
+   *  profile is separate and unaffected. */
+  async deleteApplication(appId: string): Promise<{ ok: true }> {
+    const existing = await this.repo.findApplicationById(appId);
+    if (!existing) throw new NotFoundException("Application not found");
+    await this.repo.deleteApplication(appId);
+    if (existing.cvKey) void this.storage.delete(existing.cvKey).catch(() => undefined);
+    return { ok: true };
+  }
+
   async reject(
     appId: string,
     note: string,

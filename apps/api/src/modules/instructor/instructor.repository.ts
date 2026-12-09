@@ -284,6 +284,10 @@ export class InstructorRepository {
     ]);
   }
 
+  deleteApplication(appId: string) {
+    return this.prisma.instructorApplication.delete({ where: { id: appId } });
+  }
+
   findApplicationById(appId: string) {
     return this.prisma.instructorApplication.findUnique({
       where: { id: appId },
