@@ -105,6 +105,7 @@ export class OrganizationsService {
       courseUploadEnabled: o.courseUploadEnabled,
       courseLimit: o.courseLimit,
       courseMinutesLimit: o.courseMinutesLimit,
+      customCertificatesEnabled: o.customCertificatesEnabled,
     };
   }
 
@@ -293,7 +294,8 @@ export class OrganizationsService {
         input.graceDays !== undefined ||
         input.courseUploadEnabled !== undefined ||
         input.courseLimit !== undefined ||
-        input.courseMinutesLimit !== undefined)
+        input.courseMinutesLimit !== undefined ||
+        input.customCertificatesEnabled !== undefined)
     )
       throw new ForbiddenException(
         "Seat count and status are managed by GRS Learning — contact support",
@@ -698,6 +700,12 @@ export class OrganizationsService {
     const org = await this.assertPlatformAdmin(user, idOrSlug);
     const course = await this.repo.findCourseStatus(input.courseId);
     if (!course) throw new NotFoundException("Course not found");
+    if (course.ownerOrgId)
+      throw new BadRequestException(
+        course.ownerOrgId === org.id
+          ? "This organization's own courses are added automatically when published"
+          : "This course belongs to another organization and is private to it",
+      );
     if (course.status !== "PUBLISHED" || course.archivedAt)
       throw new BadRequestException("Publish and restore this course before assigning it to an organization");
     if (await this.repo.findCourseInOrg(input.courseId, org.id))
@@ -726,6 +734,10 @@ export class OrganizationsService {
     const course = await this.repo.findCourseInOrg(courseId, org.id);
     if (!course) throw new NotFoundException("Course is not assigned to this organization");
     const courseDetails = await this.repo.findCourseStatus(courseId);
+    if (courseDetails?.ownerOrgId === org.id)
+      throw new BadRequestException(
+        "This is the organization's own course. It stays assigned while published",
+      );
     const notifications = await this.prisma.$transaction(async (tx) => {
       const removed = await this.repo.unassignCourseFromOrg(courseId, org.id, tx);
       if (removed.count === 0) return [];

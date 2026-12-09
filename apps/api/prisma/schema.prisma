@@ -279,6 +279,7 @@ enum NotificationEvent {
   ORG_SEATS_CHANGED
   CERTIFICATE_REVOKED
   CERTIFICATE_RESTORED
+  ORG_COURSE_PUBLISHED
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
@@ -891,6 +892,12 @@ model Certificate {
   /// still exists). Clearing it restores the certificate.
   revokedAt     DateTime?
   revokedReason String?
+  /// Set when issued for a course owned by an organization with custom
+  /// certificates: the exact branding version printed. Null = GRS template.
+  brandingId String?
+  branding   OrgCertificateBranding? @relation(fields: [brandingId], references: [id], onDelete: Restrict)
+
+  @@index([brandingId])
 }
 
 /// Certificates issued by the previous site have no enrollment on this platform.
@@ -1513,6 +1520,9 @@ model Organization {
   courseLimit         Int           @default(0)
   /// Max total lesson minutes across the org's owned courses.
   courseMinutesLimit  Int           @default(0)
+  /// Platform-admin controlled: certificates for courses this org owns carry
+  /// the org's own branding (OrgCertificateBranding) instead of GRS's.
+  customCertificatesEnabled Boolean @default(false)
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
@@ -1520,8 +1530,48 @@ model Organization {
   invitations       OrgInvitation[]
   courseAssignments CourseOrgAssignment[]
   ownedCourses      Course[]           @relation("OrgOwnedCourses")
+  certificateBrandings OrgCertificateBranding[]
 
   @@index([status])
+}
+
+/// One saved version of an organization's certificate branding. Rows are
+/// never edited or deleted: saving creates a new row, the newest is current,
+/// and each Certificate points at the version it was issued with — so a later
+/// logo or signatory change never alters certificates already issued.
+model OrgCertificateBranding {
+  id             String   @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  /// Issuer name printed in the footer ("Issued by: …").
+  issuerName     String
+  /// Small data: URLs (PNG/JPEG/WebP), like course thumbnails — always
+  /// loadable by the PDF renderer, no external storage to expire.
+  logo           String
+  signature      String
+  signatoryName  String
+  signatoryTitle String
+  address        String
+  phone          String   @default("")
+  email          String
+  website        String   @default("")
+  /// Template style presets (validated in the shared contract).
+  /// fontPreset: classic | modern | elegant | formal
+  fontPreset     String   @default("classic")
+  /// alignment: left | center
+  alignment      String   @default("left")
+  /// Heading, learner name and course title colour (#rrggbb, contrast-checked).
+  accentColor    String   @default("#303030")
+  /// watermark: grs | none | logo | custom
+  watermark      String   @default("grs")
+  /// data: URL, required when watermark = custom.
+  watermarkImage String   @default("")
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  certificates Certificate[]
+
+  @@index([orgId, createdAt])
 }
 
 /// Soft-deleted on removal (removedAt set, row kept) rather than hard-deleted

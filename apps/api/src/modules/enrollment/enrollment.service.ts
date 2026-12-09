@@ -33,6 +33,7 @@ import type { Env } from "../../config/env";
 import { PrismaService } from "../../prisma/prisma.service";
 import { UsersService } from "../users/users.service";
 import { toCourseSummary } from "../courses/course.mapper";
+import { toIssuer } from "../certificates/certificate-issuer";
 import {
   EnrollmentRepository,
   type EnrollmentRow,
@@ -192,6 +193,7 @@ export class EnrollmentService {
       isoStandard: c.enrollment.course.isoStandard,
       certifiedBy: c.enrollment.course.certifiedBy,
       certifiedFor: c.enrollment.course.certifiedFor,
+      issuer: toIssuer(c.branding),
       courseSlug: (c.enrollment.course as { slug: string }).slug,
       courseStartDate: (c.courseStartDate ?? c.enrollment.enrolledAt).toISOString(),
       courseEndDate: (c.courseEndDate ?? c.enrollment.completedAt ?? c.issuedAt).toISOString(),
@@ -714,9 +716,17 @@ export class EnrollmentService {
       userId,
       event: "CERTIFICATE_ISSUED",
       title: "Certificate issued",
-      body: "You completed a course — your certificate is ready.",
+      body: course.title
+        ? `You completed "${course.title}" — your certificate is ready.`
+        : "You completed a course — your certificate is ready.",
       href: "/dashboard/certificates",
     };
+
+    // Org-owned course with custom certificates and saved branding → issue
+    // with that branding version. Otherwise (incl. not yet set up) GRS's.
+    const brandingId = course.ownerOrg?.customCertificatesEnabled
+      ? course.ownerOrg.certificateBrandings[0]?.id ?? null
+      : null;
 
     let serial = generateCertificateSerial();
     let uniqueId = generateCertificateUniqueId();
@@ -731,6 +741,7 @@ export class EnrollmentService {
             user.name,
             course.courseNumber,
             tx,
+            brandingId,
           );
           await this.notifications.notify(notifyInput, tx);
           return created;

@@ -8,7 +8,7 @@ import { authoringApi } from "@/lib/api/endpoints";
 import { ApprovalGate } from "../../../_components/approval-gate";
 
 /** Shared with the org portal (app/org/[slug]/authoring), which passes its own basePath. */
-export function RevisionAwareBuilder({ id, basePath = "/instructor/courses" }: { id: string; basePath?: string }) {
+export function RevisionAwareBuilder({ id, basePath = "/instructor/courses", selfPublish = false }: { id: string; basePath?: string; selfPublish?: boolean }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["authoring", "course-revision", id],
     queryFn: () => authoringApi.ensureCourseRevision(id),
@@ -36,6 +36,7 @@ export function RevisionAwareBuilder({ id, basePath = "/instructor/courses" }: {
       mode="instructor"
       revisionMode={data.isRevision}
       basePath={basePath}
+      selfPublish={selfPublish}
     />
   );
 }

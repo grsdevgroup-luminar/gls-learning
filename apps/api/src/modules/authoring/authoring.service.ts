@@ -233,6 +233,61 @@ export class AuthoringService {
       .catch(() => undefined);
   }
 
+  /** Organization courses skip GRS review, so publishing is the moment
+   *  everyone else hears about them: platform admins (oversight) always, and
+   *  — when the course newly goes live — the org's members, who can now take
+   *  it. Runs after the publish committed; failures never undo the publish. */
+  private notifyOrgCoursePublished(
+    courseId: string,
+    publisherId: string,
+    kind: "published" | "updated",
+  ): void {
+    void (async () => {
+      const course = await this.prisma.course.findUnique({
+        where: { id: courseId },
+        select: {
+          title: true,
+          ownerOrg: {
+            select: {
+              name: true,
+              slug: true,
+              members: {
+                where: { removedAt: null, userId: { not: null } },
+                select: { userId: true, role: true },
+              },
+            },
+          },
+        },
+      });
+      const org = course?.ownerOrg;
+      if (!course || !org) return;
+
+      await this.notifications.notifyAdmins({
+        event: "ORG_COURSE_PUBLISHED",
+        title: kind === "published" ? "Organization course published" : "Organization course updated",
+        body:
+          kind === "published"
+            ? `${org.name} published "${course.title}" to its learners.`
+            : `${org.name} published changes to "${course.title}".`,
+        href: "/admin/courses",
+      });
+
+      if (kind !== "published") return;
+      const notified = new Set<string>([publisherId]);
+      for (const member of org.members) {
+        if (!member.userId || notified.has(member.userId)) continue;
+        notified.add(member.userId);
+        await this.notifications.notify({
+          userId: member.userId,
+          event: "ORG_COURSE_PUBLISHED",
+          title: "New course available",
+          body: `${org.name} published "${course.title}". It's now in your team courses.`,
+          href: member.role === "ADMIN" ? `/org/${org.slug}/courses` : "/dashboard/team",
+        });
+      }
+    })().catch(() => undefined);
+  }
+
   private async courseIdOfSection(sectionId: string): Promise<string> {
     const s = await this.repo.findSectionCourseId(sectionId);
     if (!s) throw new NotFoundException("Section not found");
@@ -414,7 +469,7 @@ export class AuthoringService {
         status: true,
         category: true,
         instructor: { select: { name: true } },
-        revisionOf: { select: { title: true } },
+        revisionOf: { select: { title: true, ownerOrgId: true } },
       },
     });
     if (!revision?.revisionOfId || !revision.revisionOf)
@@ -428,6 +483,15 @@ export class AuthoringService {
     });
     if (existing) return this.detail(revisionCourseId);
 
+    // Organization courses need no GRS review: the org admin's changes go
+    // live as soon as they submit them (same apply step as an approval).
+    const ownerOrgId = revision.revisionOf.ownerOrgId;
+    const selfPublish = user.role === "ORG_ADMIN" && !!ownerOrgId;
+    if (selfPublish) {
+      const org = await this.authoringOrg(user);
+      if (org.id !== ownerOrgId) throw new ForbiddenException("Not your organization's course");
+    }
+
     await this.validateStatusChange(
       user,
       { category: revision.category, status: revision.status },
@@ -435,18 +499,19 @@ export class AuthoringService {
       "REVIEW",
     );
 
-    await this.prisma.$transaction(async (tx) => {
+    const requestId = await this.prisma.$transaction(async (tx) => {
       await tx.course.update({
         where: { id: revisionCourseId },
         data: { status: "REVIEW" },
       });
-      await tx.courseRevisionRequest.create({
+      const request = await tx.courseRevisionRequest.create({
         data: {
           courseId: liveCourseId,
           revisionCourseId,
           instructorId: revision.instructorId,
         },
       });
+      if (selfPublish) return request.id;
       await this.notifications.notifyAdmins(
         {
           event: "COURSE_REVISION_REQUESTED",
@@ -457,7 +522,22 @@ export class AuthoringService {
         },
         tx,
       );
+      return null;
     });
+    if (selfPublish && requestId) {
+      try {
+        await this.approveCourseRevision(user, requestId);
+      } catch (err) {
+        // Couldn't go live (e.g. a duplicate title): withdraw the request so
+        // the revision is editable again instead of stuck "pending review".
+        await this.prisma.$transaction([
+          this.prisma.courseRevisionRequest.delete({ where: { id: requestId } }),
+          this.prisma.course.update({ where: { id: revisionCourseId }, data: { status: "DRAFT" } }),
+        ]);
+        throw err;
+      }
+      this.notifyOrgCoursePublished(liveCourseId, user.id, "updated");
+    }
     return this.detail(revisionCourseId);
   }
 
@@ -780,7 +860,8 @@ export class AuthoringService {
       requirements: input.requirements,
       pageContent: input.pageContent ?? {},
       instructor: { connect: { id: user.id } },
-      ...(ownerOrgId ? { ownerOrg: { connect: { id: ownerOrgId } } } : {}),
+      // Organization courses are private to their organization, always.
+      ...(ownerOrgId ? { ownerOrg: { connect: { id: ownerOrgId } }, visibility: "PRIVATE" as const } : {}),
       status: "DRAFT",
     });
     return this.detail(course.id);
@@ -798,6 +879,8 @@ export class AuthoringService {
         throw new ForbiddenException(
           "Course visibility is managed by GRS Learning — contact support",
         );
+      if (course.ownerOrgId && input.visibility !== "PRIVATE")
+        throw new BadRequestException("Organization courses are always private to their organization");
       if (input.visibility === "PRIVATE" && course.status !== "PUBLISHED")
         throw new BadRequestException("Publish this course before making it private");
       if (input.visibility === "PUBLIC" && (await this.repo.countOrgAssignments(id)) > 0)
@@ -838,9 +921,13 @@ export class AuthoringService {
         : undefined,
       isFirstPublish,
       prior?.instructorId,
+      course.ownerOrgId,
     );
     if (this.isAdminEditingOthersCourse(user, course) && input.status !== course.status) {
       this.notifyInstructorOfAdminChange(course, id, `changed the status to ${input.status}`);
+    }
+    if (course.ownerOrgId && input.status === "PUBLISHED" && course.status !== "PUBLISHED") {
+      this.notifyOrgCoursePublished(id, user.id, "published");
     }
     return this.detail(id);
   }
@@ -886,10 +973,17 @@ export class AuthoringService {
 
   private async validateStatusChange(
     user: RequestUser,
-    course: { category: string; status: string; archivedAt?: Date | null; revisionOfId?: string | null },
+    course: { category: string; status: string; archivedAt?: Date | null; revisionOfId?: string | null; ownerOrgId?: string | null },
     id: string,
     status: CourseStatusInput["status"],
   ) {
+    // An organization admin publishes their organization's own courses
+    // directly — no GRS review. The course stays private to that org.
+    const orgSelfPublish = user.role === "ORG_ADMIN" && !!course.ownerOrgId;
+    if (orgSelfPublish) {
+      const org = await this.authoringOrg(user);
+      if (org.id !== course.ownerOrgId) throw new ForbiddenException("Not your organization's course");
+    }
     if (course.archivedAt && status !== course.status)
       throw new BadRequestException("Restore this archived course before changing its publication status");
     if (course.status === "PUBLISHED" && status === "DRAFT") {
@@ -923,6 +1017,7 @@ export class AuthoringService {
     if (
       status === "PUBLISHED" &&
       !isAdminOwnedCourse &&
+      !orgSelfPublish &&
       course.status !== "REVIEW" &&
       course.status !== "PUBLISHED"
     ) {
@@ -931,7 +1026,8 @@ export class AuthoringService {
       );
     }
 
-    if (status === "REVIEW") await this.assertOrgMinutes(user, id);
+    if (status === "REVIEW" || (orgSelfPublish && status === "PUBLISHED" && course.status !== "PUBLISHED"))
+      await this.assertOrgMinutes(user, id);
     if (status === "REVIEW" || status === "PUBLISHED") {
       if (status === "PUBLISHED") await this.categories.assertActive(course.category);
       const lessons = await this.repo.findLessonsForPublishValidation(id);
@@ -960,7 +1056,8 @@ export class AuthoringService {
     }
     if (
       status !== "PUBLISHED" &&
-      ((await this.repo.countOrgAssignments(id)) > 0 ||
+      // The owning org's own assignment is removed with the unpublish.
+      ((await this.repo.countOrgAssignments(id, course.ownerOrgId)) > 0 ||
         (await this.repo.countDeliveryPartnerAssignments(id)) > 0)
     )
       throw new BadRequestException(

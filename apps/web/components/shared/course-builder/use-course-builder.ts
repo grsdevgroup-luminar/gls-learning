@@ -16,7 +16,7 @@ import {
   type BLesson, type BSection, type BuilderLessonType,
 } from "./course-builder.types";
 
-export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string }) {  const router = useRouter();
+export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath, selfPublish = false }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string; selfPublish?: boolean }) {  const router = useRouter();
   const qc = useQueryClient();
   const backHref = basePath ?? `/${mode}/courses`;
 
@@ -789,20 +789,29 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
       void qc.invalidateQueries({ queryKey: ["instructor", "profile"] });
       void qc.invalidateQueries({ queryKey: ["instructor-profile"] });
       void qc.invalidateQueries({ queryKey: ["admin"] });
+      // An organization course joins its org's Courses list on publish.
+      if (selfPublish) void qc.invalidateQueries({ queryKey: ["org"] });
 
-      const msg =
-        action === "publish"
+      // Organization admins publish without review: a submitted revision of
+      // their live course is applied straight away by the API.
+      const orgPublished = selfPublish && (action === "publish" || action === "review");
+      const msg = orgPublished
+        ? action === "review" ? "Changes published 🚀" : "Course published! 🚀"
+        : action === "publish"
           ? detail?.status === "PUBLISHED" ? "Changes saved" : "Course published! 🚀"
           : action === "review"
             ? "Submitted for review 📩"
             : "Draft saved";
       toast.success(msg, {
-        description:
-          action === "review"
+        description: orgPublished
+          ? "It's in your organization's Courses list and available to your learners now."
+          : action === "review"
             ? "Our team will review and publish it shortly."
             : title || "Untitled course",
       });
-      if (!courseId && action !== "review") {
+      if (orgPublished) {
+        router.push(backHref);
+      } else if (!courseId && action !== "review") {
         router.replace(`${backHref}/${id}/edit`);
       } else if (action === "review") {
         router.push(backHref);

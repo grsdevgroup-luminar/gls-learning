@@ -187,6 +187,9 @@ export interface CourseSummaryDto {
    *  catalog/direct-link; which org(s) can access it is separate (see the
    *  admin course list's `orgAssignmentCount`, not exposed here). */
   visibility: CourseVisibility;
+  /** Set when an organization authored the course: always PRIVATE, and only
+   *  ever assigned to that organization. */
+  ownerOrgId?: string | null;
   bestseller: boolean;
   language: string;
   basePriceCents: number;

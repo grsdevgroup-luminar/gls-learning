@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Building2, CalendarDays, Mail, Unlink, Users, Plus, Search, Check, ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 
-export function CourseOrganizationsDialog({ courseId, courseTitle, assignmentCount }: { courseId: string; courseTitle: string; assignmentCount: number }) {
+/** `ownedByOrg`: an organization authored this course. It's private to that
+ *  organization, assigned automatically on publish, and never shared — so
+ *  the dialog is read-only. */
+export function CourseOrganizationsDialog({ courseId, courseTitle, assignmentCount, ownedByOrg = false }: { courseId: string; courseTitle: string; assignmentCount: number; ownedByOrg?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<AdminCourseOrganizationDto | null>(null);
@@ -76,7 +79,11 @@ export function CourseOrganizationsDialog({ courseId, courseTitle, assignmentCou
         <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Assigned organizations</DialogTitle>
-            <DialogDescription>Review assignment details and remove every organization before making “{courseTitle}” public.</DialogDescription>
+            <DialogDescription>
+              {ownedByOrg
+                ? `“${courseTitle}” was created by an organization. It stays private to that organization and is added to its course list automatically when published.`
+                : `Review assignment details and remove every organization before making “${courseTitle}” public.`}
+            </DialogDescription>
           </DialogHeader>
           <div className="max-h-[min(420px,50vh)] overflow-y-auto rounded-lg border">
             {isLoading ? (
@@ -99,13 +106,17 @@ export function CourseOrganizationsDialog({ courseId, courseTitle, assignmentCou
                         <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" />Assigned {new Date(organization.assignedAt).toLocaleDateString()}</span>
                       </div>
                     </div>
-                    <Button variant="outline" size="sm" className="shrink-0 self-start sm:self-auto" onClick={() => setRemoveTarget(organization)} disabled={removeMutation.isPending}><Unlink className="h-3.5 w-3.5" />Unassign</Button>
+                    {ownedByOrg ? (
+                      <Badge variant="secondary" className="shrink-0 self-start sm:self-auto">Owner</Badge>
+                    ) : (
+                      <Button variant="outline" size="sm" className="shrink-0 self-start sm:self-auto" onClick={() => setRemoveTarget(organization)} disabled={removeMutation.isPending}><Unlink className="h-3.5 w-3.5" />Unassign</Button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
-          <div className="rounded-lg border bg-muted/20 p-3">
+          {!ownedByOrg && <div className="rounded-lg border bg-muted/20 p-3">
             <div className="mb-2 flex items-center gap-2 text-sm font-medium">
               <Plus className="h-4 w-4 text-primary" /> Assign this course to another organization
             </div>
@@ -173,7 +184,7 @@ export function CourseOrganizationsDialog({ courseId, courseTitle, assignmentCou
               </Button>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Only published courses can be assigned to organizations.</p>
-          </div>
+          </div>}
           <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button></DialogFooter>
         </DialogContent>
       </Dialog>
