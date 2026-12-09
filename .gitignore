@@ -63,3 +63,6 @@ AGENTS.md
 
 # Plans
 docs/plans
+
+# Bunny migration progress (local only)
+bunny-migration-state*.json

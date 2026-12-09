@@ -19,6 +19,7 @@
  *   --state <file>           Progress file (default ./bunny-migration-state.json).
  *                            Keep it: cutover, rollback and purge read it.
  *   --concurrency <n>        Parallel copies (default 4).
+ *   --limit <n>              copy: only start this many (canary run).
  *
  * Env: DATABASE_URL, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_STREAM_TOKEN,
  *      BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY
@@ -45,6 +46,7 @@ const option = (name: string, fallback: string) => {
 
 const STATE_FILE = resolve(option("state", "bunny-migration-state.json"));
 const CONCURRENCY = Math.max(1, Number(option("concurrency", "4")) || 4);
+const LIMIT = Math.max(0, Number(option("limit", "0")) || 0);
 /** Lengths may differ by a rounding second or two after re-encoding. */
 const DURATION_TOLERANCE_SEC = 2;
 const HTTP_TIMEOUT_MS = 30_000;
@@ -359,7 +361,8 @@ async function cmdCopy() {
     update(state, e.cfUid, { state: "pending", bunnyId: null });
   }
 
-  const todo = Object.values(state.entries).filter((e) => e.state === "pending");
+  const pending = Object.values(state.entries).filter((e) => e.state === "pending");
+  const todo = LIMIT > 0 ? pending.slice(0, LIMIT) : pending;
   console.log(`Copying ${todo.length} video(s) with concurrency ${CONCURRENCY}…`);
   let done = 0;
   await runPool(todo, async (entry) => {
