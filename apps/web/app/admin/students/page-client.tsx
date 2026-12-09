@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { adminApi, type AdminStudentDto } from "@/lib/api/endpoints";
 import { initials, formatAud } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,7 +15,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Search, Users, UserCheck, Clock, Eye } from "lucide-react";
+import { Search, Users, UserCheck, Clock, Eye, Trash2 } from "lucide-react";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import { flagFor, formatCountry } from "@/lib/countries";
@@ -41,6 +44,17 @@ export default function AdminStudents() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(ADMIN_PAGE_SIZE_OPTIONS[0]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<AdminStudentDto | null>(null);
+  const qc = useQueryClient();
+  const deleteStudent = useMutation({
+    mutationFn: (s: AdminStudentDto) => adminApi.deleteUser(s.id),
+    onSuccess: (_, s) => {
+      qc.invalidateQueries({ queryKey: ["admin", "students"] });
+      toast("Student deleted", { description: s.name });
+      setDeleting(null);
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
 
   // Reset to the first page after the debounced query changes.
   useEffect(() => {
@@ -172,6 +186,7 @@ export default function AdminStudents() {
                       key={s.id}
                       student={s}
                       onViewProfile={() => setSelectedStudentId(s.id)}
+                      onDelete={() => setDeleting(s)}
                     />
                   ))}
             </TableBody>
@@ -184,6 +199,17 @@ export default function AdminStudents() {
           <AdminPagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={`Delete ${deleting?.name ?? "student"}?`}
+        description="This permanently deletes the account with its enrollments, reviews and comments. Students with orders can't be deleted — suspend them instead. This can't be undone."
+        pending={deleteStudent.isPending}
+        onConfirm={async () => {
+          if (deleting) await deleteStudent.mutateAsync(deleting).catch(() => undefined);
+        }}
+      />
 
       <AdminStudentDetailDialog
         studentId={selectedStudentId}
@@ -199,9 +225,11 @@ export default function AdminStudents() {
 function StudentRow({
   student,
   onViewProfile,
+  onDelete,
 }: {
   student: AdminStudentDto;
   onViewProfile: () => void;
+  onDelete: () => void;
 }) {
   const badge = statusBadge[student.status as StatusKey] ?? { label: student.status, cls: "" };
 
@@ -240,6 +268,15 @@ function StudentRow({
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onViewProfile}>
             <Eye className="h-4 w-4" /> View profile
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-destructive hover:text-destructive"
+            onClick={onDelete}
+            aria-label={`Delete ${student.name}`}
+          >
+            <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       </TableCell>

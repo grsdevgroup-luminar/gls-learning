@@ -15,8 +15,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { Check, X, Eye, Search, FileText, Trash2 } from "lucide-react";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { Check, X, Eye, Search, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { initials } from "@/lib/format";
 import {
@@ -44,7 +43,6 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [viewingId, setViewingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => setPage(1), [q, status, pageSize]);
 
@@ -85,16 +83,6 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
-  const deleteApplication = useMutation({
-    mutationFn: (id: string) => adminApi.deleteInstructorApplication(id),
-    onSuccess: (_, id) => {
-      invalidate();
-      toast("Application deleted", { description: applications.find((a) => a.id === id)?.name });
-      setDeletingId(null);
-    },
-    onError: (err) => toast.error(getApiErrorMessage(err)),
-  });
-  const deletingApp = applications.find((a) => a.id === deletingId);
 
   return (
     <>
@@ -159,7 +147,6 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
                   }}
                   approving={approveInstructor.isPending && approveInstructor.variables === a.id}
                   onOpenReject={() => setRejectingId(a.id)}
-                  onDelete={() => setDeletingId(a.id)}
                 />
               ))
             )}
@@ -183,21 +170,6 @@ export function ApplicationsTab({ onMutated }: { onMutated: () => void }) {
         onOpenReject={(a) => {
           setViewingId(null);
           setRejectingId(a.id);
-        }}
-      />
-
-      <ConfirmDialog
-        open={!!deletingId}
-        onOpenChange={(open) => !open && setDeletingId(null)}
-        title={`Delete application${deletingApp ? ` — ${deletingApp.name}` : ""}?`}
-        description={
-          deletingApp?.status === "APPROVED"
-            ? "This permanently removes the application record and CV. The instructor's account and profile stay as they are."
-            : "This permanently removes the application and its CV. This can't be undone."
-        }
-        pending={deleteApplication.isPending}
-        onConfirm={async () => {
-          if (deletingId) await deleteApplication.mutateAsync(deletingId).catch(() => undefined);
         }}
       />
 
@@ -254,14 +226,12 @@ function ApplicationTableRow({
   onApprove,
   approving,
   onOpenReject,
-  onDelete,
 }: {
   app: InstructorApplicationDto;
   onView: () => void;
   onApprove: () => void;
   approving: boolean;
   onOpenReject: () => void;
-  onDelete: () => void;
 }) {
   return (
     <TableRow>
@@ -300,15 +270,6 @@ function ApplicationTableRow({
               </Button>
             </>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-destructive hover:text-destructive"
-            onClick={onDelete}
-            aria-label={`Delete application from ${a.name}`}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
         </div>
       </TableCell>
     </TableRow>

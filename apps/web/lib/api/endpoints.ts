@@ -356,8 +356,6 @@ export const api = {
       `/admin/instructor-applications/${id}/reject`,
       { method: "POST", body: { note } },
     ),
-  deleteInstructorApplication: (id: string) =>
-    apiFetch<{ ok: true }>(`/admin/instructor-applications/${id}`, { method: "DELETE" }),
 
   instructorNameChangeRequests: (params: Record<string, string | number | undefined> = {}) =>
     apiFetch<Paginated<InstructorNameChangeRequestDto>>(`/admin/instructor-name-change-requests${qs(params)}`),
@@ -1100,7 +1098,6 @@ export const adminApi = {
     api.adminInstructors(params),
   approveInstructorApplication: api.approveInstructorApplication,
   rejectInstructorApplication: api.rejectInstructorApplication,
-  deleteInstructorApplication: api.deleteInstructorApplication,
   instructorNameChangeRequests: (params: Record<string, string | number | undefined> = {}) => api.instructorNameChangeRequests(params),
   approveInstructorNameChange: api.approveInstructorNameChange,
   rejectInstructorNameChange: api.rejectInstructorNameChange,
