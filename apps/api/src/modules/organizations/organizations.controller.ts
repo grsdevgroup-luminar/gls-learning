@@ -1,26 +1,51 @@
-import { Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import {
   AssignOrgCourseSchema,
   CreateOrganizationSchema,
   InviteOrgMemberSchema,
+  OrgCertificateBrandingSchema,
   RemoveOrgMemberSchema,
   UpdateOrganizationSchema,
   type AssignOrgCourseInput,
   type CreateOrganizationInput,
   type InviteOrgMemberInput,
+  type OrgCertificateBrandingInput,
   type RemoveOrgMemberInput,
   type UpdateOrganizationInput,
 } from "@grslearning/shared";
 import { CurrentUser, Public, Roles, type RequestUser } from "../../common/decorators/decorators";
+import { JsonBodyGuard } from "../../common/guards/json-body.guard";
 import { ZodBody } from "../../common/utils/swagger";
 import { OrganizationsService } from "./organizations.service";
+import { OrgCertificateBrandingService } from "./org-certificate-branding.service";
 
 @ApiTags("organizations")
 @ApiBearerAuth()
 @Controller()
 export class OrganizationsController {
-  constructor(private readonly orgs: OrganizationsService) {}
+  constructor(
+    private readonly orgs: OrganizationsService,
+    private readonly certificateBranding: OrgCertificateBrandingService,
+  ) {}
+
+  @Get("organizations/:id/certificate-branding")
+  getCertificateBranding(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.certificateBranding.get(user, id);
+  }
+
+  /** Org admin (or platform admin) saves a new branding version. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseGuards(JsonBodyGuard)
+  @Put("organizations/:id/certificate-branding")
+  saveCertificateBranding(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(OrgCertificateBrandingSchema) body: OrgCertificateBrandingInput,
+  ) {
+    return this.certificateBranding.save(user, id, body);
+  }
 
   @Roles("ADMIN")
   @Post("organizations")

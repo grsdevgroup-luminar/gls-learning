@@ -7,6 +7,7 @@ import { AdminAlertsService } from "../email/admin-alerts.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { OrganizationsService } from "../organizations/organizations.service";
 import { StreamCleanupService } from "../media/stream-cleanup.service";
+import { MediaService } from "../media/media.service";
 import { MAINTENANCE_QUEUE } from "./jobs.constants";
 import { MaintenanceRepository } from "./maintenance.repository";
 import { NotificationsRepository } from "./notifications.repository";
@@ -29,6 +30,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly notifications: NotificationsService,
     private readonly organizations: OrganizationsService,
     private readonly streamCleanup: StreamCleanupService,
+    private readonly media: MediaService,
   ) {
     super();
   }
@@ -59,6 +61,9 @@ export class MaintenanceProcessor extends WorkerHost {
     }
     if (job.name === "upload-sweep") {
       return this.streamCleanup.runMaintenanceSweep();
+    }
+    if (job.name === "video-status-sync") {
+      return this.media.syncPendingUploads();
     }
     if (job.name !== "rollup") return undefined;
 

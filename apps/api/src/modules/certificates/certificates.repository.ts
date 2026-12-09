@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
+import { ISSUER_BRANDING_SELECT } from "./certificate-issuer";
 
 @Injectable()
 export class CertificatesRepository {
@@ -30,6 +31,7 @@ export class CertificatesRepository {
         courseStartDate: true,
         courseEndDate: true,
         revokedAt: true,
+        branding: ISSUER_BRANDING_SELECT,
         enrollment: {
           select: {
             userId: true,
@@ -55,6 +57,7 @@ export class CertificatesRepository {
         courseStartDate: true,
         courseEndDate: true,
         revokedAt: true,
+        branding: ISSUER_BRANDING_SELECT,
         enrollment: {
           select: {
             userId: true,
@@ -83,6 +86,7 @@ export class CertificatesRepository {
         courseStartDate: true,
         courseEndDate: true,
         revokedAt: true,
+        branding: ISSUER_BRANDING_SELECT,
         enrollment: {
           select: {
             userId: true,

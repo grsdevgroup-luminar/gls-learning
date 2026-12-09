@@ -120,6 +120,18 @@ export class MaintenanceScheduler implements OnModuleInit {
           removeOnFail: 50,
         },
       );
+      // Video processing safety net: settles uploads whose Bunny webhook
+      // never arrived (or arrived while the API was down).
+      await this.queue.add(
+        "video-status-sync",
+        {},
+        {
+          repeat: { every: 2 * 60 * 1000 },
+          jobId: "video-status-sync",
+          removeOnComplete: 50,
+          removeOnFail: 50,
+        },
+      );
       // Kick one off immediately so fresh deploys reconcile right away.
       await this.queue.add("rollup", {}, { removeOnComplete: true });
       // Ditto for FX: a repeatable's first run is one interval away, which would

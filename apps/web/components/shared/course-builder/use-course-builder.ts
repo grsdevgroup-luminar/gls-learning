@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
+import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, formatStandardName, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
 import { authoringApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { emptyQuiz, flattenQuizQuestions, MAX_QUIZ_GROUP_LABEL_LENGTH, MAX_QUIZ_OPTION_LENGTH } from "@/components/shared/quiz-editor";
@@ -16,7 +16,7 @@ import {
   type BLesson, type BSection, type BuilderLessonType,
 } from "./course-builder.types";
 
-export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string }) {  const router = useRouter();
+export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath, selfPublish = false }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string; selfPublish?: boolean }) {  const router = useRouter();
   const qc = useQueryClient();
   const backHref = basePath ?? `/${mode}/courses`;
 
@@ -573,7 +573,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
         pageContent: pageCheck.data,
         category: categoryValue,
         isoStandard:
-          isoStandard === "OTHER" ? customIsoStandard.trim() : isoStandard,
+          isoStandard === "OTHER" ? formatStandardName(customIsoStandard) : isoStandard,
         certifiedBy: certifiedBy.trim(),
         certifiedFor: certifiedFor.trim(),
         level: LEVEL_TO_API[level],
@@ -789,20 +789,29 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
       void qc.invalidateQueries({ queryKey: ["instructor", "profile"] });
       void qc.invalidateQueries({ queryKey: ["instructor-profile"] });
       void qc.invalidateQueries({ queryKey: ["admin"] });
+      // An organization course joins its org's Courses list on publish.
+      if (selfPublish) void qc.invalidateQueries({ queryKey: ["org"] });
 
-      const msg =
-        action === "publish"
+      // Organization admins publish without review: a submitted revision of
+      // their live course is applied straight away by the API.
+      const orgPublished = selfPublish && (action === "publish" || action === "review");
+      const msg = orgPublished
+        ? action === "review" ? "Changes published 🚀" : "Course published! 🚀"
+        : action === "publish"
           ? detail?.status === "PUBLISHED" ? "Changes saved" : "Course published! 🚀"
           : action === "review"
             ? "Submitted for review 📩"
             : "Draft saved";
       toast.success(msg, {
-        description:
-          action === "review"
+        description: orgPublished
+          ? "It's in your organization's Courses list and available to your learners now."
+          : action === "review"
             ? "Our team will review and publish it shortly."
             : title || "Untitled course",
       });
-      if (!courseId && action !== "review") {
+      if (orgPublished) {
+        router.push(backHref);
+      } else if (!courseId && action !== "review") {
         router.replace(`${backHref}/${id}/edit`);
       } else if (action === "review") {
         router.push(backHref);

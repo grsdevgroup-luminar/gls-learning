@@ -19,6 +19,20 @@ const levelEnum = z.enum([
 ]);
 const lessonTypeEnum = z.enum(["VIDEO", "QUIZ", "ARTICLE"]);
 
+/**
+ * Standard names use a long dash between the code and the title
+ * ("ISO 9001:2015 — Quality Management"), which keyboards can't type easily.
+ * An en dash, a long dash or "--" anywhere, or a hyphen with a space on
+ * either side, becomes " — ". A hyphen inside a word or code ("EN-1090")
+ * stays as it is, and extra spaces are collapsed.
+ */
+export function formatStandardName(value: string): string {
+  return value
+    .replace(/\s*(?:--|–|—)\s*|\s+-\s*|\s*-\s+/g, " — ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export const ISO_STANDARD_OPTIONS = [
   "ISO 9001:2015 — Quality Management",
   "ISO 14001:2015 — Environmental Management",
@@ -46,7 +60,7 @@ export const createCourseSchema = z.object({
     )
     .trim().min(1, "Description is required."),
   category: learningCategorySchema,
-  isoStandard: z.string().trim().min(1, "ISO Standard is required.").max(200, "ISO Standard cannot exceed 200 characters"),
+  isoStandard: z.string().trim().min(1, "ISO Standard is required.").max(200, "ISO Standard cannot exceed 200 characters").transform(formatStandardName),
   /** Certificate line: "certified by {certifiedBy} for Training of {certifiedFor}". */
   certifiedBy: z.string().trim().min(1, "Certified by is required.").max(CERTIFICATION_LIMITS.certifiedBy, `Certified by cannot exceed ${CERTIFICATION_LIMITS.certifiedBy} characters`),
   certifiedFor: z.string().trim().min(1, "Certified for training of is required.").max(CERTIFICATION_LIMITS.certifiedFor, `Certified for training of cannot exceed ${CERTIFICATION_LIMITS.certifiedFor} characters`),

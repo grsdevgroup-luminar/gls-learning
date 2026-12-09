@@ -198,6 +198,7 @@ export const NotificationEvent = {
   ORG_SEATS_CHANGED: "ORG_SEATS_CHANGED",
   CERTIFICATE_REVOKED: "CERTIFICATE_REVOKED",
   CERTIFICATE_RESTORED: "CERTIFICATE_RESTORED",
+  ORG_COURSE_PUBLISHED: "ORG_COURSE_PUBLISHED",
 } as const;
 export type NotificationEvent =
   (typeof NotificationEvent)[keyof typeof NotificationEvent];

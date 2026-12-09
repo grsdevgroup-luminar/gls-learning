@@ -90,6 +90,7 @@ export function toCourseSummary(row: CourseSummaryRow): CourseSummaryDto {
     status: row.status,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     visibility: row.visibility,
+    ownerOrgId: row.ownerOrgId ?? null,
     bestseller: row.bestseller,
     language: row.language,
     basePriceCents: row.basePriceCents,

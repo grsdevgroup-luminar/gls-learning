@@ -41,12 +41,17 @@ export default async function VerifyCertificatePage({
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Certificate verified</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {cert.legacy ? "This certificate was issued by the previous GRS site." : "This certificate was issued by GRS Learning."}
+                  {cert.legacy
+                    ? "This certificate was issued by the previous GRS site."
+                    : cert.issuer
+                      ? `This certificate was issued by ${cert.issuer.name} through GRS Learning.`
+                      : "This certificate was issued by GRS Learning."}
                 </p>
               </div>
               <dl className="grid gap-3 rounded-xl border border-border bg-muted/30 p-5 text-left text-sm">
                 <Row label="Awarded to" value={cert.learnerName} />
                 <Row label="Course" value={cert.courseTitle} />
+                {cert.issuer && <Row label="Issued by" value={cert.issuer.name} />}
                 {cert.legacy && (
                   <>
                     <Row label="Course number" value={cert.courseNumber} />

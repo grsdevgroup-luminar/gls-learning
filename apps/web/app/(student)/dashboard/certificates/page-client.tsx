@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { CertificateIssuerDto } from '@grslearning/shared';
 import { toast } from 'sonner';
 import { apiFetch, downloadFile } from '@/lib/api/client';
 import { getApiErrorMessage } from '@/lib/api/errors';
@@ -48,6 +49,7 @@ interface CertificateDto {
   isoStandard: string;
   certifiedBy?: string;
   certifiedFor?: string;
+  issuer?: CertificateIssuerDto | null;
   pdfUrl: string | null;
   issuedAt: string;
   courseId: string;
@@ -423,6 +425,7 @@ function templateData(cert: CertificateDto) {
     verificationUrl: certificateVerificationUrl(cert.serial),
     certifiedBy: cert.certifiedBy,
     certifiedFor: cert.certifiedFor,
+    issuer: cert.issuer ?? null,
   };
 }
 

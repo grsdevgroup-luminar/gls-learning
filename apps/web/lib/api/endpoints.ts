@@ -56,6 +56,8 @@ import type {
   CreateOrganizationInput,
   CreateOrganizationResultDto,
   OrganizationDto,
+  OrgCertificateBrandingInput,
+  OrgCertificateBrandingStateDto,
   Paginated,
   PlaybackDto,
   QuizAttemptInput,
@@ -724,8 +726,17 @@ export const orgApi = {
       courseUploadEnabled: boolean;
       courseLimit: number;
       courseMinutesLimit: number;
+      customCertificatesEnabled: boolean;
     }>,
   ) => apiFetch<OrganizationDto>(`/organizations/${orgId}`, { method: "PATCH", body }),
+  certificateBranding: (idOrSlug: string) =>
+    apiFetch<OrgCertificateBrandingStateDto>(`/organizations/${idOrSlug}/certificate-branding`),
+  /** Live immediately for newly issued certificates of the org's own courses. */
+  saveCertificateBranding: (idOrSlug: string, body: OrgCertificateBrandingInput) =>
+    apiFetch<OrgCertificateBrandingStateDto>(`/organizations/${idOrSlug}/certificate-branding`, {
+      method: "PUT",
+      body,
+    }),
   invite: (orgId: string, email: string) =>
     apiFetch<{ id: string; token: string; email: string }>(
       `/organizations/${orgId}/invite`,

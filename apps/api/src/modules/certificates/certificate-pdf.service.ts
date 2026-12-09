@@ -85,6 +85,18 @@ export class CertificatePdfService implements OnModuleDestroy {
             }
           ).document.fonts.ready,
       );
+      // Background, logo, signature and watermark must be decoded before
+      // printing (domcontentloaded doesn't wait for images).
+      await page.evaluate(async () => {
+        const doc = (globalThis as unknown as {
+          document: { querySelectorAll(s: string): ArrayLike<{ decode(): Promise<void> }> };
+        }).document;
+        await Promise.all(
+          Array.from(doc.querySelectorAll(".certificate-template img")).map((img) =>
+            img.decode().catch(() => undefined),
+          ),
+        );
+      });
       await page.emulateMedia({ media: "print" });
 
       return Buffer.from(

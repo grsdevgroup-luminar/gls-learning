@@ -85,6 +85,7 @@ export default async function CertificatePrintPage({
             verificationUrl: certificateVerificationUrl(cert.serial),
             certifiedBy: cert.certifiedBy,
             certifiedFor: cert.certifiedFor,
+            issuer: cert.issuer,
           }}
         />
       </div>

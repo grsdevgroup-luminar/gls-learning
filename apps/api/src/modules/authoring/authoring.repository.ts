@@ -26,6 +26,7 @@ export class AuthoringRepository {
         archivedAt: true,
         visibility: true,
         revisionOfId: true,
+        ownerOrgId: true,
         // The rest are only read to diff against an admin's edit for the
         // "what changed" notification (see AuthoringService.diffCourseFields)
         // — cheap to carry along on this single primary-key lookup, which
@@ -76,8 +77,12 @@ export class AuthoringRepository {
 
   /** How many orgs a course is currently assigned to — used to block
    *  unpublishing or un-privatizing a course that's actively in use by an org. */
-  countOrgAssignments(courseId: string) {
-    return this.prisma.courseOrgAssignment.count({ where: { courseId } });
+  /** `exceptOrgId` skips the owning org's own assignment of an org course,
+   *  which publishing manages automatically. */
+  countOrgAssignments(courseId: string, exceptOrgId?: string | null) {
+    return this.prisma.courseOrgAssignment.count({
+      where: { courseId, ...(exceptOrgId ? { orgId: { not: exceptOrgId } } : {}) },
+    });
   }
 
   countDeliveryPartnerAssignments(courseId: string) {
@@ -220,6 +225,9 @@ export class AuthoringRepository {
     publishedAt: Date | undefined,
     isFirstPublish: boolean,
     instructorUserId: string | undefined,
+    /** An organization's own course: always private, and published = given
+     *  to that organization (its admin's course list and its learners). */
+    ownerOrgId: string | null = null,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.course.update({
@@ -227,8 +235,18 @@ export class AuthoringRepository {
         data: {
           status,
           publishedAt,
+          ...(ownerOrgId ? { visibility: "PRIVATE" as const } : {}),
         },
       });
+      if (ownerOrgId && status === "PUBLISHED") {
+        await tx.courseOrgAssignment.upsert({
+          where: { courseId_orgId: { courseId: id, orgId: ownerOrgId } },
+          create: { courseId: id, orgId: ownerOrgId },
+          update: {},
+        });
+      } else if (ownerOrgId) {
+        await tx.courseOrgAssignment.deleteMany({ where: { courseId: id, orgId: ownerOrgId } });
+      }
       if (isFirstPublish && instructorUserId) {
         await tx.instructorProfile.updateMany({
           where: { userId: instructorUserId },

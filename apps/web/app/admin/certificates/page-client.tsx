@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { formatStandardName } from "@grslearning/shared";
 import { apiFetch } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -52,7 +53,7 @@ const empty: CertificateFields = {
 
 const textFields: { name: keyof CertificateFields; label: string; placeholder: string }[] = [
   { name: "learnerName", label: "Certificate holder", placeholder: "Full name as printed" },
-  { name: "standard", label: "Standard", placeholder: "Standard and title as printed" },
+  { name: "standard", label: "Standard", placeholder: "e.g. ISO 9001:2015 - Quality Management" },
   { name: "serial", label: "Certificate Number", placeholder: "Certificate Number as printed" },
   { name: "uniqueId", label: "Unique ID", placeholder: "Unique ID as printed" },
   { name: "courseNumber", label: "Course Number", placeholder: "Course Number as printed" },
@@ -116,7 +117,16 @@ function CertificateFieldsGrid({
       {textFields.map(({ name, label, placeholder }) => (
         <label key={name} htmlFor={`${idPrefix}-${name}`} className="min-w-0 space-y-1 text-sm">
           <span>{label}</span>
-          <Input id={`${idPrefix}-${name}`} value={form[name]} onChange={(event) => onChange(name, event.target.value)} placeholder={placeholder} maxLength={300} required />
+          <Input
+            id={`${idPrefix}-${name}`}
+            value={form[name]}
+            onChange={(event) => onChange(name, event.target.value)}
+            // Standard: "ISO 9001:2015 - Quality" → "ISO 9001:2015 — Quality"
+            onBlur={name === "standard" ? (event) => onChange(name, formatStandardName(event.target.value)) : undefined}
+            placeholder={placeholder}
+            maxLength={300}
+            required
+          />
         </label>
       ))}
       {dateFields.map(([name, label]) => (

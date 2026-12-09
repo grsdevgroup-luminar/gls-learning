@@ -5,12 +5,19 @@ import * as tus from "tus-js-client";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/shared/meter";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   UploadCloud,
   Film,
   CheckCircle2,
-  ShieldCheck,
   RefreshCw,
   AlertCircle,
+  Loader2,
   Pause,
   Play,
   Trash2,
@@ -69,11 +76,25 @@ export interface CommittedVideo {
   label?: string;
 }
 
+/** Anything not yet settled (incl. UPLOADING right after the bytes land) is
+ *  "processing", so the builder keeps checking until Bunny decides. */
 function encodingFromStatus(status: UploadStatus): EncodingPhase {
   if (status === "READY") return "playable";
-  if (status === "FAILED") return "failed";
-  if (status === "PROCESSING") return "processing";
-  return "unknown";
+  if (status === "FAILED" || status === "ABANDONED") return "failed";
+  return "processing";
+}
+
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+}
+
+function formatEta(seconds: number): string {
+  if (seconds < 60) return "under a minute left";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h ${minutes % 60} min left`;
 }
 
 function isDiscardNotFound(err: unknown): boolean {
@@ -137,7 +158,20 @@ export function VideoUpload({
   const [transport, setTransport] = useState<TransportPhase>(
     initiallyUploaded ? "uploaded" : "idle",
   );
-  const [encoding, setEncoding] = useState<EncodingPhase>("unknown");
+  // A saved video with no upload record predates upload tracking and plays
+  // as is; anything else is checked with the server before it says "ready".
+  const [encoding, setEncoding] = useState<EncodingPhase>(
+    initiallyUploaded && !initialUploadId ? "playable" : "unknown",
+  );
+  const [encodeProgress, setEncodeProgress] = useState<number | null>(null);
+  const [hasPreview, setHasPreview] = useState(false);
+  const [preview, setPreview] = useState<{ open: boolean; url: string | null; loading: boolean }>({
+    open: false,
+    url: null,
+    loading: false,
+  });
+  const [transfer, setTransfer] = useState<{ rate: number; eta: number } | null>(null);
+  const transferSampleRef = useRef<{ at: number; bytes: number; rate: number } | null>(null);
   const [progress, setProgress] = useState(initiallyUploaded ? 100 : 0);
   const [name, setName] = useState(
     initiallyUploaded ? (committedVideo?.label ?? "Uploaded video") : "",
@@ -181,6 +215,8 @@ export function VideoUpload({
             if (!mountedRef.current) return;
             const next = encodingFromStatus(status.status);
             setEncoding(next);
+            setEncodeProgress(status.encodeProgress);
+            setHasPreview(!!status.previewUrl);
             if (next === "playable" || next === "failed") {
               stopEncodingPoll();
               if (next === "failed" && status.failureReason) {
@@ -279,6 +315,8 @@ export function VideoUpload({
         if (!mountedRef.current) return;
         const next = encodingFromStatus(status.status);
         setEncoding(next);
+        setEncodeProgress(status.encodeProgress);
+        setHasPreview(!!status.previewUrl);
         if (next === "processing") pollEncodingStatus(initialUploadId);
         if (next === "failed" && status.failureReason) {
           setError(status.failureReason);
@@ -330,6 +368,8 @@ export function VideoUpload({
   }
 
   async function startTusUpload(file: File, resumeDraft?: VideoUploadDraft | null) {
+    transferSampleRef.current = null;
+    setTransfer(null);
     const durationSecPromise = readVideoDurationSec(file);
     const fingerprint = videoFileFingerprint(file);
 
@@ -389,6 +429,17 @@ export function VideoUpload({
           setTransport((t) => (t === "retrying" ? "uploading" : t));
           if (bytesTotal > 0) {
             setProgress((bytesUploaded / bytesTotal) * 100);
+          }
+          // Smoothed speed and time left, sampled at most twice a second.
+          const now = Date.now();
+          const last = transferSampleRef.current;
+          if (!last || bytesUploaded < last.bytes) {
+            transferSampleRef.current = { at: now, bytes: bytesUploaded, rate: 0 };
+          } else if (now - last.at >= 500) {
+            const instant = ((bytesUploaded - last.bytes) * 1000) / (now - last.at);
+            const rate = last.rate ? last.rate * 0.7 + instant * 0.3 : instant;
+            transferSampleRef.current = { at: now, bytes: bytesUploaded, rate };
+            if (rate > 0) setTransfer({ rate, eta: (bytesTotal - bytesUploaded) / rate });
           }
         },
         onShouldRetry: (err) => {
@@ -545,6 +596,22 @@ export function VideoUpload({
     setError("");
   }
 
+  /** Fresh signed link each time, so a preview never opens an expired URL. */
+  async function openPreview() {
+    const uploadId = uploadIdRef.current;
+    if (!uploadId) return;
+    setPreview({ open: true, url: null, loading: true });
+    try {
+      const status = await authoringApi.getUploadStatus(uploadId);
+      if (!mountedRef.current) return;
+      setPreview({ open: true, url: status.previewUrl, loading: false });
+    } catch (e) {
+      if (!mountedRef.current) return;
+      setPreview({ open: false, url: null, loading: false });
+      toast.error(getApiErrorMessage(e));
+    }
+  }
+
   function beginReplace() {
     stopEncodingPoll();
     onReplaceRequested?.();
@@ -621,45 +688,108 @@ export function VideoUpload({
   );
 
   if (transport === "uploaded") {
-    const encodingNote =
+    const processing = encoding === "processing" || encoding === "unknown";
+    const badge =
       encoding === "playable"
-        ? "Ready for playback after you save the course"
+        ? { label: "Ready", className: "bg-success/10 text-success" }
         : encoding === "failed"
-          ? "The video could not be processed"
+          ? { label: "Failed", className: "bg-destructive/10 text-destructive" }
           : encoding === "processing"
-            ? "Uploaded — processing, playable shortly"
-            : "Uploaded — processing will begin shortly";
+            ? { label: "Processing", className: "bg-warning/15 text-warning" }
+            : { label: "Checking", className: "bg-muted text-muted-foreground" };
+    const percent = encoding === "processing" && encodeProgress ? encodeProgress : null;
 
     return (
-      <div className={cn("flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3", compact && "p-2.5")}>
-        <div className="brand-gradient grid h-12 w-16 shrink-0 place-items-center rounded-md text-white">
-          <Film className="h-5 w-5" />
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3",
+          encoding === "failed" && "border-destructive/40 bg-destructive/5",
+          compact && "p-2.5",
+        )}
+        aria-live="polite"
+      >
+        <div
+          className={cn(
+            "grid h-12 w-16 shrink-0 place-items-center rounded-md",
+            encoding === "playable" && "brand-gradient text-white",
+            encoding === "failed" && "bg-destructive/10 text-destructive",
+            processing && "bg-primary/10 text-primary",
+          )}
+        >
+          {encoding === "playable" ? (
+            <Film className="h-5 w-5" />
+          ) : encoding === "failed" ? (
+            <AlertCircle className="h-5 w-5" />
+          ) : (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{name}</span>
-            <CheckCircle2
-              className={cn(
-                "h-4 w-4 shrink-0",
-                encoding === "failed" ? "text-destructive" : "text-success",
-              )}
-            />
+            <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide", badge.className)}>
+              {badge.label}
+            </span>
           </div>
-          <p
-            className={cn(
-              "mt-1 flex items-center gap-1 text-[11px]",
-              encoding === "failed" ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
-            <ShieldCheck className="h-3 w-3" /> {encodingNote}
-          </p>
-          {encoding === "failed" && error && (
-            <p className="mt-0.5 text-[11px] text-destructive">{error}</p>
+          {processing ? (
+            <div className="mt-1.5 space-y-1">
+              {percent !== null ? (
+                <Meter value={percent} height={5} />
+              ) : (
+                <div className="video-processing-bar" role="progressbar" aria-label="Processing video" />
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                {encoding === "unknown"
+                  ? "Checking the video's status…"
+                  : `Processing video${percent !== null ? ` · ${percent}%` : "…"} You can save and leave this page; processing continues.`}
+              </p>
+            </div>
+          ) : encoding === "playable" ? (
+            <p className="mt-1 flex items-center gap-1 text-[11px] text-success">
+              <CheckCircle2 className="h-3 w-3" /> Ready to play
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-destructive">
+              This video couldn&apos;t be processed{error ? `: ${error}` : "."} Upload it again or choose another file.
+            </p>
           )}
         </div>
-        <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={beginReplace}>
-          <RefreshCw className="h-4 w-4" /> Replace
-        </Button>
+        <div className="flex w-full shrink-0 flex-wrap gap-1 sm:w-auto">
+          {encoding === "playable" && hasPreview && (
+            <Button variant="ghost" size="sm" onClick={() => void openPreview()}>
+              <Play className="h-4 w-4" /> Preview
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={beginReplace}>
+            <RefreshCw className="h-4 w-4" /> {encoding === "failed" ? "Upload again" : "Replace"}
+          </Button>
+        </div>
+        <Dialog
+          open={preview.open}
+          onOpenChange={(open) => setPreview((p) => (open ? p : { open: false, url: null, loading: false }))}
+        >
+          <DialogContent className="sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle className="truncate">{name}</DialogTitle>
+              <DialogDescription>Preview of the processed video, as learners will see it.</DialogDescription>
+            </DialogHeader>
+            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
+              {preview.url ? (
+                <iframe
+                  src={preview.url}
+                  title={`Preview of ${name}`}
+                  className="absolute inset-0 h-full w-full"
+                  allow="accelerometer; gyroscope; encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                />
+              ) : (
+                <div className="absolute inset-0 grid place-items-center text-white/70">
+                  {preview.loading ? <Loader2 className="h-6 w-6 animate-spin" /> : "Preview isn't available right now."}
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
@@ -712,8 +842,11 @@ export function VideoUpload({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Meter value={progress} height={6} />
-              <span className="w-auto shrink-0 text-right text-xs text-muted-foreground sm:w-32">
+              <span className="w-auto shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:w-auto">
                 {Math.round(progress)}% · {transportLabel()}
+                {transport === "uploading" && transfer && (
+                  <> · {formatRate(transfer.rate)} · {formatEta(transfer.eta)}</>
+                )}
               </span>
             </div>
             {transport === "paused" && pendingDraft && (

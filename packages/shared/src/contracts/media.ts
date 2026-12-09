@@ -46,7 +46,23 @@ export interface UploadStatusDto {
   status: UploadStatus;
   failureReason: string | null;
   readyAt: string | null;
+  /** Bunny's processing progress (0–100) while PROCESSING; null otherwise or
+   *  when the video service couldn't be asked. */
+  encodeProgress: number | null;
+  /** Short-lived signed embed URL so the author can preview a READY video. */
+  previewUrl: string | null;
 }
+
+/** A lesson video's processing state, for the course builder. */
+export interface LessonVideoStatusDto {
+  /** Null for videos attached before upload tracking (treated as ready). */
+  uploadId: string | null;
+  status: UploadStatus | null;
+  failureReason: string | null;
+}
+
+/** What a learner's player can do with a lesson's video. */
+export type LessonVideoState = "ready" | "processing" | "failed" | "missing";
 
 /** Returned after the client reports tus byte completion (Phase 2). */
 export interface UploadCompleteDto {
@@ -59,6 +75,11 @@ export interface PlaybackDto {
   lessonId: string;
   type: LessonType;
   ready: boolean;
+  /** Why a VIDEO lesson isn't playable yet ("ready" for playable videos and
+   *  non-video lessons). Optional for older API responses. */
+  videoState?: LessonVideoState;
+  /** Failure reason, shown only to the course's instructor and admins. */
+  failureReason?: string | null;
   /** Short-lived, token-signed Bunny Stream embed URL. Null unless ready. */
   iframeUrl: string | null;
   /** Article body for ARTICLE lessons. */

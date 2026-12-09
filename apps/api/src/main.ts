@@ -4,6 +4,7 @@ import { NestFactory } from "@nestjs/core";
 import { Logger, type LoggerService } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import cookieParser from "cookie-parser";
+import { json, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import type { Env } from "./config/env";
@@ -38,6 +39,17 @@ async function bootstrap(): Promise<void> {
   // consumed by a separate frontend origin (WEB_ORIGIN), so relax it there.
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cookieParser());
+  // Certificate branding carries up to three ~60 KB data: URL images (logo,
+  // signature, watermark), over Nest's 100 KB default JSON limit. Parse just
+  // this route with a larger cap; the global parser then skips the parsed body.
+  // Wrapped, not passed directly: Nest skips installing its global JSON parser
+  // when a middleware *named* "jsonParser" is already registered, which would
+  // leave every other route (login included) with no request body.
+  const brandingJsonParser = json({ limit: "512kb" });
+  app.use(
+    /^\/api\/organizations\/[^/]+\/certificate-branding$/,
+    (req: Request, res: Response, next: NextFunction) => brandingJsonParser(req, res, next),
+  );
   app.enableCors({
     origin: config.get("WEB_ORIGIN", { infer: true }),
     credentials: true,

@@ -83,13 +83,59 @@ export function CheckoutSkeleton() {
   );
 }
 
+/** Learning page while the course loads: same frame as the real page (top
+ *  bar, player, lesson details, curriculum), so content fills in where it
+ *  will appear. Used both for the route and for the client data fetch. */
 export function LearningSkeleton() {
   return (
-    <div className="min-h-screen bg-background p-4 md:p-6">
-      <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="space-y-5"><Skeleton className="aspect-video w-full rounded-xl" /><Skeleton className="h-8 w-3/5" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div>
-        <div className="space-y-3 rounded-xl border p-4"><Skeleton className="h-6 w-1/2" />{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-12 w-full" />)}</div>
+    <div className="flex min-h-screen flex-col bg-background lg:h-screen lg:overflow-hidden" role="status" aria-label="Loading course">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
+        <Skeleton className="size-8 rounded-lg" />
+        <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
+        <Skeleton className="h-4 w-48 max-w-[40vw]" />
+        <div className="ml-auto flex items-center gap-2">
+          <Skeleton className="hidden h-2 w-32 rounded-full md:block" />
+          <Skeleton className="size-8 rounded-full" />
+        </div>
       </div>
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-5 p-1 lg:p-3">
+          <div className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-xl bg-muted">
+            <div className="absolute inset-0 animate-pulse bg-muted" />
+            <div className="relative flex flex-col items-center gap-3 text-muted-foreground">
+              <span className="size-10 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary motion-reduce:animate-none" />
+              <span className="text-sm font-medium">Preparing your course…</span>
+            </div>
+          </div>
+          <div className="space-y-3 px-3 md:px-3">
+            <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-7 w-3/5" />
+            <div className="flex gap-2 pt-2">
+              <Skeleton className="h-9 w-24" />
+              <Skeleton className="h-9 w-24" />
+            </div>
+            <Skeleton className="mt-4 h-4 w-full" />
+            <Skeleton className="h-4 w-4/5" />
+          </div>
+        </div>
+        <div className="hidden space-y-4 border-l p-4 lg:block">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-2 w-full rounded-full" />
+          {[4, 3].map((rows, section) => (
+            <div key={section} className="space-y-2 pt-2">
+              <Skeleton className="h-4 w-1/2" />
+              {Array.from({ length: rows }).map((_, index) => (
+                <div key={index} className="flex items-center gap-3 rounded-lg p-2">
+                  <Skeleton className="size-5 shrink-0 rounded-full" />
+                  <Skeleton className="h-4 flex-1" />
+                  <Skeleton className="h-3 w-8" />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <span className="sr-only">Loading course…</span>
     </div>
   );
 }

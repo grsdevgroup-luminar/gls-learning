@@ -5,9 +5,12 @@ import { ArrowLeft, Check, Loader2, Rocket, Save } from "lucide-react";
 
 type SaveAction = "draft" | "publish" | "review";
 
-export function CourseBuilderHeader({ courseId, mode, totalLessons, sectionCount, saving, savingAction, published, onBack, onSave, approvalMode = false, onApprove, approving = false }: {
+export function CourseBuilderHeader({ courseId, mode, totalLessons, sectionCount, saving, savingAction, published, onBack, onSave, approvalMode = false, onApprove, approving = false, selfPublish = false, revisionMode = false }: {
   courseId?: string;
   mode: "admin" | "instructor";
+  /** Organization admins publish their own courses without GRS review. */
+  selfPublish?: boolean;
+  revisionMode?: boolean;
   totalLessons: number;
   sectionCount: number;
   saving: boolean;
@@ -34,9 +37,18 @@ export function CourseBuilderHeader({ courseId, mode, totalLessons, sectionCount
             <Button type="button" variant="outline" onClick={() => onSave("draft")} disabled={saving}>
               {savingAction === "draft" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Save draft
             </Button>
-            <Button type="button" onClick={() => onSave("review")} disabled={saving}>
-              {savingAction === "review" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Rocket className="mr-2 h-4 w-4" />} Submit for review
-            </Button>
+            {selfPublish ? (
+              // A live course is edited as a revision; submitting it applies
+              // the changes immediately for organization courses.
+              <Button type="button" onClick={() => onSave(revisionMode ? "review" : "publish")} disabled={saving}>
+                {savingAction === (revisionMode ? "review" : "publish") ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Rocket className="mr-2 h-4 w-4" />}
+                {revisionMode ? "Publish changes" : "Publish"}
+              </Button>
+            ) : (
+              <Button type="button" onClick={() => onSave("review")} disabled={saving}>
+                {savingAction === "review" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Rocket className="mr-2 h-4 w-4" />} Submit for review
+              </Button>
+            )}
           </>
         ) : approvalMode ? (
           <Button onClick={onApprove} disabled={saving || approving || !onApprove}>

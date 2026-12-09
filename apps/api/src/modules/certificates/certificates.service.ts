@@ -5,6 +5,7 @@ import { CertificatesRepository } from "./certificates.repository";
 import { apiBaseUrl, certificateVerifyUrl } from "../../common/utils/urls";
 import type { Env } from "../../config/env";
 import { CertificatePdfService } from "./certificate-pdf.service";
+import { toIssuer } from "./certificate-issuer";
 
 @Injectable()
 export class CertificatesService {
@@ -49,6 +50,7 @@ export class CertificatesService {
         isoStandard: legacy.standard,
         certifiedBy: "",
         certifiedFor: "",
+        issuer: null,
         verificationUrl: certificateVerifyUrl(
           this.config.get("FRONTEND_URL", { infer: true }),
           legacy.serial,
@@ -73,6 +75,7 @@ export class CertificatesService {
       isoStandard: cert.enrollment.course.isoStandard,
       certifiedBy: cert.enrollment.course.certifiedBy,
       certifiedFor: cert.enrollment.course.certifiedFor,
+      issuer: toIssuer(cert.branding),
       issuedAt: cert.issuedAt.toISOString(),
     };
   }

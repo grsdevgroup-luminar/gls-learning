@@ -21,6 +21,7 @@ export function CourseUploadDialog({ org }: { org: OrganizationDto }) {
   const [enabled, setEnabled] = useState(org.courseUploadEnabled);
   const [courseLimit, setCourseLimit] = useState(String(org.courseLimit));
   const [minutesLimit, setMinutesLimit] = useState(String(org.courseMinutesLimit));
+  const [customCertificates, setCustomCertificates] = useState(org.customCertificatesEnabled);
   const usage = org.courseUsage ?? { courses: 0, publishedCourses: 0, minutes: 0 };
 
   const save = useMutation({
@@ -29,10 +30,11 @@ export function CourseUploadDialog({ org }: { org: OrganizationDto }) {
         courseUploadEnabled: enabled,
         courseLimit: Math.max(0, parseInt(courseLimit) || 0),
         courseMinutesLimit: Math.max(0, parseInt(minutesLimit) || 0),
+        customCertificatesEnabled: customCertificates,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-organizations"] });
-      toast.success(`${org.name} course uploads updated`);
+      toast.success(`${org.name} settings updated`);
       setOpen(false);
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -68,6 +70,16 @@ export function CourseUploadDialog({ org }: { org: OrganizationDto }) {
               <Input type="number" min={0} value={minutesLimit} onChange={(e) => setMinutesLimit(e.target.value)} />
               <p className="text-xs text-muted-foreground">{usage.minutes} minutes used</p>
             </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div>
+              <Label className="text-sm">Custom certificates</Label>
+              <p className="text-xs text-muted-foreground">
+                Certificates for this organization&apos;s own courses use its logo, signatory and
+                contact details. They stay verifiable on GRS Learning.
+              </p>
+            </div>
+            <Switch aria-label="Custom certificates" checked={customCertificates} onCheckedChange={setCustomCertificates} />
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
