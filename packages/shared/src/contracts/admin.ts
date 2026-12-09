@@ -109,6 +109,8 @@ export interface AdminStudentDto {
   totalSpentCents: number;
   enrollments: number;
   joinedAt: string;
+  /** Admin-suspended: can't sign in or make authenticated requests. */
+  suspended: boolean;
 }
 
 /** Admin-safe detail view for a student. Intentionally excludes credentials,

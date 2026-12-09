@@ -198,6 +198,7 @@ describe("EnrollmentService org-suspension gating", () => {
           lastActivityAt: new Date(),
           completedAt: null,
           course: {
+            createdAt: new Date(),
             updatedAt: new Date(),
             id: courseId,
             slug: "course",
@@ -265,6 +266,7 @@ describe("EnrollmentService org-suspension gating", () => {
           lastActivityAt: new Date(),
           completedAt: null,
           course: {
+            createdAt: new Date(),
             updatedAt: new Date(),
             id: courseId,
             slug: "course",

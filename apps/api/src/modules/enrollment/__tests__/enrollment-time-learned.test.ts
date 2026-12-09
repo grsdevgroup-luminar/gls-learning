@@ -108,6 +108,7 @@ function enrollmentRow(
       subtitle: "",
       category: "Dev",
       isoStandard: "ISO-1",
+      createdAt: now,
       updatedAt: now,
       level: "BEGINNER",
       thumbnail: "",

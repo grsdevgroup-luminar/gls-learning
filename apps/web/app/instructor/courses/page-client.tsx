@@ -149,6 +149,7 @@ function CourseCard({
           </span>
           {course.ratingAvg > 0 && <Stars rating={course.ratingAvg} size={11} showValue />}
           <span>{formatAud(course.basePriceCents / 100).replace(".00", "")} base price</span>
+          <span>Added {new Date(course.createdAt).toLocaleDateString()}</span>
           <span>Updated {relativeDate(course.updatedAt)}</span>
         </div>
       </div>

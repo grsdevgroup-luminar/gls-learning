@@ -285,6 +285,19 @@ export class AdminRepository {
   }
 
   // ── user management ───────────────────────────────────────────────────────
+  /** Suspending also revokes every refresh token so open sessions end as
+   *  soon as their short-lived access token expires (the JWT strategy rejects
+   *  suspended users on the very next request anyway). */
+  setUserSuspended(userId: string, suspended: boolean) {
+    return this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { suspendedAt: suspended ? new Date() : null },
+      }),
+      ...(suspended ? [this.prisma.refreshToken.deleteMany({ where: { userId } })] : []),
+    ]);
+  }
+
   findUser(userId: string) {
     return this.prisma.user.findUnique({ where: { id: userId } });
   }

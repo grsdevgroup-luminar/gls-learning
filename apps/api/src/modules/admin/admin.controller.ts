@@ -156,6 +156,16 @@ export class AdminController {
   }
 
   // users
+  @Post("users/:id/suspend")
+  suspendUser(@Param("id") id: string) {
+    return this.admin.setUserSuspended(id, true);
+  }
+
+  @Post("users/:id/unsuspend")
+  unsuspendUser(@Param("id") id: string) {
+    return this.admin.setUserSuspended(id, false);
+  }
+
   @Delete("users/:id")
   deleteUser(@Param("id") id: string) {
     return this.admin.deleteUser(id);

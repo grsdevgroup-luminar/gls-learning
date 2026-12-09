@@ -97,6 +97,7 @@ export default function OrgAuthoring() {
                 <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-muted-foreground">
                   <span>{c.lessonCount ?? 0} lessons</span>
                   <span>{formatDuration(c.durationSec ?? 0)}</span>
+                  <span>Added {new Date(c.createdAt).toLocaleDateString()}</span>
                   <span>Updated {relativeDate(c.updatedAt)}</span>
                 </div>
               </div>
