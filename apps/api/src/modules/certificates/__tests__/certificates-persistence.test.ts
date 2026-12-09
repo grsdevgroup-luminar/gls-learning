@@ -117,8 +117,27 @@ describe("CertificatesService persistence after progress changes", () => {
       courseEndDate: certRow.enrollment.completedAt.toISOString(),
       verificationUrl: `https://app.example/verify/${certRow.serial}`,
       isoStandard: certRow.enrollment.course.isoStandard,
+      issuer: null,
       issuedAt: issuedAt.toISOString(),
     });
+  });
+
+  it("returns the organization branding the certificate was issued with", async () => {
+    const branding = {
+      issuerName: "Acme Safety Institute",
+      logo: "data:image/webp;base64,AAAA",
+      signature: "data:image/png;base64,BBBB",
+      signatoryName: "Jane Doe",
+      signatoryTitle: "Head of Training",
+      address: "1 Main St",
+      phone: "",
+      email: "training@acme.io",
+      website: "",
+    };
+    const { service } = makeService({ findBySerial: vi.fn().mockResolvedValue({ ...certRow, branding }) });
+    const result = await service.verify(certRow.serial);
+    const { issuerName, ...rest } = branding;
+    expect(result.issuer).toEqual({ name: issuerName, ...rest });
   });
 
   it("accepts previously issued Unique ID links and returns the certificate-number URL", async () => {

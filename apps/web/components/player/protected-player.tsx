@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api/endpoints';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { gradientFor } from '@/lib/format';
-import { AlertTriangle, Clock } from 'lucide-react';
+import { AlertTriangle, Clock, Loader2, VideoOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearPosition, readPosition, writePosition } from '@/lib/playback-position';
 import { connectBunnyPlayer } from '@/lib/bunny-player';
@@ -27,6 +27,9 @@ const MAX_HEARTBEAT_SEC = 30;
 // network blip or remount never swaps the iframe src (which would restart the
 // video) while the token is still comfortably valid.
 const PLAYBACK_STALE_MS = 60 * 60 * 1000;
+// While a video is still processing, check again on this cadence so it starts
+// playing here on its own once it's ready — no refresh needed.
+const PROCESSING_RECHECK_MS = 20_000;
 
 // Renders whatever the lesson actually is (video / article / not-yet-uploaded)
 // against the real, enrollment-gated `/lessons/:id/playback` endpoint. Video
@@ -65,6 +68,8 @@ export function ProtectedPlayer({
     staleTime: PLAYBACK_STALE_MS,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      query.state.data?.videoState === 'processing' ? PROCESSING_RECHECK_MS : false,
   });
 
   // Nothing prefetches the playback query, so `ready` is only ever true after a
@@ -197,14 +202,7 @@ export function ProtectedPlayer({
   }
 
   if (!data?.ready || !data.iframeUrl) {
-    return (
-      <Frame seed={seed}>
-        <Clock className="h-8 w-8 text-white/70" />
-        <p className="mt-2 max-w-xs text-center text-sm text-white/80">
-          This video isn&apos;t available yet — check back shortly.
-        </p>
-      </Frame>
-    );
+    return <VideoUnavailable seed={seed} state={data?.videoState} failureReason={data?.failureReason} />;
   }
 
   // The signed URL always carries a query string, so `&` is safe here.
@@ -232,6 +230,53 @@ export function ProtectedPlayer({
 
       <Watermark text={watermark} />
     </div>
+  );
+}
+
+/** Why the video can't play, in words a learner can act on. */
+function VideoUnavailable({
+  seed,
+  state,
+  failureReason,
+}: {
+  seed: string;
+  state?: 'ready' | 'processing' | 'failed' | 'missing';
+  failureReason?: string | null;
+}) {
+  const content =
+    state === 'processing'
+      ? {
+          icon: <Loader2 className="h-8 w-8 animate-spin text-white/80" />,
+          title: 'This video is being prepared',
+          body: 'It will start here automatically when it\'s ready, usually within a few minutes.',
+        }
+      : state === 'failed'
+        ? {
+            icon: <AlertTriangle className="h-8 w-8 text-white/80" />,
+            title: 'This video isn\'t available',
+            body: failureReason
+              ? `Processing failed: ${failureReason}. Upload the video again in the course editor.`
+              : 'The course team has to upload it again. Please check back later.',
+          }
+        : state === 'missing'
+          ? {
+              icon: <VideoOff className="h-8 w-8 text-white/80" />,
+              title: 'No video yet',
+              body: 'A video hasn\'t been added to this lesson yet.',
+            }
+          : {
+              icon: <Clock className="h-8 w-8 text-white/70" />,
+              title: 'This video isn\'t available yet',
+              body: 'Please check back shortly.',
+            };
+  return (
+    <Frame seed={seed}>
+      <div className="flex max-w-sm flex-col items-center rounded-xl bg-black/35 px-6 py-5 text-center backdrop-blur-sm" role="status" aria-live="polite">
+        {content.icon}
+        <p className="mt-3 text-sm font-semibold text-white">{content.title}</p>
+        <p className="mt-1 text-xs leading-relaxed text-white/80">{content.body}</p>
+      </div>
+    </Frame>
   );
 }
 

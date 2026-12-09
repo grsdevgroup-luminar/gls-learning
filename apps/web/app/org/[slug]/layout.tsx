@@ -34,6 +34,9 @@ export default async function OrgLayout({
     ...(org?.courseUploadEnabled
       ? [{ href: `/org/${slug}/authoring`, label: "My Courses", icon: "GraduationCap" } satisfies NavItem]
       : []),
+    ...(org?.customCertificatesEnabled
+      ? [{ href: `/org/${slug}/certificates`, label: "Certificates", icon: "Award" } satisfies NavItem]
+      : []),
     { href: `/org/${slug}/members`, label: "Members", icon: "Users" },
     { href: `/org/${slug}/account`, label: "Account", icon: "Settings" },
   ];

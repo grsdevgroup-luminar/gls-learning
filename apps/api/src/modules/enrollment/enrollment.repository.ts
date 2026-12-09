@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { COURSE_SUMMARY_INCLUDE } from "../courses/course.mapper";
 import type { Db } from "../../common/types";
+import { ISSUER_BRANDING_SELECT } from "../certificates/certificate-issuer";
 
 export const ENROLLMENT_INCLUDE = {
   course: { include: COURSE_SUMMARY_INCLUDE },
@@ -395,7 +396,23 @@ export class EnrollmentRepository {
   findCourseNumber(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { courseNumber: true, instructorId: true },
+      select: {
+        courseNumber: true,
+        title: true,
+        instructorId: true,
+        // The owning org's current certificate branding, if it has custom
+        // certificates — the version a new certificate is issued with.
+        ownerOrg: {
+          select: {
+            customCertificatesEnabled: true,
+            certificateBrandings: {
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              take: 1,
+              select: { id: true },
+            },
+          },
+        },
+      },
     });
   }
 
@@ -430,9 +447,10 @@ export class EnrollmentRepository {
     learnerName: string,
     courseNumber: string,
     tx?: Db,
+    brandingId: string | null = null,
   ) {
     return this.db(tx).certificate.create({
-      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber },
+      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber, brandingId },
     });
   }
 
@@ -460,6 +478,7 @@ export class EnrollmentRepository {
         issuedAt: true,
         courseStartDate: true,
         courseEndDate: true,
+        branding: ISSUER_BRANDING_SELECT,
         enrollment: {
           select: {
             courseId: true,

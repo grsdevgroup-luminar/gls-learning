@@ -66,6 +66,15 @@ describe("legacy certificate import", () => {
     expect(await service.add(row, "admin-1")).toEqual({ created: true });
     expect(legacyCertificate.createMany).toHaveBeenCalledTimes(1);
   });
+
+  it("writes the standard with a long dash when typed with a hyphen", async () => {
+    const { service, legacyCertificate } = setup();
+    await service.add({ ...row, standard: "ISO 39001:2012 - Road Traffic Safety" }, "admin-1");
+    await service.import({ rows: [{ ...row, standard: "ISO 39001:2012 -- Road Traffic Safety" }] }, "admin-1");
+    for (const [call] of vi.mocked(legacyCertificate.createMany).mock.calls) {
+      expect(call.data[0].standard).toBe("ISO 39001:2012 — Road Traffic Safety");
+    }
+  });
 });
 
 describe("legacy certificate management", () => {

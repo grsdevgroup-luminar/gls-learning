@@ -19,6 +19,14 @@ export class MediaRepository {
     });
   }
 
+  /** The course a lesson belongs to, with its instructor (author access). */
+  findLessonCourse(lessonId: string) {
+    return this.prisma.lesson.findUnique({
+      where: { id: lessonId },
+      select: { section: { select: { courseId: true, course: { select: { instructorId: true } } } } },
+    });
+  }
+
   findCourseInstructor(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },

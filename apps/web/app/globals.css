@@ -45,7 +45,7 @@
   background: #e9e9e9;
   color: #303030;
   color-scheme: light;
-  font-family: Arial, sans-serif;
+  font-family: var(--cert-body-font, Arial, sans-serif);
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
   font-synthesis: none;
@@ -100,25 +100,86 @@
 .certificate-template__background { position: absolute; inset: 0; z-index: 0; width: 210mm; height: 297mm; display: block; }
 .certificate-template__qr { position: absolute; z-index: 4; right: 19mm; top: 269.2mm; width: 22mm; height: 22mm; padding: 0.8mm; overflow: hidden; box-sizing: border-box; background: #fff; }
 .certificate-template__qr svg { display: block; width: 100%; height: 100%; }
-.certificate-template__footer { position: absolute; z-index: 3; top: 271.9mm; left: 15mm; width: 178mm; color: #111; font-size: 3.45mm; line-height: 1.15; white-space: nowrap; }
+.certificate-template__footer { position: absolute; z-index: 3; top: 271.9mm; left: 15mm; width: 178mm; color: #111; font-family: Arial, sans-serif; font-size: 3.45mm; line-height: 1.15; white-space: nowrap; }
 .certificate-template__footer span { display: block; height: 4.15mm; }
 .certificate-template__footer-contact strong { color: #5b2bd6; font-weight: 400; }
 .certificate-template__footer span:last-child { font-size: 3.35mm; }
 .certificate-template__footer-verify a { color: #5b2bd6; text-decoration: underline; }
+/* Organization-branded certificates (courses owned by an organization). */
+/* Header "GRS | Org logo": equal side columns keep the divider exactly on
+   the page centre (105mm), with both logos the same 7mm from it. */
+.certificate-template__org-header { position: absolute; z-index: 2; top: 12mm; left: 15mm; width: 180mm; height: 27.2mm; display: grid; grid-template-columns: minmax(0, 1fr) 0.7mm minmax(0, 1fr); column-gap: 7mm; align-items: center; }
+/* The cut-out keeps a 1.6mm feathered paper margin; pull it back so the
+   visible logo edge sits on the 7mm gap. */
+.certificate-template__org-header-grs { justify-self: end; height: 25.9mm; width: auto; margin-right: -1.6mm; }
+.certificate-template__org-header-divider { width: 0.7mm; height: 100%; border-radius: 0.35mm; background: #632ae0; }
+.certificate-template__org-header-logo { justify-self: start; display: flex; align-items: center; width: 100%; height: 22.7mm; }
+.certificate-template__org-header-logo img { max-width: 100%; max-height: 100%; object-fit: contain; object-position: left center; }
+.certificate-template__org-header--solo { grid-template-columns: 1fr; }
+.certificate-template__org-header--solo .certificate-template__org-header-grs { justify-self: center; margin-right: 0; }
+/* Signatory: signature box 85x28mm (uploads are trimmed to their ink), then
+   name and title. 224mm + 28 + 1 + 2 lines (11.2) ends ~264mm, above the
+   footer (266mm); content above ends by ~214mm. */
+.certificate-template__org-signatory { position: absolute; z-index: 2; top: 224mm; left: 15mm; width: 90mm; color: #111; font-size: 3.9mm; line-height: 1.3; }
+.certificate-template__org-signatory img { display: block; max-width: 85mm; height: 28mm; object-fit: contain; object-position: left bottom; margin-bottom: 1mm; }
+.certificate-template__org-signature-space { height: 29mm; }
+.certificate-template__org-signatory span { font-size: 4.3mm; font-weight: 700; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Org certificates: certification line sits after the Issue Date. Worst case
+   (3-line title + 3-line line) ends ~214mm, clear of the signature at 229mm. */
+.certificate-template--org .certificate-template__certification { margin: 5mm 0 0; }
+/* Org certificates: the chosen page colour, and the chosen typeface on every
+   line (the GRS certificate keeps its Arial footer). */
+.certificate-template--org { background: var(--cert-paper, #e9e9e9); font-variant-numeric: lining-nums; }
+/* Montserrat runs ~24% wider: smaller body lines keep them on one line. */
+.certificate-template--font-modern .certificate-template__intro,
+.certificate-template--font-modern .certificate-template__completion,
+.certificate-template--font-modern .certificate-template__certification,
+.certificate-template--font-modern .certificate-template__metadata-item { font-size: 4.45mm; }
+.certificate-template--font-modern .certificate-template__footer { font-size: 3.1mm; }
+.certificate-template--font-modern .certificate-template__footer span:last-child { font-size: 3.05mm; }
+.certificate-template--org .certificate-template__footer { font-family: var(--cert-body-font, Arial, sans-serif); }
+/* Footer (5 lines) and QR moved up so both clear the frame: signatory ends
+   ~263mm, footer 266–287mm, QR 265.5–286.5mm, inner frame line ~290mm. */
+.certificate-template--org .certificate-template__footer { top: 266mm; }
+.certificate-template--org .certificate-template__qr { top: 265.5mm; width: 21mm; height: 21mm; }
+/* Frame in the accent colour, under the watermark and text. */
+.certificate-template__frame { position: absolute; z-index: 1; box-sizing: border-box; pointer-events: none; }
+.certificate-template__frame--double { inset: 5mm; border: 0.7mm solid var(--cert-accent, #303030); }
+.certificate-template__frame--double::after { content: ""; position: absolute; inset: 1.1mm; border: 0.25mm solid var(--cert-accent, #303030); }
+.certificate-template__frame--simple { inset: 6mm; border: 0.4mm solid var(--cert-accent, #303030); }
+/* Watermark layer (above the paper, below the text). "grs" is the full-page
+   transparent "R"; logo/custom images are faded into the middle of the page. */
+.certificate-template__watermark-full { position: absolute; inset: 0; z-index: 1; width: 210mm; height: 297mm; display: block; }
+.certificate-template__watermark-mark { position: absolute; z-index: 1; left: 30mm; top: 95mm; width: 150mm; height: 150mm; object-fit: contain; opacity: 0.12; }
+.certificate-template__watermark-mark--logo { opacity: 0.08; filter: grayscale(1); }
+/* Centered layout: every text block spans the same 174mm column centred on
+   the page (105mm), so long names/titles keep the same fitting widths. */
+.certificate-template--center h1,
+.certificate-template--center .certificate-template__intro,
+.certificate-template--center .certificate-template__student,
+.certificate-template--center .certificate-template__completion,
+.certificate-template--center .certificate-template__course-details { left: 18mm; width: 174mm; text-align: center; }
+.certificate-template--center .certificate-template__certification { margin-left: auto; margin-right: auto; }
+.certificate-template--center .certificate-template__metadata { width: 174mm; }
+.certificate-template--center .certificate-template__metadata-item { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6mm; }
+.certificate-template--center .certificate-template__metadata-item span { text-align: right; }
+.certificate-template--center .certificate-template__metadata-item strong { text-align: left; }
+/* Keep long org footer lines clear of the QR code. */
+.certificate-template--org .certificate-template__footer span { max-width: 150mm; overflow: hidden; text-overflow: ellipsis; }
 .certificate-template__content { position: absolute; inset: 0; z-index: 2; text-align: left; }
-.certificate-template h1 { position: absolute; top: 61.6mm; left: 18mm; margin: 0; color: #303030; font-family: "Times New Roman", serif; font-size: 9.86mm; font-weight: 400; line-height: 1; white-space: nowrap; }
+.certificate-template h1 { position: absolute; top: 61.6mm; left: 18mm; margin: 0; color: var(--cert-accent, #303030); font-family: var(--cert-heading-font, "Times New Roman", serif); font-size: 9.86mm; font-weight: 400; line-height: 1; white-space: nowrap; }
 .certificate-template h1 span { font-weight: 700; }
 .certificate-template h1 strong { font-weight: 700; }
 .certificate-template__intro { position: absolute; top: 77.2mm; left: 18mm; margin: 0; font-size: 4.95mm; line-height: 1.1; }
 /* Holder's name: one line, up to 11mm (shrinks to fit long names — see
    singleLineFontSize), centred between the intro and completion lines. */
-.certificate-template__student { position: absolute; top: 91.5mm; left: 18mm; width: 177mm; margin: 0; overflow: hidden; white-space: nowrap; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11mm; font-weight: 700; line-height: 1.05; }
+.certificate-template__student { position: absolute; top: 91.5mm; left: 18mm; width: 177mm; margin: 0; overflow: hidden; white-space: nowrap; color: var(--cert-accent, inherit); font-family: var(--cert-heading-font, "Times New Roman", "Liberation Serif", serif); font-size: 11mm; font-weight: 700; line-height: 1.05; }
 .certificate-template__completion { position: absolute; top: 111.8mm; left: 18mm; width: 176mm; margin: 0; font-size: 4.95mm; line-height: 1.15; }
 .certificate-template__course-details { position: absolute; top: 133.5mm; left: 18mm; width: 176mm; }
 /* Course title: the full name, up to 3 lines in a 27mm box (font shrinks to
    fit — see courseTitleFontSize). Clipped as a last resort so it can never
    push the details below into the validity line. */
-.certificate-template h2 { max-height: 27mm; margin: 0 0 4mm; overflow: hidden; overflow-wrap: anywhere; font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11.3mm; font-weight: 700; line-height: 1.1; }
+.certificate-template h2 { max-height: 27mm; margin: 0 0 4mm; overflow: hidden; overflow-wrap: anywhere; color: var(--cert-accent, inherit); font-family: var(--cert-heading-font, "Times New Roman", "Liberation Serif", serif); font-size: 11.3mm; font-weight: 700; line-height: 1.1; }
 /* Per-course sentence (certifiedBy / certifiedFor, capped at 60 / 100 chars):
    wraps naturally, at most 3 lines. */
 .certificate-template__certification { width: 172mm; max-height: 17.1mm; overflow: hidden; margin: 0 0 6mm; font-size: 4.95mm; line-height: 1.15; }
@@ -134,6 +195,13 @@
 }
 
 @custom-variant dark (&:is(.dark *));
+
+/* Indeterminate bar while a video is processing and Bunny hasn't reported a
+   percentage yet. */
+.video-processing-bar { position: relative; height: 5px; width: 100%; overflow: hidden; border-radius: 9999px; background: var(--muted); }
+.video-processing-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: inherit; background: var(--primary); animation: video-processing-slide 1.4s ease-in-out infinite; }
+@keyframes video-processing-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .video-processing-bar::after { animation: none; width: 100%; opacity: 0.35; } }
 
 @keyframes complete-pop {
   0% {
@@ -693,35 +761,31 @@
 /* ── Aurora toasts (sonner). Classname set in components/ui/sonner.tsx.
    Selectors carry [data-sonner-toaster] so they out-rank sonner's own CSS. */
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast {
+  /* Success uses the brand indigo, not green — most toasts are success. */
   --c: var(--primary);
-  --glass: color-mix(in oklab, var(--card) 88%, transparent);
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 34px 10px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 38px 12px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, var(--foreground) 6%);
   color: var(--foreground);
   font-family: var(--font-sans);
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  /* layers: countdown line · status glow · glass */
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  /* layers: countdown line · glass */
   background:
-    linear-gradient(var(--c), var(--c)) left bottom / 0% 2px no-repeat,
-    radial-gradient(90px 60px at 0% 0%, color-mix(in oklab, var(--c) 16%, transparent), transparent 70%),
-    var(--glass);
+    linear-gradient(color-mix(in oklab, var(--c) 70%, transparent), color-mix(in oklab, var(--c) 70%, transparent)) left bottom / 0% 2px no-repeat,
+    color-mix(in oklab, var(--popover) 94%, transparent);
   box-shadow:
-    inset 0 1px 0 0 rgb(255 255 255 / 0.5),
-    0 12px 32px -12px rgb(16 15 23 / 0.22),
-    0 2px 6px -2px rgb(16 15 23 / 0.08);
+    0 1px 2px rgb(16 15 23 / 0.04),
+    0 8px 24px -8px rgb(16 15 23 / 0.16);
 }
 .dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast {
-  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 12px 32px -10px rgb(0 0 0 / 0.6);
 }
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="success"] { --c: var(--success); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="error"] { --c: var(--destructive); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="warning"] { --c: var(--warning); }
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: #2563eb; }
-.dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: oklch(0.72 0.14 250); }
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast[data-type="info"] { --c: var(--muted-foreground); }
 
 /* Countdown line: matches sonner's default 4s; sonner pauses its timer on hover, so do we. */
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast:not([data-type="loading"]):not([data-swipe-out="true"]) {
@@ -737,16 +801,16 @@
   width: 24px;
   height: 24px;
   margin: 0;
+  flex-shrink: 0;
   justify-content: center;
-  border-radius: 7px;
-  color: #fff;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--c) 80%, white), var(--c));
-  box-shadow: 0 4px 12px -2px color-mix(in oklab, var(--c) 55%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.35);
+  border-radius: 999px;
+  color: var(--c);
+  background: color-mix(in oklab, var(--c) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 22%, transparent);
 }
-.dark [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-icon] { color: oklch(0.17 0.03 274); }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-icon] > * { margin: 0; }
 
-[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-content] { padding-top: 3px; gap: 1px; }
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-content] { gap: 2px; }
 [data-sonner-toaster][data-sonner-theme] [data-sonner-toast].aurora-toast [data-title] {
   font-size: 13px;
   font-weight: 600;

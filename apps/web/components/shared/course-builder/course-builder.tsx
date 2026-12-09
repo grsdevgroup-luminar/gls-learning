@@ -36,7 +36,11 @@ export function CourseBuilder({
   onApproveRevision,
   approvingRevision = false,
   basePath,
+  selfPublish = false,
 }: {
+  /** Organization admins: publish directly, no GRS review; the course stays
+   *  private to their organization. */
+  selfPublish?: boolean;
   courseId?: string;
   mode?: "admin" | "instructor";
   revisionMode?: boolean;
@@ -59,7 +63,7 @@ export function CourseBuilder({
     submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, onBack,
-  } = useCourseBuilder({ courseId, mode, revisionMode, basePath });
+  } = useCourseBuilder({ courseId, mode, revisionMode, basePath, selfPublish });
   if (courseId && isLoading) {
     return (
       <div className="space-y-6 p-6 md:p-8">
@@ -92,6 +96,8 @@ export function CourseBuilder({
         approvalMode={!!revisionApprovalRequestId}
         onApprove={onApproveRevision}
         approving={approvingRevision}
+        selfPublish={selfPublish}
+        revisionMode={revisionMode}
       />
 
       {/* CONTENT WRAPPER: Takes up remaining height */}
@@ -166,13 +172,20 @@ addSection={addSection}
             {mode === "instructor" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Review status</CardTitle>
+                  <CardTitle className="text-base">{selfPublish ? "Status" : "Review status"}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="text-sm font-medium">Current</div>
                     <CourseStatusBadge status={detail?.status ?? "DRAFT"} />
                   </div>
+                  {selfPublish ? (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Save a draft any time. <span className="font-medium text-foreground">Publish</span> makes
+                      the course available straight away to your organization&apos;s learners and adds it to
+                      your Courses list. It stays private to your organization.
+                    </p>
+                  ) : (
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     Save a draft any time. When you&apos;re ready,{" "}
                     <span className="font-medium text-foreground">
@@ -181,6 +194,7 @@ addSection={addSection}
                     — our team approves new courses before they go live to keep
                     quality high.
                   </p>
+                  )}
                 </CardContent>
               </Card>
             ) : (

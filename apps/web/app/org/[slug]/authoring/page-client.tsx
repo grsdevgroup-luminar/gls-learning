@@ -62,7 +62,8 @@ export default function OrgAuthoring() {
         <div>
           <h1 className="font-heading text-2xl font-bold tracking-tight">My Courses</h1>
           <p className="text-sm text-muted-foreground">
-            Build courses and submit them for review. GRS Learning publishes approved courses.
+            Build and publish courses for your organization. Published courses appear in your
+            Courses list for your learners straight away, and stay private to your organization.
           </p>
         </div>
         {createButton}

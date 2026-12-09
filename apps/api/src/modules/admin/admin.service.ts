@@ -429,7 +429,12 @@ export class AdminService {
       ...(query.visibility ? { visibility: query.visibility } : {}),
       ...(query.category ? { category: query.category } : {}),
       ...(query.unassignedToOrgId
-        ? { orgAssignments: { none: { orgId: query.unassignedToOrgId } } }
+        ? {
+            orgAssignments: { none: { orgId: query.unassignedToOrgId } },
+            // Organization-authored courses are private to their own org and
+            // never offered for assignment to anyone else.
+            ownerOrgId: null,
+          }
         : {}),
       ...(query.unassignedToPartnerId
         ? { deliveryPartnerAssignments: { none: { partnerId: query.unassignedToPartnerId } } }

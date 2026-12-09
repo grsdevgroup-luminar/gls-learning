@@ -293,7 +293,7 @@ export class OrganizationsRepository {
   findCourseStatus(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { title: true, status: true, archivedAt: true },
+      select: { title: true, status: true, archivedAt: true, ownerOrgId: true },
     });
   }
 

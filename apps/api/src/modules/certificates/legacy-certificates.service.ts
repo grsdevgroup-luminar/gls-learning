@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { formatStandardName } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   dateValue,
@@ -62,7 +63,7 @@ export class LegacyCertificatesService {
           errors.push({ row: rowNumber, message: `${field} is required and must be at most 300 characters.` });
           invalid = true;
         } else {
-          row[field] = value.trim();
+          row[field] = field === "standard" ? formatStandardName(value) : value.trim();
         }
       }
       if (invalid) return;
@@ -283,7 +284,7 @@ function validateRow(raw: unknown): { row: ImportRow | null; errors: string[] } 
     if (typeof value !== "string" || !value.trim() || value.length > 300) {
       errors.push(`${field} is required and must be at most 300 characters.`);
     } else {
-      row[field] = value.trim();
+      row[field] = field === "standard" ? formatStandardName(value) : value.trim();
     }
   }
   if (errors.length) return { row: null, errors };

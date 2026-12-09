@@ -253,7 +253,10 @@ export default function AdminCourses() {
                       <CourseArt seed={c.thumbnail} title={c.title} className="h-10 w-16 shrink-0 rounded-md" iconSize={16} />
                       <div className="min-w-0">
                         <div className="truncate font-medium">{c.title}</div>
-                        <div className="text-xs text-muted-foreground">{c.instructor.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {c.instructor.name}
+                          {c.ownerOrgId && <span className="ml-1.5 text-primary">· Organization course</span>}
+                        </div>
                         <div className="text-[11px] text-muted-foreground">Updated {relativeDate(c.updatedAt)}</div>
                       </div>
                     </div>
@@ -279,6 +282,7 @@ export default function AdminCourses() {
                       courseId={c.id}
                       courseTitle={c.title}
                       assignmentCount={c.orgAssignmentCount ?? 0}
+                      ownedByOrg={!!c.ownerOrgId}
                     />
                   </TableCell>
                   <TableCell>{compactNumber(c.studentCount)}</TableCell>

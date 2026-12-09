@@ -505,6 +505,35 @@ describe("OrganizationsService — course assignment is platform-admin only", ()
     expect(assignCourseToOrg).toHaveBeenCalledWith("course_1", "org_2", expect.anything());
   });
 
+  it("never assigns an organization's own course to a different organization", async () => {
+    const assignCourseToOrg = vi.fn().mockResolvedValue(undefined);
+    const { service, repo } = makeService({ assignCourseToOrg });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ id: "org_2", slug: "org-two" }));
+    vi.mocked(repo.findCourseStatus).mockResolvedValue({
+      title: "Acme induction", status: "PUBLISHED", archivedAt: null, ownerOrgId: "org_1",
+    });
+
+    await expect(
+      service.assignCourse(platformAdmin, "org_2", { courseId: "course_1" }),
+    ).rejects.toThrow(/private to it/);
+    expect(assignCourseToOrg).not.toHaveBeenCalled();
+  });
+
+  it("keeps an organization's own published course assigned to it", async () => {
+    const unassignCourseFromOrg = vi.fn().mockResolvedValue({ count: 1 });
+    const { service, repo } = makeService({
+      findCourseInOrg: vi.fn().mockResolvedValue({ id: "course_1" }),
+      unassignCourseFromOrg,
+    });
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow());
+    vi.mocked(repo.findCourseStatus).mockResolvedValue({
+      title: "Acme induction", status: "PUBLISHED", archivedAt: null, ownerOrgId: "org_1",
+    });
+
+    await expect(service.unassignCourse(platformAdmin, "org_1", "course_1")).rejects.toThrow(BadRequestException);
+    expect(unassignCourseFromOrg).not.toHaveBeenCalled();
+  });
+
   it("lets the platform ADMIN unassign a course", async () => {
     const unassignCourseFromOrg = vi.fn().mockResolvedValue({ count: 1 });
     const { service, repo } = makeService({

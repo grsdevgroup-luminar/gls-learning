@@ -2,6 +2,28 @@ import { z } from "zod";
 import type { EnrollmentStatus } from "../enums.js";
 import type { CourseSummaryDto } from "./catalog.js";
 
+/** An organization's branding as printed on a certificate it issued. Absent
+ *  / null on GRS-issued certificates. */
+export interface CertificateIssuerDto {
+  name: string;
+  logo: string;
+  signature: string;
+  signatoryName: string;
+  signatoryTitle: string;
+  address: string;
+  phone: string;
+  email: string;
+  website: string;
+  /** Style presets — see CERTIFICATE_FONT_PRESETS etc. in organizations.ts. */
+  fontPreset: string;
+  alignment: string;
+  accentColor: string;
+  paperColor: string;
+  border: string;
+  watermark: string;
+  watermarkImage: string;
+}
+
 export interface CertificateDto {
   serial: string;
   uniqueId: string;
@@ -10,6 +32,7 @@ export interface CertificateDto {
   isoStandard?: string;
   certifiedBy?: string;
   certifiedFor?: string;
+  issuer?: CertificateIssuerDto | null;
   pdfUrl: string | null;
   issuedAt: string;
   courseStartDate?: string;
@@ -89,6 +112,8 @@ export interface CertificateVerificationDto {
   /** Empty for legacy certificates (the line is then left off). */
   certifiedBy: string;
   certifiedFor: string;
+  /** Organization that issued it, for org-owned courses with custom certificates. */
+  issuer: CertificateIssuerDto | null;
   issuedAt: string;
 }
 

@@ -24,8 +24,138 @@ export const UpdateOrganizationSchema = z.object({
   courseUploadEnabled: z.boolean().optional(),
   courseLimit: z.number().int().min(0).max(10000).optional(),
   courseMinutesLimit: z.number().int().min(0).max(1_000_000).optional(),
+  /** Platform-admin only: certificates for courses this org owns use its branding. */
+  customCertificatesEnabled: z.boolean().optional(),
 });
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
+
+/**
+ * Certificate images travel as small data: URLs, each limited to ~60 KB (the
+ * branding route accepts a 512 KB JSON body for up to three of them). The web
+ * app resizes and re-encodes uploads to fit. SVG is not accepted — it can
+ * carry scripts — so the web app rasterises SVG uploads first.
+ */
+export const CERTIFICATE_IMAGE_MAX_CHARS = 60_000;
+const certificateImage = (label: string) =>
+  z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, `${label} must be a PNG, JPEG or WebP image.`)
+    .max(CERTIFICATE_IMAGE_MAX_CHARS, `${label} is too large. Use a smaller image.`);
+
+export const CERTIFICATE_BRANDING_LIMITS = {
+  issuerName: 120,
+  signatoryName: 80,
+  signatoryTitle: 100,
+  address: 120,
+  phone: 40,
+  email: 120,
+  website: 120,
+} as const;
+
+/** Bundled typefaces; each preset uses one family for the whole page. Free
+ *  font choice would break PDF rendering and the long-name/long-title fitting. */
+export const CERTIFICATE_FONT_PRESETS = ["classic", "modern", "elegant", "formal"] as const;
+export type CertificateFontPreset = (typeof CERTIFICATE_FONT_PRESETS)[number];
+export const CERTIFICATE_ALIGNMENTS = ["left", "center"] as const;
+export type CertificateAlignment = (typeof CERTIFICATE_ALIGNMENTS)[number];
+/** grs = the GRS "R"; logo = the organization's own logo, faded. */
+export const CERTIFICATE_WATERMARKS = ["grs", "none", "logo", "custom"] as const;
+export type CertificateWatermark = (typeof CERTIFICATE_WATERMARKS)[number];
+/** Frame drawn in the accent colour around the page. */
+export const CERTIFICATE_BORDERS = ["double", "simple", "none"] as const;
+export type CertificateBorder = (typeof CERTIFICATE_BORDERS)[number];
+export const CERTIFICATE_DEFAULT_ACCENT = "#303030";
+/** Page colour; the GRS certificate's paper by default. */
+export const CERTIFICATE_DEFAULT_PAPER = "#e9e9e9";
+export const CERTIFICATE_MIN_ACCENT_CONTRAST = 4.5;
+/** Body text is near-black, so the page must stay light: pale tints pass,
+ *  mid tones don't. */
+export const CERTIFICATE_MIN_PAPER_CONTRAST = 14;
+const CERTIFICATE_BODY_TEXT = "#111111";
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** WCAG contrast ratio of an accent colour against the page colour. */
+export function certificateAccentContrast(hex: string, paper: string = CERTIFICATE_DEFAULT_PAPER): number {
+  return contrast(hex, paper);
+}
+
+/** WCAG contrast ratio of the body text against a page colour. */
+export function certificatePaperContrast(paper: string): number {
+  return contrast(CERTIFICATE_BODY_TEXT, paper);
+}
+
+const hexColour = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour like #1f3a93.")
+  .transform((v) => v.toLowerCase());
+
+export const OrgCertificateBrandingSchema = z.object({
+  issuerName: z.string().trim().min(2, "Organization name is required.").max(CERTIFICATE_BRANDING_LIMITS.issuerName),
+  // Optional: without a logo the header shows GRS alone; without a signature
+  // a blank space is left above the signatory's name for signing.
+  logo: z.union([z.literal(""), certificateImage("Logo")]).default(""),
+  signature: z.union([z.literal(""), certificateImage("Signature")]).default(""),
+  signatoryName: z.string().trim().min(2, "Signatory name is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryName),
+  signatoryTitle: z.string().trim().min(2, "Signatory title is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryTitle),
+  address: z.string().trim().min(5, "Address is required.").max(CERTIFICATE_BRANDING_LIMITS.address),
+  phone: z.string().trim().max(CERTIFICATE_BRANDING_LIMITS.phone).default(""),
+  email: z.string().trim().email("Enter a valid email.").max(CERTIFICATE_BRANDING_LIMITS.email),
+  website: z
+    .string()
+    .trim()
+    .max(CERTIFICATE_BRANDING_LIMITS.website)
+    .regex(/^$|^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i, "Enter a website like example.com.")
+    .default(""),
+  fontPreset: z.enum(CERTIFICATE_FONT_PRESETS).default("classic"),
+  alignment: z.enum(CERTIFICATE_ALIGNMENTS).default("left"),
+  accentColor: hexColour.default(CERTIFICATE_DEFAULT_ACCENT),
+  paperColor: hexColour
+    .refine(
+      (v) => certificatePaperContrast(v) >= CERTIFICATE_MIN_PAPER_CONTRAST,
+      "That page colour is too dark for the text. Pick a lighter one.",
+    )
+    .default(CERTIFICATE_DEFAULT_PAPER),
+  border: z.enum(CERTIFICATE_BORDERS).default("double"),
+  watermark: z.enum(CERTIFICATE_WATERMARKS).default("grs"),
+  watermarkImage: z.union([z.literal(""), certificateImage("Watermark")]).default(""),
+}).superRefine((v, ctx) => {
+  if (certificateAccentContrast(v.accentColor, v.paperColor) < CERTIFICATE_MIN_ACCENT_CONTRAST) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["accentColor"],
+      message: "That colour is too light to read on this page colour. Pick a darker one.",
+    });
+  }
+  if (v.watermark === "custom" && !v.watermarkImage) {
+    ctx.addIssue({ code: "custom", path: ["watermarkImage"], message: "Upload a watermark image." });
+  }
+}).transform((v) => (
+  // Only a custom watermark keeps its image; otherwise don't store it.
+  v.watermark === "custom" ? v : { ...v, watermarkImage: "" }
+));
+export type OrgCertificateBrandingInput = z.infer<typeof OrgCertificateBrandingSchema>;
+
+/** GET /organizations/:id/certificate-branding */
+export interface OrgCertificateBrandingStateDto {
+  /** Switched on by GRS Learning; editing is refused while off. */
+  enabled: boolean;
+  /** Current (newest) version, or null if never saved. */
+  current: (OrgCertificateBrandingInput & { id: string; createdAt: string }) | null;
+}
 
 export const InviteOrgMemberSchema = z.object({
   email: z.string().email(),
@@ -83,6 +213,7 @@ export const OrganizationDto = z.object({
   courseUploadEnabled: z.boolean(),
   courseLimit: z.number(),
   courseMinutesLimit: z.number(),
+  customCertificatesEnabled: z.boolean(),
   /** Org-authored course usage — populated by the admin list and GET /organizations/:id. */
   courseUsage: z
     .object({ courses: z.number(), publishedCourses: z.number(), minutes: z.number() })

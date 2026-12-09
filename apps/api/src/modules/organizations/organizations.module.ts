@@ -3,6 +3,7 @@ import { AdminModule } from "../admin/admin.module";
 import { OrganizationsController } from "./organizations.controller";
 import { OrganizationsService } from "./organizations.service";
 import { OrganizationsRepository } from "./organizations.repository";
+import { OrgCertificateBrandingService } from "./org-certificate-branding.service";
 import { StorageModule } from "../storage/storage.module";
 import { CoursesModule } from "../courses/courses.module";
 
@@ -13,7 +14,7 @@ import { CoursesModule } from "../courses/courses.module";
   // that cycle.
   imports: [forwardRef(() => AdminModule), StorageModule, CoursesModule],
   controllers: [OrganizationsController],
-  providers: [OrganizationsService, OrganizationsRepository],
+  providers: [OrganizationsService, OrganizationsRepository, OrgCertificateBrandingService],
   exports: [OrganizationsService],
 })
 export class OrganizationsModule {}
