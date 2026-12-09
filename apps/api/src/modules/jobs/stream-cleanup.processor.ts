@@ -1,9 +1,7 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import { Logger } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { Job } from "bullmq";
-import type { Env } from "../../config/env";
-import { deleteCloudflareStreamVideo } from "../media/cloudflare-tus";
+import { BunnyStreamClient } from "../media/bunny-stream";
 import type { StreamCleanupDeleteJob } from "../media/stream-cleanup.service";
 import { UploadRepository } from "../media/upload.repository";
 import { STREAM_CLEANUP_QUEUE } from "./jobs.constants";
@@ -13,7 +11,7 @@ export class StreamCleanupProcessor extends WorkerHost {
   private readonly logger = new Logger(StreamCleanupProcessor.name);
 
   constructor(
-    private readonly config: ConfigService<Env, true>,
+    private readonly bunny: BunnyStreamClient,
     private readonly uploads: UploadRepository,
   ) {
     super();
@@ -21,34 +19,25 @@ export class StreamCleanupProcessor extends WorkerHost {
 
   async process(job: Job<StreamCleanupDeleteJob>): Promise<{ ok: true }> {
     if (job.name !== "delete-cf-video") return { ok: true };
+    const videoId = job.data.cloudflareUid;
 
     // A UID may have been reattached while its queued job was waiting.
-    if (await this.uploads.countLessonsByCfVideoUid(job.data.cloudflareUid)) {
-      this.logger.warn(`Keeping referenced Cloudflare video ${job.data.cloudflareUid}`);
+    if (await this.uploads.countLessonsByCfVideoUid(videoId)) {
+      this.logger.warn(`Keeping referenced video ${videoId}`);
       return { ok: true };
     }
 
-    const accountId = this.config.get("CLOUDFLARE_ACCOUNT_ID", { infer: true });
-    const token = this.config.get("CLOUDFLARE_STREAM_TOKEN", { infer: true });
-    if (!accountId || !token) {
-      this.logger.warn(
-        `Skipping CF delete for ${job.data.cloudflareUid} — Stream not configured`,
-      );
-      throw new Error("Cloudflare Stream deletion is not configured");
+    if (!this.bunny.isConfigured()) {
+      // Fail so BullMQ retries once credentials are in place.
+      throw new Error("Bunny Stream deletion is not configured");
     }
 
     try {
-      await deleteCloudflareStreamVideo(
-        accountId,
-        token,
-        job.data.cloudflareUid,
-      );
-      await this.uploads.clearDeletedCloudflareUid(job.data.cloudflareUid);
-      this.logger.log(`Deleted Cloudflare Stream video ${job.data.cloudflareUid}`);
+      await this.bunny.deleteVideo(videoId);
+      await this.uploads.clearDeletedCloudflareUid(videoId);
+      this.logger.log(`Deleted Bunny Stream video ${videoId}`);
     } catch (err) {
-      this.logger.warn(
-        `CF delete failed for ${job.data.cloudflareUid}: ${(err as Error).message}`,
-      );
+      this.logger.warn(`Video delete failed for ${videoId}: ${(err as Error).message}`);
       throw err;
     }
 

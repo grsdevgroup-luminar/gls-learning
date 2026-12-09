@@ -34,8 +34,16 @@ import {
 } from "@/lib/video-file-fingerprint";
 
 const CHUNK_SIZE = 50 * 1024 * 1024;
-const RETRY_DELAYS = [0, 1_000, 3_000, 5_000, 10_000] as const;
+const RETRY_DELAYS = [0, 1_000, 3_000, 5_000, 10_000, 20_000] as const;
 const ENCODING_POLL_MS = 4_000;
+/** Bunny can take a moment to register a just-finished tus upload; the server
+ *  answers 409 until it has, so completion retries on this schedule. */
+const COMPLETE_RETRY_DELAYS_MS = [1_000, 2_000, 3_000, 5_000, 8_000] as const;
+/** tus statuses worth retrying; any other 4xx (expired signature, rejected
+ *  file) fails fast instead of spinning through every retry delay. */
+const RETRYABLE_4XX = new Set([409, 423, 429]);
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type TransportPhase =
   | "idle"
@@ -73,8 +81,8 @@ function isDiscardNotFound(err: unknown): boolean {
 }
 
 /** Reads the real length of a video file straight from its container metadata
- *  via a hidden <video> element — instant, and doesn't depend on Cloudflare's
- *  async transcode (which takes time to expose `duration` on its own API). */
+ *  via a hidden <video> element — instant, and doesn't wait for the video
+ *  service's async transcode to expose `duration`. */
 function readVideoDurationSec(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {
     try {
@@ -301,7 +309,18 @@ export function VideoUpload({
     filename: string,
     durationSec?: number,
   ) {
-    const result = await authoringApi.completeUpload(uploadId);
+    let result: Awaited<ReturnType<typeof authoringApi.completeUpload>> | undefined;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        result = await authoringApi.completeUpload(uploadId);
+        break;
+      } catch (e) {
+        const retryable = e instanceof ApiError && (e.status === 409 || e.status === 503);
+        if (!retryable || attempt >= COMPLETE_RETRY_DELAYS_MS.length) throw e;
+        await sleep(COMPLETE_RETRY_DELAYS_MS[attempt]);
+        if (!mountedRef.current) return;
+      }
+    }
     if (!mountedRef.current) return;
 
     applyUploadedState(
@@ -310,73 +329,73 @@ export function VideoUpload({
     );
   }
 
-  async function startTusUpload(file: File, draft?: VideoUploadDraft | null) {
-    let uploadId = draft?.uploadId ?? null;
-    let uploadUrl = draft?.uploadUrl ?? null;
-    let uid = draft?.uid ?? null;
-    let expiresAt = draft?.expiresAt ?? null;
+  async function startTusUpload(file: File, resumeDraft?: VideoUploadDraft | null) {
     const durationSecPromise = readVideoDurationSec(file);
+    const fingerprint = videoFileFingerprint(file);
 
-    if (!uploadUrl || !uploadId || !uid || !expiresAt) {
-      const durationSec = await durationSecPromise;
+    let draft: VideoUploadDraft;
+    if (resumeDraft) {
+      draft = resumeDraft;
+    } else {
       const created = await authoringApi.createTusUpload({
         filename: file.name,
         bytes: file.size,
         ...(courseId ? { courseId } : {}),
-        // Cloudflare reserves this capacity while TUS is pending. Keep a
-        // generous margin; unsupported metadata keeps the server default.
-        ...(durationSec ? { maxDurationSeconds: Math.ceil(durationSec * 1.1 + 60) } : {}),
       });
-      uploadId = created.uploadId;
-      uploadUrl = created.uploadUrl;
-      uid = created.uid;
-      expiresAt = created.expiresAt;
+      draft = {
+        uploadId: created.uploadId,
+        uid: created.uid,
+        tus: created.tus,
+        uploadUrl: null,
+        fileFingerprint: fingerprint,
+        filename: file.name,
+        expiresAt: created.expiresAt,
+      };
     }
 
-    const fingerprint = videoFileFingerprint(file);
-    const nextDraft: VideoUploadDraft = {
-      uploadId,
-      uploadUrl,
-      uid,
-      fileFingerprint: fingerprint,
-      filename: file.name,
-      expiresAt,
-    };
-    persistDraft(nextDraft);
-    uploadIdRef.current = uploadId;
-    uidRef.current = uid;
+    persistDraft(draft);
+    uploadIdRef.current = draft.uploadId;
+    uidRef.current = draft.uid;
 
+    const { uploadId } = draft;
     const filename = file.name;
     return new Promise<void>((resolve, reject) => {
       const upload = new tus.Upload(file, {
-        uploadUrl,
+        endpoint: draft.tus.endpoint,
+        // Presigned per-video headers — sent on every tus request.
+        headers: draft.tus.headers,
+        ...(draft.uploadUrl ? { uploadUrl: draft.uploadUrl } : {}),
         chunkSize: CHUNK_SIZE,
         retryDelays: [...RETRY_DELAYS],
         storeFingerprintForResuming: true,
         removeFingerprintOnSuccess: true,
         fingerprint: async () => `grslearning:${courseId ?? "new"}:${lessonId}:${fingerprint}`,
         metadata: {
-          filename: file.name,
           filetype: file.type || "video/mp4",
+          title: file.name,
+        },
+        onUploadUrlAvailable: () => {
+          // Saved as soon as the server assigns it, so a reload mid-upload
+          // resumes from the last acknowledged byte instead of restarting.
+          if (upload.url) persistDraft({ ...draft, uploadUrl: upload.url });
         },
         onError: (err) => {
-          if (!mountedRef.current) {
-            reject(err);
-            return;
-          }
           tusRef.current = null;
-          if (upload.url) {
-            persistDraft({ ...nextDraft, uploadUrl: upload.url });
-          }
+          if (upload.url) persistDraft({ ...draft, uploadUrl: upload.url });
           reject(err);
         },
         onProgress: (bytesUploaded, bytesTotal) => {
           if (!mountedRef.current) return;
+          setTransport((t) => (t === "retrying" ? "uploading" : t));
           if (bytesTotal > 0) {
             setProgress((bytesUploaded / bytesTotal) * 100);
           }
         },
-        onShouldRetry: () => {
+        onShouldRetry: (err) => {
+          const status = err.originalResponse?.getStatus() ?? 0;
+          if (status >= 400 && status < 500 && !RETRYABLE_4XX.has(status)) {
+            return false;
+          }
           if (mountedRef.current) setTransport("retrying");
           return true;
         },
@@ -390,7 +409,7 @@ export function VideoUpload({
       upload.start();
     }).then(async () => {
       const durationSec = await durationSecPromise;
-      await finalizeUpload(uploadId!, filename, durationSec);
+      await finalizeUpload(uploadId, filename, durationSec);
     });
   }
 
@@ -595,7 +614,7 @@ export function VideoUpload({
     )}
     {!compact && !replacing && (
       <span className="text-xs text-muted-foreground">
-        MP4, MOV, WebM up to 30 GB · resumable · transcoded to adaptive HLS by Cloudflare Stream
+        MP4, MOV, WebM up to 30 GB · resumable · streamed in adaptive quality
       </span>
     )}
   </button>
@@ -606,9 +625,9 @@ export function VideoUpload({
       encoding === "playable"
         ? "Ready for playback after you save the course"
         : encoding === "failed"
-          ? "Cloudflare could not process this video"
+          ? "The video could not be processed"
           : encoding === "processing"
-            ? "Uploaded — Cloudflare is processing it, playable shortly"
+            ? "Uploaded — processing, playable shortly"
             : "Uploaded — processing will begin shortly";
 
     return (

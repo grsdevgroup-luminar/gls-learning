@@ -87,7 +87,7 @@ export class UploadRepository {
     });
   }
 
-  /** A successful Cloudflare delete should not be requeued by later sweeps. */
+  /** A successful provider delete should not be requeued by later sweeps. */
   clearDeletedCloudflareUid(cloudflareUid: string) {
     return this.prisma.upload.updateMany({
       where: { cloudflareUid, lessonId: null },
@@ -119,7 +119,7 @@ export class UploadRepository {
     uploadId: string,
     data: {
       cloudflareUid: string;
-      tusUploadUrl: string;
+      tusUploadUrl: string | null;
       expiresAt: Date;
     },
     tx?: Db,
@@ -150,6 +150,16 @@ export class UploadRepository {
         completedAt: new Date(),
       },
     });
+  }
+
+  /** UPLOADING → PROCESSING only; never downgrades a READY/FAILED upload that
+   *  a concurrent webhook already settled. */
+  async markProcessingFromUploading(uploadId: string, tx?: Db): Promise<boolean> {
+    const result = await this.db(tx).upload.updateMany({
+      where: { id: uploadId, status: UploadStatus.UPLOADING },
+      data: { status: UploadStatus.PROCESSING, completedAt: new Date() },
+    });
+    return result.count > 0;
   }
 
   markReady(uploadId: string, tx?: Db) {
@@ -249,7 +259,7 @@ export class UploadRepository {
     });
   }
 
-  /** Sets lesson duration from Cloudflare only when still unset (durationSec = 0). */
+  /** Sets lesson duration from the video provider only when still unset (durationSec = 0). */
   async backfillLessonDurationIfMissing(
     lessonId: string,
     durationSec: number,

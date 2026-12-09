@@ -76,15 +76,16 @@ const rawEnvSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v === undefined ? undefined : v === "true"),
-  CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
-  CLOUDFLARE_STREAM_TOKEN: z.string().optional(),
-  // Local playback-token signing (efficient DRM: no API call per play). Generate
-  // once via `POST /accounts/:id/stream/keys`; store the returned id + base64 PEM.
-  CLOUDFLARE_STREAM_KEY_ID: z.string().optional(),
-  CLOUDFLARE_STREAM_KEY_PEM: z.string().optional(),
-  // Returned when registering the account webhook via Cloudflare Stream API.
-  CLOUDFLARE_STREAM_WEBHOOK_SECRET: z.string().optional(),
-  // Stream upload policy (tus). Defaults match Cloudflare + product limits.
+  // Bunny Stream (video hosting). Library → API: Library ID + API key (server
+  // only — used for create/get/delete and tus presigning).
+  BUNNY_STREAM_LIBRARY_ID: z.string().optional(),
+  BUNNY_STREAM_API_KEY: z.string().optional(),
+  // Library → Security → "Token authentication key". Signs embed URLs locally
+  // (no API call per play). Playback refuses to serve unsigned URLs without it.
+  BUNNY_STREAM_TOKEN_KEY: z.string().optional(),
+  // Library's Read-Only API key — Bunny signs webhooks with it (HMAC-SHA256).
+  BUNNY_STREAM_WEBHOOK_SECRET: z.string().optional(),
+  // Stream upload policy (tus). Defaults match product limits.
   STREAM_MAX_DURATION_SECONDS: z.coerce.number().int().positive().default(7200),
   STREAM_MAX_OUTSTANDING_UPLOADS: z.coerce.number().int().positive().default(3),
   STREAM_UPLOAD_RESERVATION_HOURS: z.coerce.number().int().positive().default(24),
