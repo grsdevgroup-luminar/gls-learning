@@ -488,3 +488,104 @@ describe("MediaService.getPlayback", () => {
     expect(result.iframeUrl).toBeNull();
   });
 });
+
+describe("MediaService.getUploadStatus", () => {
+  it("reports Bunny's encode progress while processing", async () => {
+    const { service } = makeService({
+      uploads: { findById: vi.fn().mockResolvedValue(makeUpload()) },
+      video: bunnyVideo({ status: 2, encodeProgress: 46.6, availableResolutions: "" }),
+    });
+    const status = await service.getUploadStatus(user, "upload_1");
+    expect(status).toMatchObject({ status: UploadStatus.PROCESSING, encodeProgress: 47, previewUrl: null });
+  });
+
+  it("settles a finished video and returns a signed preview for the author", async () => {
+    const findById = vi.fn()
+      .mockResolvedValueOnce(makeUpload())
+      .mockResolvedValueOnce(makeUpload({ status: UploadStatus.READY }));
+    const { service, uploads } = makeService({ uploads: { findById } });
+    const status = await service.getUploadStatus(user, "upload_1");
+    expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith("upload_1");
+    expect(status.status).toBe(UploadStatus.READY);
+    expect(status.previewUrl).toMatch(/^https:\/\/.*token=/);
+  });
+
+  it("lets the course's instructor check a video another user uploaded", async () => {
+    const { service } = makeService({
+      uploads: { findById: vi.fn().mockResolvedValue(makeUpload({ ownerUserId: "someone", lessonId: "lesson_1", status: UploadStatus.READY })) },
+      repo: { findLessonCourse: vi.fn().mockResolvedValue({ section: { courseId: "c", course: { instructorId: "user_1" } } }) },
+    });
+    await expect(service.getUploadStatus(user, "upload_1")).resolves.toMatchObject({ status: UploadStatus.READY });
+  });
+
+  it("hides other people's uploads", async () => {
+    const { service } = makeService({
+      uploads: { findById: vi.fn().mockResolvedValue(makeUpload({ ownerUserId: "someone", lessonId: "lesson_1" })) },
+      repo: { findLessonCourse: vi.fn().mockResolvedValue({ section: { courseId: "c", course: { instructorId: "other" } } }) },
+    });
+    await expect(service.getUploadStatus(user, "upload_1")).rejects.toThrow("Upload not found");
+  });
+});
+
+describe("MediaService.syncPendingUploads", () => {
+  it("settles processing uploads the webhook never reported", async () => {
+    const ready = makeUpload({ id: "u_ready" });
+    const stillEncoding = makeUpload({ id: "u_busy", cloudflareUid: "1b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d" });
+    const findById = vi.fn(async (id: string) =>
+      id === "u_ready" ? makeUpload({ id, status: UploadStatus.READY }) : stillEncoding);
+    const { service, uploads, getVideo } = makeService({
+      uploads: { findPendingEncoding: vi.fn().mockResolvedValue([ready, stillEncoding]), findById },
+    });
+    getVideo
+      .mockResolvedValueOnce(bunnyVideo())
+      .mockResolvedValueOnce(bunnyVideo({ status: 2, encodeProgress: 30, availableResolutions: "" }));
+    expect(await service.syncPendingUploads()).toEqual({ checked: 2, ready: 1, failed: 0 });
+    expect(uploads.markReadyFromEncoding).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when Bunny isn't configured", async () => {
+    const findPendingEncoding = vi.fn();
+    const { service } = makeService({
+      config: { BUNNY_STREAM_LIBRARY_ID: undefined },
+      uploads: { findPendingEncoding },
+    });
+    expect(await service.syncPendingUploads()).toEqual({ checked: 0, ready: 0, failed: 0 });
+    expect(findPendingEncoding).not.toHaveBeenCalled();
+  });
+});
+
+describe("MediaService.getPlayback video states", () => {
+  const lesson = {
+    id: "lesson_1", type: LessonType.VIDEO, preview: true, articleContent: null,
+    cfVideoUid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d", section: { courseId: "course_1" },
+  };
+  const setup = (status: UploadStatus, instructorId = "teacher") =>
+    makeService({
+      repo: {
+        findLessonForPlayback: vi.fn().mockResolvedValue(lesson),
+        findCourseInstructor: vi.fn().mockResolvedValue({ instructorId }),
+      },
+      uploads: {
+        findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ status, failureReason: "Corrupt file" })),
+      },
+    });
+
+  it("says a video is still processing", async () => {
+    const { service } = setup(UploadStatus.PROCESSING);
+    expect(await service.getPlayback(undefined, "lesson_1")).toMatchObject({ ready: false, videoState: "processing" });
+  });
+
+  it("shows the failure reason only to the course's instructor", async () => {
+    const learner = await setup(UploadStatus.FAILED).service.getPlayback("learner", "lesson_1", "STUDENT");
+    expect(learner).toMatchObject({ videoState: "failed", failureReason: null });
+    const author = await setup(UploadStatus.FAILED, "teacher").service.getPlayback("teacher", "lesson_1", "INSTRUCTOR");
+    expect(author).toMatchObject({ videoState: "failed", failureReason: "Corrupt file" });
+  });
+
+  it("marks a video lesson without a video as missing", async () => {
+    const { service } = makeService({
+      repo: { findLessonForPlayback: vi.fn().mockResolvedValue({ ...lesson, cfVideoUid: null }) },
+    });
+    expect(await service.getPlayback(undefined, "lesson_1")).toMatchObject({ videoState: "missing" });
+  });
+});

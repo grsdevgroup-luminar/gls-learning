@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CourseLevel, CourseStatus, CourseVisibility, LessonType } from "../enums.js";
+import type { LessonVideoStatusDto } from "./media.js";
 
 /** Optional public copy, authored per course. No platform behavior is inferred from it. */
 export const COURSE_PAGE_LIMITS = {
@@ -155,6 +156,8 @@ export interface LessonPublicDto {
   hasQuiz: boolean;
   /** Whether a Cloudflare Stream video is attached (course builder upload status). */
   hasVideo: boolean;
+  /** Course builder only: the attached video's processing state. */
+  video?: LessonVideoStatusDto | null;
   resources: LessonResourceDto[];
   pptx: LessonPptxDto | null;
   /** Owner/admin only (course builder) — omitted from the public catalog so

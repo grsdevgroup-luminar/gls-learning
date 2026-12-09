@@ -74,7 +74,9 @@ export function sectionsFromDetail(detail: CourseDetailDto): BSection[] {
       preview: !!lesson.preview,
       hasVideo: lesson.hasVideo,
       cfVideoUid: null,
-      uploadId: null,
+      // Lets the video section show (and keep checking) the real
+      // processing state after the course is reopened.
+      uploadId: lesson.video?.uploadId ?? null,
       replacingVideo: false,
       videoLabel: null,
       articleContent: lesson.articleContent ?? "",

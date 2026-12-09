@@ -52,8 +52,8 @@ export const CERTIFICATE_BRANDING_LIMITS = {
   website: 120,
 } as const;
 
-/** Bundled font pairs (heading / body). Free font choice would break PDF
- *  rendering and the long-name/long-title fitting. */
+/** Bundled typefaces; each preset uses one family for the whole page. Free
+ *  font choice would break PDF rendering and the long-name/long-title fitting. */
 export const CERTIFICATE_FONT_PRESETS = ["classic", "modern", "elegant", "formal"] as const;
 export type CertificateFontPreset = (typeof CERTIFICATE_FONT_PRESETS)[number];
 export const CERTIFICATE_ALIGNMENTS = ["left", "center"] as const;
@@ -61,10 +61,17 @@ export type CertificateAlignment = (typeof CERTIFICATE_ALIGNMENTS)[number];
 /** grs = the GRS "R"; logo = the organization's own logo, faded. */
 export const CERTIFICATE_WATERMARKS = ["grs", "none", "logo", "custom"] as const;
 export type CertificateWatermark = (typeof CERTIFICATE_WATERMARKS)[number];
+/** Frame drawn in the accent colour around the page. */
+export const CERTIFICATE_BORDERS = ["double", "simple", "none"] as const;
+export type CertificateBorder = (typeof CERTIFICATE_BORDERS)[number];
 export const CERTIFICATE_DEFAULT_ACCENT = "#303030";
-/** The certificate paper colour; accent text must stay readable on it. */
-const CERTIFICATE_PAPER = "#e9e9e9";
+/** Page colour; the GRS certificate's paper by default. */
+export const CERTIFICATE_DEFAULT_PAPER = "#e9e9e9";
 export const CERTIFICATE_MIN_ACCENT_CONTRAST = 4.5;
+/** Body text is near-black, so the page must stay light: pale tints pass,
+ *  mid tones don't. */
+export const CERTIFICATE_MIN_PAPER_CONTRAST = 14;
+const CERTIFICATE_BODY_TEXT = "#111111";
 
 function relativeLuminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -74,17 +81,34 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** WCAG contrast ratio of an accent colour against the certificate paper. */
-export function certificateAccentContrast(hex: string): number {
-  const a = relativeLuminance(hex);
-  const p = relativeLuminance(CERTIFICATE_PAPER);
-  return (Math.max(a, p) + 0.05) / (Math.min(a, p) + 0.05);
+function contrast(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+/** WCAG contrast ratio of an accent colour against the page colour. */
+export function certificateAccentContrast(hex: string, paper: string = CERTIFICATE_DEFAULT_PAPER): number {
+  return contrast(hex, paper);
+}
+
+/** WCAG contrast ratio of the body text against a page colour. */
+export function certificatePaperContrast(paper: string): number {
+  return contrast(CERTIFICATE_BODY_TEXT, paper);
+}
+
+const hexColour = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour like #1f3a93.")
+  .transform((v) => v.toLowerCase());
 
 export const OrgCertificateBrandingSchema = z.object({
   issuerName: z.string().trim().min(2, "Organization name is required.").max(CERTIFICATE_BRANDING_LIMITS.issuerName),
-  logo: certificateImage("Logo"),
-  signature: certificateImage("Signature"),
+  // Optional: without a logo the header shows GRS alone; without a signature
+  // a blank space is left above the signatory's name for signing.
+  logo: z.union([z.literal(""), certificateImage("Logo")]).default(""),
+  signature: z.union([z.literal(""), certificateImage("Signature")]).default(""),
   signatoryName: z.string().trim().min(2, "Signatory name is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryName),
   signatoryTitle: z.string().trim().min(2, "Signatory title is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryTitle),
   address: z.string().trim().min(5, "Address is required.").max(CERTIFICATE_BRANDING_LIMITS.address),
@@ -98,19 +122,24 @@ export const OrgCertificateBrandingSchema = z.object({
     .default(""),
   fontPreset: z.enum(CERTIFICATE_FONT_PRESETS).default("classic"),
   alignment: z.enum(CERTIFICATE_ALIGNMENTS).default("left"),
-  accentColor: z
-    .string()
-    .trim()
-    .regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour like #1f3a93.")
-    .transform((v) => v.toLowerCase())
+  accentColor: hexColour.default(CERTIFICATE_DEFAULT_ACCENT),
+  paperColor: hexColour
     .refine(
-      (v) => certificateAccentContrast(v) >= CERTIFICATE_MIN_ACCENT_CONTRAST,
-      "That colour is too light to read on the certificate. Pick a darker one.",
+      (v) => certificatePaperContrast(v) >= CERTIFICATE_MIN_PAPER_CONTRAST,
+      "That page colour is too dark for the text. Pick a lighter one.",
     )
-    .default(CERTIFICATE_DEFAULT_ACCENT),
+    .default(CERTIFICATE_DEFAULT_PAPER),
+  border: z.enum(CERTIFICATE_BORDERS).default("double"),
   watermark: z.enum(CERTIFICATE_WATERMARKS).default("grs"),
   watermarkImage: z.union([z.literal(""), certificateImage("Watermark")]).default(""),
 }).superRefine((v, ctx) => {
+  if (certificateAccentContrast(v.accentColor, v.paperColor) < CERTIFICATE_MIN_ACCENT_CONTRAST) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["accentColor"],
+      message: "That colour is too light to read on this page colour. Pick a darker one.",
+    });
+  }
   if (v.watermark === "custom" && !v.watermarkImage) {
     ctx.addIssue({ code: "custom", path: ["watermarkImage"], message: "Upload a watermark image." });
   }

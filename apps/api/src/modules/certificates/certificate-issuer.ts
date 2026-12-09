@@ -15,6 +15,8 @@ export const ISSUER_BRANDING_SELECT = {
     fontPreset: true,
     alignment: true,
     accentColor: true,
+    paperColor: true,
+    border: true,
     watermark: true,
     watermarkImage: true,
   },
@@ -33,6 +35,8 @@ type BrandingRow = {
   fontPreset: string;
   alignment: string;
   accentColor: string;
+  paperColor: string;
+  border: string;
   watermark: string;
   watermarkImage: string;
 } | null | undefined;

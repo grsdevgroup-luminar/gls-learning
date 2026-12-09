@@ -7,9 +7,13 @@ import { toast } from "sonner";
 import {
   CERTIFICATE_BRANDING_LIMITS,
   CERTIFICATE_DEFAULT_ACCENT,
+  CERTIFICATE_DEFAULT_PAPER,
   CERTIFICATE_MIN_ACCENT_CONTRAST,
+  CERTIFICATE_MIN_PAPER_CONTRAST,
   certificateAccentContrast,
+  certificatePaperContrast,
   type CertificateAlignment,
+  type CertificateBorder,
   type CertificateFontPreset,
   type CertificateWatermark,
   OrgCertificateBrandingSchema,
@@ -24,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Award, ImageUp, Loader2, Lock } from "lucide-react";
+import { Award, ImageUp, Loader2, Lock, Trash2 } from "lucide-react";
 import { encodeCertificateImage } from "./image-encode";
 
 const EMPTY: OrgCertificateBrandingInput = {
@@ -40,6 +44,8 @@ const EMPTY: OrgCertificateBrandingInput = {
   fontPreset: "classic",
   alignment: "left",
   accentColor: CERTIFICATE_DEFAULT_ACCENT,
+  paperColor: CERTIFICATE_DEFAULT_PAPER,
+  border: "double",
   watermark: "grs",
   watermarkImage: "",
 };
@@ -58,6 +64,12 @@ const ALIGN_OPTIONS: { value: CertificateAlignment; label: string }[] = [
   { value: "center", label: "Centered" },
 ];
 
+const BORDER_OPTIONS: { value: CertificateBorder; label: string; hint: string }[] = [
+  { value: "double", label: "Double", hint: "Two lines" },
+  { value: "simple", label: "Simple", hint: "One fine line" },
+  { value: "none", label: "None", hint: "No frame" },
+];
+
 const WATERMARK_OPTIONS: { value: CertificateWatermark; label: string; hint: string }[] = [
   { value: "grs", label: "GRS “R”", hint: "The standard GRS watermark" },
   { value: "logo", label: "Our logo", hint: "Your logo, faded" },
@@ -65,8 +77,12 @@ const WATERMARK_OPTIONS: { value: CertificateWatermark; label: string; hint: str
   { value: "none", label: "None", hint: "Plain paper" },
 ];
 
-/** Tested accent colours (all readable on the certificate paper). */
+/** Tested accent colours (readable on every page swatch). */
 const ACCENT_SWATCHES = ["#303030", "#1f3a93", "#0f5132", "#7a1f1f", "#5b2bd6", "#8a5a00"];
+/** Pale page colours: GRS grey, white, ivory, cream, mist, sage, blush. */
+const PAPER_SWATCHES = ["#e9e9e9", "#ffffff", "#fbf7ee", "#f5eedc", "#eef3f8", "#eef5ef", "#f8eeee"];
+
+const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
 
 const TEXT_FIELDS: { key: TextField; label: string; placeholder: string; optional?: boolean }[] = [
   { key: "issuerName", label: "Organization name", placeholder: "Acme Safety Institute" },
@@ -183,7 +199,7 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
               <ImageField
                 id="cert-logo"
                 label="Logo"
-                hint="Transparent PNG or SVG works best."
+                hint="Optional. Transparent PNG or SVG works best; empty margins are trimmed."
                 value={form.logo}
                 error={errors.logo}
                 onChange={(v) => set("logo", v)}
@@ -191,7 +207,8 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
               <ImageField
                 id="cert-signature"
                 label="Signature"
-                hint="Signature on a transparent or white background."
+                hint="Optional. Sign on white paper or upload a transparent image; the white background and margins are removed."
+                removeWhite
                 value={form.signature}
                 error={errors.signature}
                 onChange={(v) => set("signature", v)}
@@ -239,11 +256,53 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
                 {ALIGN_OPTIONS.map((o) => ({ value: o.value, content: <span className="text-sm">{o.label}</span> }))}
               </ChoiceGroup>
 
-              <AccentField
+              <ColourField
+                id="cert-paper"
+                label="Page colour"
+                hint="The certificate's background. Pale colours keep the text easy to read."
+                value={form.paperColor}
+                swatches={PAPER_SWATCHES}
+                fallback={CERTIFICATE_DEFAULT_PAPER}
+                error={errors.paperColor}
+                problem={
+                  isHex(form.paperColor) && certificatePaperContrast(form.paperColor) < CERTIFICATE_MIN_PAPER_CONTRAST
+                    ? "That page colour is too dark for the text. Pick a lighter one."
+                    : null
+                }
+                onChange={(v) => set("paperColor", v)}
+              />
+
+              <ColourField
+                id="cert-accent"
+                label="Accent colour"
+                hint="Used for the heading, the learner's name, the course title and the frame."
                 value={form.accentColor}
+                swatches={ACCENT_SWATCHES}
+                fallback={CERTIFICATE_DEFAULT_ACCENT}
                 error={errors.accentColor}
+                problem={
+                  isHex(form.accentColor) &&
+                  certificateAccentContrast(
+                    form.accentColor,
+                    isHex(form.paperColor) ? form.paperColor : CERTIFICATE_DEFAULT_PAPER,
+                  ) < CERTIFICATE_MIN_ACCENT_CONTRAST
+                    ? "That colour is too light to read on this page colour. Pick a darker one."
+                    : null
+                }
                 onChange={(v) => set("accentColor", v)}
               />
+
+              <ChoiceGroup label="Frame" value={form.border} onChange={(v) => set("border", v)} columns={3}>
+                {BORDER_OPTIONS.map((o) => ({
+                  value: o.value,
+                  content: (
+                    <>
+                      <span className="block text-sm">{o.label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{o.hint}</span>
+                    </>
+                  ),
+                }))}
+              </ChoiceGroup>
 
               <ChoiceGroup label="Watermark" value={form.watermark} onChange={(v) => set("watermark", v)} columns={4}>
                 {WATERMARK_OPTIONS.map((o) => ({
@@ -304,7 +363,7 @@ function ChoiceGroup<T extends string>({
   label: string;
   value: T;
   onChange: (value: T) => void;
-  columns: 2 | 4;
+  columns: 2 | 3 | 4;
   children: { value: T; content: ReactNode }[];
 }) {
   return (
@@ -313,7 +372,13 @@ function ChoiceGroup<T extends string>({
       <div
         role="radiogroup"
         aria-label={label}
-        className={columns === 4 ? "grid grid-cols-2 gap-2 sm:grid-cols-4" : "grid grid-cols-2 gap-2"}
+        className={
+          columns === 4
+            ? "grid grid-cols-2 gap-2 sm:grid-cols-4"
+            : columns === 3
+              ? "grid grid-cols-3 gap-2"
+              : "grid grid-cols-2 gap-2"
+        }
       >
         {children.map((o) => {
           const selected = o.value === value;
@@ -337,58 +402,65 @@ function ChoiceGroup<T extends string>({
   );
 }
 
-/** Swatches plus a free colour picker; too-light colours are flagged live. */
-function AccentField({
+/** Swatches plus a free colour picker; unreadable colours are flagged live. */
+function ColourField({
+  id,
+  label,
+  hint,
   value,
+  swatches,
+  fallback,
   error,
+  problem,
   onChange,
 }: {
+  id: string;
+  label: string;
+  hint: string;
   value: string;
+  swatches: string[];
+  fallback: string;
   error?: string;
+  problem: string | null;
   onChange: (value: string) => void;
 }) {
-  const valid = /^#[0-9a-f]{6}$/i.test(value);
-  const tooLight = valid && certificateAccentContrast(value) < CERTIFICATE_MIN_ACCENT_CONTRAST;
+  const message = error ?? problem;
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="cert-accent">Accent colour</Label>
-      <p className="text-xs text-muted-foreground">Used for the heading, the learner&apos;s name and the course title.</p>
+      <Label htmlFor={id}>{label}</Label>
+      <p className="text-xs text-muted-foreground">{hint}</p>
       <div className="flex flex-wrap items-center gap-2">
-        {ACCENT_SWATCHES.map((c) => (
+        {swatches.map((c) => (
           <button
             key={c}
             type="button"
             aria-label={`Use ${c}`}
             aria-pressed={value.toLowerCase() === c}
             onClick={() => onChange(c)}
-            className={`size-7 rounded-full border-2 transition ${
+            className={`size-7 rounded-full border-2 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] transition ${
               value.toLowerCase() === c ? "border-foreground" : "border-transparent"
             }`}
             style={{ backgroundColor: c }}
           />
         ))}
         <input
-          id="cert-accent"
+          id={id}
           type="color"
-          value={valid ? value : CERTIFICATE_DEFAULT_ACCENT}
+          value={isHex(value) ? value : fallback}
           onChange={(e) => onChange(e.target.value)}
           className="h-8 w-10 cursor-pointer rounded border bg-transparent"
-          aria-label="Pick a custom accent colour"
+          aria-label={`Pick a custom ${label.toLowerCase()}`}
         />
         <Input
           value={value}
           maxLength={7}
           onChange={(e) => onChange(e.target.value.trim())}
           className="h-8 w-28 font-mono text-xs"
-          aria-label="Accent colour hex"
-          aria-invalid={!!error || tooLight}
+          aria-label={`${label} hex`}
+          aria-invalid={!!message}
         />
       </div>
-      {(error || tooLight) && (
-        <p className="text-xs text-destructive">
-          {error ?? "That colour is too light to read on the certificate. Pick a darker one."}
-        </p>
-      )}
+      {message && <p className="text-xs text-destructive">{message}</p>}
     </div>
   );
 }
@@ -399,6 +471,7 @@ function ImageField({
   hint,
   value,
   error,
+  removeWhite = false,
   onChange,
 }: {
   id: string;
@@ -406,6 +479,7 @@ function ImageField({
   hint: string;
   value: string;
   error?: string;
+  removeWhite?: boolean;
   onChange: (value: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -415,7 +489,7 @@ function ImageField({
     if (!file) return;
     setBusy(true);
     try {
-      onChange(await encodeCertificateImage(file));
+      onChange(await encodeCertificateImage(file, { removeWhite }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't read that image.");
     } finally {
@@ -452,7 +526,25 @@ function ImageField({
         className="sr-only"
         onChange={(e) => void pick(e.target.files?.[0])}
       />
-      <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>
+        {value && !busy && (
+          <div className="flex shrink-0 gap-1">
+            <Button type="button" variant="ghost" size="sm" onClick={() => inputRef.current?.click()}>
+              Replace
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() => onChange("")}
+            >
+              <Trash2 /> Remove
+            </Button>
+          </div>
+        )}
+      </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
@@ -505,7 +597,9 @@ function BrandingPreview({ branding }: { branding: OrgCertificateBrandingInput }
             fontPreset: branding.fontPreset,
             alignment: branding.alignment,
             // Preview the last readable colour while an invalid one is typed.
-            accentColor: /^#[0-9a-f]{6}$/i.test(branding.accentColor) ? branding.accentColor : CERTIFICATE_DEFAULT_ACCENT,
+            accentColor: isHex(branding.accentColor) ? branding.accentColor : CERTIFICATE_DEFAULT_ACCENT,
+            paperColor: isHex(branding.paperColor) ? branding.paperColor : CERTIFICATE_DEFAULT_PAPER,
+            border: branding.border,
             watermark: branding.watermark,
             watermarkImage: branding.watermarkImage,
           },

@@ -4,6 +4,7 @@ import {
   CERTIFICATION_LIMITS,
   MAX_COURSE_DESCRIPTION_LENGTH,
   ISO_STANDARD_OPTIONS,
+  formatStandardName,
 } from "@grslearning/shared";
 import { CategoryPicker } from "@/components/shared/category-picker";
 import { Input } from "@/components/ui/input";
@@ -208,7 +209,11 @@ export function CourseDetailsForm({
                       onChange={(event) =>
                         onCustomIsoStandardChange(event.target.value)
                       }
-                      placeholder="Enter a standard"
+                      // "ISO 9001:2015 - Quality" → "ISO 9001:2015 — Quality"
+                      onBlur={(event) =>
+                        onCustomIsoStandardChange(formatStandardName(event.target.value))
+                      }
+                      placeholder="e.g. ISO 27001:2022 - Information Security"
                       required
                       aria-required="true"
                       maxLength={200}

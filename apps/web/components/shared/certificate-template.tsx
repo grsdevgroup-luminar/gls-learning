@@ -1,13 +1,11 @@
 import { Fragment, type CSSProperties } from "react";
 import { QRCodeSVG } from "qrcode.react";
-// Bundled certificate font pairs (organization style presets). Only the
+// Bundled certificate typefaces (organization style presets). Only the
 // @font-face rules load here; a font file downloads only when it's used.
 import "@fontsource/montserrat/400.css";
 import "@fontsource/montserrat/700.css";
 import "@fontsource/playfair-display/400.css";
 import "@fontsource/playfair-display/700.css";
-import "@fontsource/lato/400.css";
-import "@fontsource/lato/700.css";
 import "@fontsource/eb-garamond/400.css";
 import "@fontsource/eb-garamond/700.css";
 import type { CertificateIssuerDto } from "@grslearning/shared";
@@ -38,32 +36,36 @@ export type CertificateTemplateData = {
 /** Printed on every certificate; the QR code still links the exact certificate. */
 const VERIFY_PAGE_URL = "https://grslearning.com/verify";
 
-/** Organization certificates: plain GRS paper. The header (GRS logo |
- *  divider | org logo) and the watermark are separate layers, so the header
- *  can be centred and the watermark chosen by the organization. */
-const ORG_BACKGROUND_SRC = "/certificate/org-certificate-background-plain.png";
+/** Organization certificates are drawn in CSS on the chosen page colour; the
+ *  header (GRS logo | divider | org logo) and the watermark are transparent
+ *  layers on top. */
 const GRS_HEADER_LOGO_SRC = "/certificate/certificate-grs-logo.png";
 const GRS_WATERMARK_SRC = "/certificate/certificate-watermark-r.png";
 
-/** Bundled font pairs. `width` scales the fitting estimates relative to
- *  Times bold, so long names and titles still fit in wider faces. */
-const FONT_PRESETS: Record<string, { heading: string; body: string; width: number }> = {
-  classic: { heading: '"Times New Roman", "Liberation Serif", serif', body: "Arial, sans-serif", width: 1 },
-  modern: { heading: '"Montserrat", Arial, sans-serif', body: '"Montserrat", Arial, sans-serif', width: 1.24 },
-  elegant: { heading: '"Playfair Display", Georgia, serif', body: '"Lato", Arial, sans-serif', width: 1.12 },
-  formal: { heading: '"EB Garamond", Georgia, serif', body: '"EB Garamond", Georgia, serif', width: 0.98 },
+/** One typeface per preset, used for every line on the page. `width` scales
+ *  the fitting estimates relative to Times bold, so long names and titles
+ *  still fit in wider faces. */
+const FONT_PRESETS: Record<string, { family: string; width: number }> = {
+  classic: { family: '"Times New Roman", "Liberation Serif", serif', width: 1 },
+  modern: { family: '"Montserrat", Arial, sans-serif', width: 1.24 },
+  elegant: { family: '"Playfair Display", Georgia, serif', width: 1.12 },
+  formal: { family: '"EB Garamond", Georgia, serif', width: 0.98 },
 };
 
-/** Colours/fonts as CSS variables so the stylesheet keeps the layout. */
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Colours/fonts as CSS variables so the stylesheet keeps the layout. The
+ *  GRS certificate sets none of them and keeps its own look. */
 function styleFor(issuer: CertificateIssuerDto | null) {
   const font = FONT_PRESETS[issuer?.fontPreset ?? "classic"] ?? FONT_PRESETS.classic;
-  const accent = issuer && /^#[0-9a-f]{6}$/i.test(issuer.accentColor) ? issuer.accentColor : "#303030";
+  if (!issuer) return { font, style: undefined };
   return {
     font,
     style: {
-      "--cert-heading-font": font.heading,
-      "--cert-body-font": font.body,
-      "--cert-accent": accent,
+      "--cert-heading-font": font.family,
+      "--cert-body-font": font.family,
+      "--cert-accent": HEX.test(issuer.accentColor) ? issuer.accentColor : "#303030",
+      "--cert-paper": HEX.test(issuer.paperColor) ? issuer.paperColor : "#e9e9e9",
     } as CSSProperties,
   };
 }
@@ -112,22 +114,36 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
     `certificate-template--${variant}`,
     issuer && "certificate-template--org",
     issuer?.alignment === "center" && "certificate-template--center",
+    issuer && `certificate-template--font-${issuer.fontPreset in FONT_PRESETS ? issuer.fontPreset : "classic"}`,
   ].filter(Boolean).join(" ");
 
   return (
     <article className={classes} style={style} aria-label="Achievement Certificate">
       {issuer ? (
         <>
-          <img className="certificate-template__background" src={ORG_BACKGROUND_SRC} alt="" aria-hidden="true" />
           <Watermark issuer={issuer} />
-          {/* "GRS | Org logo", centred on the page around the divider. */}
-          <div className="certificate-template__org-header">
-            <img className="certificate-template__org-header-grs" src={GRS_HEADER_LOGO_SRC} alt="GRS" />
-            <span className="certificate-template__org-header-divider" aria-hidden="true" />
-            <div className="certificate-template__org-header-logo">
-              {issuer.logo && <img src={issuer.logo} alt={`${issuer.name} logo`} />}
+          {/* After the watermark, so the "R" never paints over the frame. */}
+          {issuer.border !== "none" && (
+            <div
+              className={`certificate-template__frame certificate-template__frame--${issuer.border === "simple" ? "simple" : "double"}`}
+              aria-hidden="true"
+            />
+          )}
+          {/* "GRS | Org logo", centred on the page around the divider; GRS
+              alone, centred, when the organization has no logo. */}
+          {issuer.logo ? (
+            <div className="certificate-template__org-header">
+              <img className="certificate-template__org-header-grs" src={GRS_HEADER_LOGO_SRC} alt="GRS" />
+              <span className="certificate-template__org-header-divider" aria-hidden="true" />
+              <div className="certificate-template__org-header-logo">
+                <img src={issuer.logo} alt={`${issuer.name} logo`} />
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="certificate-template__org-header certificate-template__org-header--solo">
+              <img className="certificate-template__org-header-grs" src={GRS_HEADER_LOGO_SRC} alt="GRS" />
+            </div>
+          )}
           <div className="certificate-template__org-signatory">
             {issuer.signature
               ? <img src={issuer.signature} alt={`Signature of ${issuer.signatoryName}`} />

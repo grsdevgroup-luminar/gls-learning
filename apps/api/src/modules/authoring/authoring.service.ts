@@ -309,19 +309,33 @@ export class AuthoringService {
     return slug;
   }
 
-  private detail(id: string) {
-    return this.repo
-      .findCourseDetailOrThrow(id)
-      .then((row) =>
-        toCourseDetail(row, {
-          includeArticleContent: true,
-          includeLessonResources: true,
-          includeCourseResources: true,
-        }),
-      )
-      // Owner builder needs working download links to preview attachments,
-      // same as the enrolled learner view — sign every uploaded resource.
-      .then((detail) => signCourseResourceUrls(detail, this.storage));
+  private async detail(id: string) {
+    const row = await this.repo.findCourseDetailOrThrow(id);
+    const detail = toCourseDetail(row, {
+      includeArticleContent: true,
+      includeLessonResources: true,
+      includeCourseResources: true,
+    });
+    // The builder shows each video's real processing state (and keeps
+    // checking it) after a reload, instead of guessing.
+    const uidByLesson = new Map<string, string>();
+    for (const section of row.sections) {
+      for (const lesson of section.lessons) {
+        if (lesson.cfVideoUid) uidByLesson.set(lesson.id, lesson.cfVideoUid);
+      }
+    }
+    if (uidByLesson.size > 0) {
+      const statuses = await this.media.lessonVideoStatuses([...uidByLesson.values()]);
+      for (const section of detail.sections ?? []) {
+        for (const lesson of section.lessons) {
+          const uid = uidByLesson.get(lesson.id);
+          lesson.video = uid ? statuses.get(uid) ?? null : null;
+        }
+      }
+    }
+    // Owner builder needs working download links to preview attachments,
+    // same as the enrolled learner view — sign every uploaded resource.
+    return signCourseResourceUrls(detail, this.storage);
   }
 
   /** Owner-gated detail so the course builder can edit drafts. */

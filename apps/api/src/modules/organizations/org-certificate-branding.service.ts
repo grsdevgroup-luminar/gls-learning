@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import type { Prisma } from "@prisma/client";
 import {
   CERTIFICATE_ALIGNMENTS,
+  CERTIFICATE_BORDERS,
   CERTIFICATE_FONT_PRESETS,
   CERTIFICATE_WATERMARKS,
   isOrgAccessLocked,
@@ -25,6 +26,8 @@ const BRANDING_SELECT = {
   fontPreset: true,
   alignment: true,
   accentColor: true,
+  paperColor: true,
+  border: true,
   watermark: true,
   watermarkImage: true,
   createdAt: true,
@@ -41,6 +44,7 @@ function toCurrent(row: BrandingRow): NonNullable<OrgCertificateBrandingStateDto
     ...row,
     fontPreset: pick(CERTIFICATE_FONT_PRESETS, row.fontPreset, "classic"),
     alignment: pick(CERTIFICATE_ALIGNMENTS, row.alignment, "left"),
+    border: pick(CERTIFICATE_BORDERS, row.border, "double"),
     watermark: pick(CERTIFICATE_WATERMARKS, row.watermark, "grs"),
     createdAt: row.createdAt.toISOString(),
   };
@@ -96,6 +100,8 @@ export class OrgCertificateBrandingService {
             fontPreset: input.fontPreset,
             alignment: input.alignment,
             accentColor: input.accentColor,
+            paperColor: input.paperColor,
+            border: input.border,
             watermark: input.watermark,
             logoBytes: input.logo.length,
             signatureBytes: input.signature.length,

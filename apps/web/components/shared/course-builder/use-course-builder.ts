@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
+import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, formatStandardName, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
 import { authoringApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { emptyQuiz, flattenQuizQuestions, MAX_QUIZ_GROUP_LABEL_LENGTH, MAX_QUIZ_OPTION_LENGTH } from "@/components/shared/quiz-editor";
@@ -573,7 +573,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
         pageContent: pageCheck.data,
         category: categoryValue,
         isoStandard:
-          isoStandard === "OTHER" ? customIsoStandard.trim() : isoStandard,
+          isoStandard === "OTHER" ? formatStandardName(customIsoStandard) : isoStandard,
         certifiedBy: certifiedBy.trim(),
         certifiedFor: certifiedFor.trim(),
         level: LEVEL_TO_API[level],

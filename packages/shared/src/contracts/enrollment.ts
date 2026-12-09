@@ -18,6 +18,8 @@ export interface CertificateIssuerDto {
   fontPreset: string;
   alignment: string;
   accentColor: string;
+  paperColor: string;
+  border: string;
   watermark: string;
   watermarkImage: string;
 }

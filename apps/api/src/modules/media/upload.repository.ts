@@ -22,6 +22,38 @@ export class UploadRepository {
     return this.prisma.upload.findUnique({ where: { cloudflareUid } });
   }
 
+  findById(uploadId: string) {
+    return this.prisma.upload.findUnique({ where: { id: uploadId } });
+  }
+
+  /** Processing state of the uploads behind these video ids (course builder). */
+  findStatusesByCloudflareUids(cloudflareUids: string[]) {
+    if (cloudflareUids.length === 0) return Promise.resolve([]);
+    return this.prisma.upload.findMany({
+      where: { cloudflareUid: { in: cloudflareUids } },
+      select: { id: true, cloudflareUid: true, status: true, failureReason: true },
+    });
+  }
+
+  /**
+   * Uploads whose encoding outcome hasn't arrived: PROCESSING ones, and
+   * UPLOADING ones quiet since `uploadingBefore` (the browser may have closed
+   * before reporting completion). Oldest first, so none is starved.
+   */
+  findPendingEncoding(uploadingBefore: Date, limit: number) {
+    return this.prisma.upload.findMany({
+      where: {
+        cloudflareUid: { not: null },
+        OR: [
+          { status: UploadStatus.PROCESSING },
+          { status: UploadStatus.UPLOADING, updatedAt: { lt: uploadingBefore } },
+        ],
+      },
+      orderBy: { updatedAt: "asc" },
+      take: limit,
+    });
+  }
+
   countLessonsByCfVideoUid(cfVideoUid: string) {
     return this.prisma.lesson.count({ where: { cfVideoUid } });
   }

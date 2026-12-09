@@ -1562,6 +1562,10 @@ model OrgCertificateBranding {
   alignment      String   @default("left")
   /// Heading, learner name and course title colour (#rrggbb, contrast-checked).
   accentColor    String   @default("#303030")
+  /// Page colour (#rrggbb, kept light enough for the body text).
+  paperColor     String   @default("#e9e9e9")
+  /// Frame in the accent colour: double | simple | none
+  border         String   @default("double")
   /// watermark: grs | none | logo | custom
   watermark      String   @default("grs")
   /// data: URL, required when watermark = custom.

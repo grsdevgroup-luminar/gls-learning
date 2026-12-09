@@ -19,6 +19,8 @@ CREATE TABLE "OrgCertificateBranding" (
     "fontPreset" TEXT NOT NULL DEFAULT 'classic',
     "alignment" TEXT NOT NULL DEFAULT 'left',
     "accentColor" TEXT NOT NULL DEFAULT '#303030',
+    "paperColor" TEXT NOT NULL DEFAULT '#e9e9e9',
+    "border" TEXT NOT NULL DEFAULT 'double',
     "watermark" TEXT NOT NULL DEFAULT 'grs',
     "watermarkImage" TEXT NOT NULL DEFAULT '',
     "createdById" TEXT,

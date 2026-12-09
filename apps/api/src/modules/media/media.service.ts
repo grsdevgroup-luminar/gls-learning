@@ -14,6 +14,8 @@ import { UploadStatus, type Upload } from "@prisma/client";
 import type {
   CreateTusUploadInput,
   LessonType,
+  LessonVideoState,
+  LessonVideoStatusDto,
   PlaybackDto,
   TusUploadDto,
   UploadCompleteDto,
@@ -57,6 +59,13 @@ const EMBED_PARAMS = {
   rememberPosition: "false",
 } as const;
 
+/** Author preview links: just long enough to watch the clip. */
+const PREVIEW_TTL_SECONDS = 30 * 60;
+/** Background status sync: uploads checked per run, and how long an
+ *  UPLOADING row must be quiet before the sync asks Bunny about it. */
+const SYNC_BATCH = 50;
+const SYNC_UPLOADING_QUIET_MS = 2 * 60 * 1000;
+
 /** Upload statuses whose encoding outcome is already settled. */
 const SETTLED_STATUSES: UploadStatus[] = [
   UploadStatus.READY,
@@ -81,8 +90,21 @@ export function isVideoPlaybackReady(
   return upload.status === UploadStatus.READY;
 }
 
-function notPlayable(lessonId: string, type: LessonType): PlaybackDto {
-  return { lessonId, type, ready: false, iframeUrl: null, articleContent: null };
+function notPlayable(lessonId: string, type: LessonType, videoState: LessonVideoState): PlaybackDto {
+  return { lessonId, type, ready: false, videoState, iframeUrl: null, articleContent: null };
+}
+
+/** Why an attached video isn't playable: still on its way, or failed/gone. */
+export function playbackStateOf(upload: { status: UploadStatus } | null): LessonVideoState {
+  if (!upload || upload.status === UploadStatus.READY) return "ready";
+  if (
+    upload.status === UploadStatus.CREATED ||
+    upload.status === UploadStatus.UPLOADING ||
+    upload.status === UploadStatus.PROCESSING
+  ) {
+    return "processing";
+  }
+  return "failed"; // FAILED, or ABANDONED
 }
 
 /**
@@ -244,15 +266,67 @@ export class MediaService {
     return this.toUploadCompleteDto(updated);
   }
 
+  /**
+   * Upload status for the course builder: the uploader, the course's
+   * instructor (once the video is attached to a lesson) and admins. While
+   * processing it asks Bunny directly, so the builder never depends on the
+   * webhook alone, and reports Bunny's encode progress.
+   */
   async getUploadStatus(
     user: RequestUser,
     uploadId: string,
   ): Promise<UploadStatusDto> {
-    let upload = await this.requireOwnedUpload(uploadId, user.id);
-    if (upload.status === UploadStatus.PROCESSING) {
-      upload = await this.refreshEncodingStatus(upload);
+    let upload = await this.requireViewableUpload(uploadId, user);
+    let encodeProgress: number | null = null;
+    if (upload.status === UploadStatus.PROCESSING || upload.status === UploadStatus.UPLOADING) {
+      ({ upload, encodeProgress } = await this.refreshEncodingStatus(upload));
     }
-    return this.toUploadStatusDto(upload);
+    return {
+      ...this.toUploadStatusDto(upload),
+      encodeProgress: upload.status === UploadStatus.PROCESSING ? encodeProgress : null,
+      previewUrl: this.previewUrl(upload),
+    };
+  }
+
+  /** Processing state of lesson videos, keyed by video id (course builder). */
+  async lessonVideoStatuses(cloudflareUids: string[]): Promise<Map<string, LessonVideoStatusDto>> {
+    const rows = await this.uploads.findStatusesByCloudflareUids([...new Set(cloudflareUids)]);
+    const byUid = new Map(rows.map((row) => [row.cloudflareUid, row]));
+    return new Map(
+      cloudflareUids.map((uid) => {
+        const row = byUid.get(uid);
+        // No Upload row: attached before upload tracking — playable as is.
+        return [uid, row
+          ? { uploadId: row.id, status: row.status, failureReason: row.failureReason }
+          : { uploadId: null, status: null, failureReason: null }];
+      }),
+    );
+  }
+
+  /**
+   * Scheduled safety net for the webhook: asks Bunny about every upload still
+   * waiting for its encoding outcome and records it. Without it a video stays
+   * "processing" forever when the webhook isn't delivered and the author has
+   * closed the builder. Safe to run on several instances: every write is a
+   * conditional transition.
+   */
+  async syncPendingUploads(): Promise<{ checked: number; ready: number; failed: number }> {
+    const result = { checked: 0, ready: 0, failed: 0 };
+    if (!this.bunny.isConfigured()) return result;
+    const pending = await this.uploads.findPendingEncoding(
+      new Date(Date.now() - SYNC_UPLOADING_QUIET_MS),
+      SYNC_BATCH,
+    );
+    for (const upload of pending) {
+      const { upload: after } = await this.refreshEncodingStatus(upload);
+      result.checked += 1;
+      if (after.status === UploadStatus.READY) result.ready += 1;
+      if (after.status === UploadStatus.FAILED) result.failed += 1;
+    }
+    if (result.ready || result.failed) {
+      this.logger.log(`Video status sync: ${JSON.stringify(result)}`);
+    }
+    return result;
   }
 
   /** Permanently abandons an in-progress upload and queues the video delete. */
@@ -408,12 +482,22 @@ export class MediaService {
     }
 
     if (lesson.type !== "VIDEO" || !lesson.cfVideoUid || !isBunnyVideoId(lesson.cfVideoUid)) {
-      return notPlayable(lessonId, lesson.type);
+      return notPlayable(lessonId, lesson.type, lesson.type === "VIDEO" ? "missing" : "ready");
     }
 
     const upload = await this.uploads.findByCloudflareUid(lesson.cfVideoUid);
     if (!isVideoPlaybackReady(upload)) {
-      return notPlayable(lessonId, lesson.type);
+      const state = playbackStateOf(upload);
+      // Only the people who can fix it see why it failed.
+      const canManage =
+        state === "failed" &&
+        !!userId &&
+        (userRole === "ADMIN" ||
+          (await this.repo.findCourseInstructor(lesson.section.courseId))?.instructorId === userId);
+      return {
+        ...notPlayable(lessonId, lesson.type, state),
+        failureReason: canManage ? upload?.failureReason ?? null : null,
+      };
     }
 
     // Pure CPU: a SHA-256 over a few bytes, no network round-trip per play.
@@ -422,6 +506,7 @@ export class MediaService {
       lessonId,
       type: lesson.type,
       ready: true,
+      videoState: "ready",
       iframeUrl: this.bunny.signEmbedUrl(lesson.cfVideoUid, expires, EMBED_PARAMS),
       articleContent: null,
     };
@@ -432,6 +517,32 @@ export class MediaService {
     if (!course) throw new NotFoundException("Course not found");
     if (user.role !== "ADMIN" && course.instructorId !== user.id) {
       throw new ForbiddenException("Not your course");
+    }
+  }
+
+  /** The uploader, an admin, or the instructor of the course the video is
+   *  attached to. Anyone else gets a 404, as if it didn't exist. */
+  private async requireViewableUpload(uploadId: string, user: RequestUser) {
+    const upload = await this.uploads.findById(uploadId);
+    if (!upload) throw new NotFoundException("Upload not found");
+    if (upload.ownerUserId === user.id || user.role === "ADMIN") return upload;
+    if (upload.lessonId) {
+      const lesson = await this.repo.findLessonCourse(upload.lessonId);
+      if (lesson?.section.course.instructorId === user.id) return upload;
+    }
+    throw new NotFoundException("Upload not found");
+  }
+
+  /** Signed embed for the author's preview; null unless READY and signable. */
+  private previewUrl(upload: Pick<Upload, "status" | "cloudflareUid">): string | null {
+    if (upload.status !== UploadStatus.READY || !upload.cloudflareUid || !isBunnyVideoId(upload.cloudflareUid)) {
+      return null;
+    }
+    try {
+      const expires = Math.floor(Date.now() / 1000) + PREVIEW_TTL_SECONDS;
+      return this.bunny.signEmbedUrl(upload.cloudflareUid, expires, EMBED_PARAMS);
+    } catch {
+      return null; // playback signing not configured
     }
   }
 
@@ -447,7 +558,7 @@ export class MediaService {
     status: UploadStatus;
     failureReason: string | null;
     readyAt: Date | null;
-  }): UploadStatusDto {
+  }): Omit<UploadStatusDto, "encodeProgress" | "previewUrl"> {
     return {
       uploadId: upload.id,
       uid: upload.cloudflareUid,
@@ -472,26 +583,38 @@ export class MediaService {
     };
   }
 
-  /** Webhook fallback while the author's UI polls a PROCESSING upload. */
-  private async refreshEncodingStatus(upload: Upload): Promise<Upload> {
-    if (!upload.cloudflareUid) return upload;
+  /**
+   * Webhook fallback (author's poll and the scheduled sync): asks Bunny for
+   * the video's state, records any change, and reports encode progress.
+   */
+  private async refreshEncodingStatus(
+    upload: Upload,
+  ): Promise<{ upload: Upload; encodeProgress: number | null }> {
+    if (!upload.cloudflareUid) return { upload, encodeProgress: null };
 
     let video;
     try {
       video = await this.bunny.getVideo(upload.cloudflareUid);
     } catch {
-      return upload; // transient — the next poll or the webhook settles it
+      // Transient: the next poll, sync or the webhook settles it.
+      return { upload, encodeProgress: null };
     }
-    if (!video) return upload;
+    if (!video) return { upload, encodeProgress: null };
 
+    const encodeProgress = Number.isFinite(video.encodeProgress)
+      ? Math.max(0, Math.min(100, Math.round(video.encodeProgress)))
+      : null;
     const state = resolveBunnyVideoState(video);
-    if (state.kind !== "ready" && state.kind !== "failed") return upload;
+    if (state.kind === "awaiting-upload") return { upload, encodeProgress: null };
+    if (state.kind === "processing" && upload.status !== UploadStatus.UPLOADING) {
+      return { upload, encodeProgress };
+    }
 
     await this.applyVideoState(upload, state);
-    return (
-      (await this.uploads.findByIdAndOwner(upload.id, upload.ownerUserId)) ??
-      upload
-    );
+    return {
+      upload: (await this.uploads.findById(upload.id)) ?? upload,
+      encodeProgress,
+    };
   }
 
   /**
