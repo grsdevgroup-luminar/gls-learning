@@ -5,11 +5,9 @@ import {
   HttpCode,
   Param,
   Post,
-  Req,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
-import type { Request } from "express";
 import {
   createTusUploadSchema,
   type CreateTusUploadInput,
@@ -17,12 +15,6 @@ import {
 import { CurrentUser, Public, Roles, type RequestUser } from "../../common/decorators/decorators";
 import { ZodBody } from "../../common/utils/swagger";
 import { MediaService } from "./media.service";
-
-function clientIp(req: Request): string | undefined {
-  const xff = req.headers["x-forwarded-for"];
-  const first = Array.isArray(xff) ? xff[0] : xff?.split(",")[0];
-  return first?.trim() || req.ip;
-}
 
 @ApiTags("media")
 @ApiBearerAuth()
@@ -79,8 +71,7 @@ export class MediaController {
   playback(
     @CurrentUser() user: RequestUser | undefined,
     @Param("lessonId") lessonId: string,
-    @Req() req: Request,
   ) {
-    return this.media.getPlayback(user?.id, lessonId, clientIp(req), user?.role);
+    return this.media.getPlayback(user?.id, lessonId, user?.role);
   }
 }

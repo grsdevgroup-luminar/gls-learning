@@ -9,7 +9,7 @@ export const SUPPORTED_VIDEO_EXTENSIONS = [
   ".m4v",
 ] as const;
 
-/** 30 GiB — Cloudflare Stream tus limit. */
+/** 30 GiB upload ceiling (product limit). */
 export const MAX_VIDEO_BYTES = 30 * 1024 * 1024 * 1024;
 
 export const DEFAULT_MAX_DURATION_SECONDS = 7200;
@@ -17,25 +17,26 @@ export const DEFAULT_MAX_DURATION_SECONDS = 7200;
 export const createTusUploadSchema = z.object({
   filename: z.string().trim().min(1).max(255),
   bytes: z.number().int().positive().max(MAX_VIDEO_BYTES),
+  /** Accepted for older clients; the server enforces its own duration cap. */
   maxDurationSeconds: z.number().int().positive().optional(),
   courseId: z.string().min(1).optional(),
 });
 export type CreateTusUploadInput = z.infer<typeof createTusUploadSchema>;
 
-export interface TusInitiationMetadata {
-  name: string;
-  maxDurationSeconds: number;
-  requireSignedUrls: boolean;
-  /** RFC3339 timestamp, e.g. `2026-08-28T03:00:00.000Z` */
-  expiry: string;
+/** Where and how the browser sends tus bytes. Headers are presigned for one
+ *  video and expire with the reservation — they never carry the API key. */
+export interface TusUploadTarget {
+  endpoint: string;
+  headers: Record<string, string>;
 }
 
-/** Returned when a tus upload reservation is created (Phase 2). */
+/** Returned when a tus upload reservation is created. */
 export interface TusUploadDto {
   uploadId: string;
-  uploadUrl: string;
+  /** Provider video id (Bunny Stream video GUID). */
   uid: string;
   expiresAt: string;
+  tus: TusUploadTarget;
 }
 
 /** Owner-visible upload status for encoding progress UI. */
@@ -58,9 +59,7 @@ export interface PlaybackDto {
   lessonId: string;
   type: LessonType;
   ready: boolean;
-  /** Signed HLS manifest URL (short-lived). Null for non-video lessons. */
-  hlsUrl: string | null;
-  /** Signed Cloudflare Stream iframe URL for the default player. */
+  /** Short-lived, token-signed Bunny Stream embed URL. Null unless ready. */
   iframeUrl: string | null;
   /** Article body for ARTICLE lessons. */
   articleContent: string | null;

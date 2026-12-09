@@ -1,6 +1,6 @@
-import { createPrivateKey, createSign } from "node:crypto";
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -13,6 +13,7 @@ import { ConfigService } from "@nestjs/config";
 import { UploadStatus, type Upload } from "@prisma/client";
 import type {
   CreateTusUploadInput,
+  LessonType,
   PlaybackDto,
   TusUploadDto,
   UploadCompleteDto,
@@ -23,24 +24,16 @@ import type { RequestUser } from "../../common/decorators/decorators";
 import type { Db } from "../../common/types";
 import { EnrollmentService } from "../enrollment/enrollment.service";
 import {
-  CloudflareTusInitError,
-  deleteCloudflareStreamVideo,
-  encodeTusMetadata,
-  fetchTusUploadProgress,
-  isCloudflareEncodingFailed,
+  BunnyApiError,
+  BunnyStreamClient,
+  isBunnyVideoId,
+  isRelevantWebhookStatus,
   isSupportedVideoFilename,
-  parseCloudflareTusInitResponse,
-  parseCloudflareVideoStatus,
-  readCloudflareErrorMessage,
-  tusUploadIsComplete,
-  type CloudflareVideoStatus,
-} from "./cloudflare-tus";
-import {
-  parseCloudflareStreamWebhookPayload,
-  resolveStreamWebhookEncodingOutcome,
-  streamWebhookFailureReason,
-  verifyCloudflareStreamWebhookSignature,
-} from "./cloudflare-stream-webhook";
+  parseBunnyWebhook,
+  resolveBunnyVideoState,
+  verifyBunnyWebhookSignature,
+  type BunnyVideoState,
+} from "./bunny-stream";
 import { MediaRepository } from "./media.repository";
 import { UploadRepository } from "./upload.repository";
 import { StreamCleanupService } from "./stream-cleanup.service";
@@ -51,37 +44,30 @@ import {
 } from "./upload-validation";
 import type { Env } from "../../config/env";
 
-/** How long a signed playback token stays valid. Long enough to watch and
- *  re-scrub a full lesson; short enough that a leaked URL expires quickly. */
+/** How long a signed embed URL stays valid. Long enough to watch and re-scrub
+ *  a full lesson; short enough that a leaked URL expires quickly. */
 const TOKEN_TTL_SECONDS = 2 * 60 * 60;
 
-/** Brand indigo (matches --primary in apps/web/app/globals.css) — Cloudflare
- *  Stream's iframe player supports a `primaryColor` query param that themes
- *  its native play button and seekbar. Left unset, every embed uses
- *  Cloudflare's default gray, which is the single biggest reason the player
- *  reads as generic/unbranded rather than a config gap in our own code. */
-const PLAYER_PRIMARY_COLOR = "#4F46E5";
+/** Embed options: no autoplay (browsers block it with sound anyway — the
+ *  learner's click lands on Bunny's own play button), and Bunny's position
+ *  memory off because the app tracks the resume point itself. */
+const EMBED_PARAMS = {
+  autoplay: "false",
+  preload: "true",
+  rememberPosition: "false",
+} as const;
 
-const b64url = (obj: unknown) =>
-  Buffer.from(JSON.stringify(obj)).toString("base64url");
+/** Upload statuses whose encoding outcome is already settled. */
+const SETTLED_STATUSES: UploadStatus[] = [
+  UploadStatus.READY,
+  UploadStatus.FAILED,
+  UploadStatus.ABANDONED,
+];
 
-/**
- * Cloudflare Stream access rules binding a token to the requester's /24.
- * Would evaluate first-to-last, so an explicit allow of that range followed
- * by a catch-all block turns this into an allowlist; masked to /24 rather
- * than the exact address so a mobile carrier or router reassigning the
- * client's IP mid-session doesn't cut playback.
- */
-// Disabled 2026-08-19: on Railway, this app never sees the visitor's real IP.
-// Confirmed live — X-Forwarded-For/X-Real-Ip arrive already populated with
-// two of Railway's own infra hops (their CDN partner + their GCP backend),
-// never the client. Binding to that produced a token every real viewer
-// failed, not a per-abuser restriction. Restore the /24-allowlist logic
-// (see git history at this line) once Railway exposes a header that
-// actually carries the client IP for this deployment — filed with their
-// support along with the evidence.
-export function ipAccessRules(_ip: string | undefined): unknown[] | undefined {
-  return undefined;
+export interface StreamWebhookHeaders {
+  signature?: string;
+  version?: string;
+  algorithm?: string;
 }
 
 /**
@@ -95,43 +81,16 @@ export function isVideoPlaybackReady(
   return upload.status === UploadStatus.READY;
 }
 
-/**
- * Signs a Cloudflare Stream playback JWT locally — no API round-trip. This is
- * the whole efficiency win: a signature is pure CPU (sub-millisecond) instead of
- * an HTTPS POST to Cloudflare on every play.
- *
- * `pem` is the RSA private key from Cloudflare's one-time `POST /stream/keys`.
- * `downloadable: false` blocks the MP4 download endpoint; `nbf`/`exp` bound the
- * window; `ip` (when parseable) binds the token to the requester's /24 via
- * `accessRules`, so a leaked token can't simply be replayed with a spoofed
- * `Referer` header from elsewhere — see `ipAccessRules`. `now` is injected so
- * tests use a fixed clock.
- */
-export function signStreamToken(
-  uid: string,
-  keyId: string,
-  pem: string,
-  ip: string | undefined,
-  now: Date = new Date(),
-): string {
-  const iat = Math.floor(now.getTime() / 1000);
-  const header = { alg: "RS256", kid: keyId };
-  const rules = ipAccessRules(ip);
-  const payload = {
-    sub: uid,
-    kid: keyId,
-    nbf: iat - 5, // small skew tolerance
-    exp: iat + TOKEN_TTL_SECONDS,
-    downloadable: false,
-    ...(rules ? { accessRules: rules } : {}),
-  };
-  const data = `${b64url(header)}.${b64url(payload)}`;
-  const signature = createSign("RSA-SHA256")
-    .update(data)
-    .sign(createPrivateKey(pem), "base64url");
-  return `${data}.${signature}`;
+function notPlayable(lessonId: string, type: LessonType): PlaybackDto {
+  return { lessonId, type, ready: false, iframeUrl: null, articleContent: null };
 }
 
+/**
+ * Video uploads and playback on Bunny Stream.
+ *
+ * Storage note: the provider video id lives in the historical columns
+ * `Lesson.cfVideoUid` and `Upload.cloudflareUid` (they now hold Bunny GUIDs).
+ */
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
@@ -142,17 +101,13 @@ export class MediaService {
     private readonly uploads: UploadRepository,
     private readonly enrollment: EnrollmentService,
     private readonly streamCleanup: StreamCleanupService,
+    private readonly bunny: BunnyStreamClient,
   ) {}
 
-  private cf() {
-    const accountId = this.config.get("CLOUDFLARE_ACCOUNT_ID", { infer: true });
-    const token = this.config.get("CLOUDFLARE_STREAM_TOKEN", { infer: true });
-    if (!accountId || !token)
-      throw new ServiceUnavailableException("Cloudflare Stream not configured");
-    return { accountId, token };
-  }
-
-  /** Creates a tus resumable upload reservation (DB row first, then Cloudflare). */
+  /**
+   * Reserves an upload: DB row first, then one Bunny "create video" call, then
+   * a locally presigned tus target. The browser sends bytes straight to Bunny.
+   */
   async createTusUpload(
     user: RequestUser,
     input: CreateTusUploadInput,
@@ -165,14 +120,9 @@ export class MediaService {
     if (input.bytes > MAX_VIDEO_BYTES) {
       throw new BadRequestException("Video exceeds the 30 GB maximum size");
     }
-
-    const maxDurationCap = this.config.get("STREAM_MAX_DURATION_SECONDS", {
-      infer: true,
-    });
-    const maxDurationSeconds = Math.min(
-      input.maxDurationSeconds ?? maxDurationCap,
-      maxDurationCap,
-    );
+    if (!this.bunny.isConfigured()) {
+      throw new ServiceUnavailableException("Video uploads are not configured");
+    }
 
     if (input.courseId) {
       await this.assertCourseAccess(input.courseId, user);
@@ -203,52 +153,48 @@ export class MediaService {
       expiresAt,
     });
 
-    let cf: { uploadUrl: string; uid: string } | null = null;
+    let videoId: string | null = null;
     try {
-      cf = await this.initiateCloudflareTus({
-        bytes: input.bytes,
-        filename: input.filename,
-        maxDurationSeconds,
-        expiry: expiresAt.toISOString(),
-        creatorId: user.id,
-      });
+      const video = await this.bunny.createVideo(input.filename);
+      videoId = video.guid;
+      const tus = this.bunny.signTusUpload(
+        videoId,
+        Math.floor(expiresAt.getTime() / 1000),
+      );
 
       const updated = await this.uploads.updateAfterCfInit(upload.id, {
-        cloudflareUid: cf.uid,
-        tusUploadUrl: cf.uploadUrl,
+        cloudflareUid: videoId,
+        tusUploadUrl: null,
         expiresAt,
       });
 
       return {
         uploadId: updated.id,
-        uploadUrl: cf.uploadUrl,
-        uid: cf.uid,
+        uid: videoId,
         expiresAt: updated.expiresAt.toISOString(),
+        tus,
       };
     } catch (err) {
-      if (cf?.uid) {
-        await this.deleteCloudflareVideo(cf.uid).catch(() => undefined);
+      if (videoId) {
+        await this.bunny.deleteVideo(videoId).catch(() => undefined);
       }
       const reason =
-        err instanceof CloudflareTusInitError
-          ? err.providerMessage
-          : (err as Error).message;
-      if (err instanceof CloudflareTusInitError) {
-        this.logger.warn(
-          `Cloudflare tus init failed for upload ${upload.id}: ${err.httpStatus} ${err.providerMessage}`,
-        );
-      }
+        err instanceof BunnyApiError ? err.providerMessage : (err as Error).message;
       await this.uploads.markFailed(upload.id, reason).catch(() => undefined);
-      if (err instanceof CloudflareTusInitError) {
+      if (err instanceof BunnyApiError || isAbortError(err)) {
+        this.logger.warn(`Bunny create video failed for upload ${upload.id}: ${reason}`);
         throw new ServiceUnavailableException(
-          "Failed to create tus upload with Cloudflare",
+          "The video service is unavailable — please try again",
         );
       }
       throw err;
     }
   }
 
-  /** Owner reports tus byte completion; advances upload to PROCESSING (or READY). */
+  /**
+   * Owner reports tus completion. Bunny's own status is the proof the bytes
+   * arrived (status ≥ Uploaded), so a client can't skip ahead by lying.
+   */
   async completeUpload(
     user: RequestUser,
     uploadId: string,
@@ -258,55 +204,43 @@ export class MediaService {
     if (upload.status === UploadStatus.PROCESSING || upload.status === UploadStatus.READY) {
       return this.toUploadCompleteDto(upload);
     }
-
     if (upload.status !== UploadStatus.UPLOADING) {
       throw new BadRequestException(
         `Upload cannot be completed (status: ${upload.status})`,
       );
     }
-
     if (!upload.cloudflareUid) {
-      throw new BadRequestException("Upload has no Cloudflare video id");
+      throw new BadRequestException("Upload has no video id");
     }
 
-    if (!upload.tusUploadUrl) {
-      throw new BadRequestException(
-        "Upload is missing its tus endpoint — cannot verify byte completion",
+    const video = await this.bunny.getVideo(upload.cloudflareUid).catch((err) => {
+      this.logger.warn(
+        `Bunny get video failed for upload ${upload.id}: ${(err as Error).message}`,
       );
-    }
-
-    const progress = await fetchTusUploadProgress(upload.tusUploadUrl);
-    if (!progress || !tusUploadIsComplete(progress, upload.bytes)) {
-      throw new BadRequestException(
-        "Upload is incomplete — not all bytes have been received by Cloudflare",
+      throw new ServiceUnavailableException(
+        "The video service is unavailable — retry shortly",
       );
-    }
-
-    const cfStatus = await this.fetchCloudflareVideo(upload.cloudflareUid);
-    if (!cfStatus) {
-      throw new BadRequestException(
-        "Cloudflare has not received this upload yet — retry shortly",
-      );
-    }
-
-    if (isCloudflareEncodingFailed(cfStatus.state)) {
-      const updated = await this.uploads.markFailed(
+    });
+    if (!video) {
+      const failed = await this.uploads.markFailed(
         upload.id,
-        cfStatus.errorReasonText ?? "Cloudflare reported an encoding error",
+        "The video no longer exists on the video service",
       );
-      throw new BadRequestException(
-        updated.failureReason ?? "Video encoding failed on Cloudflare",
-      );
+      throw new BadRequestException(failed.failureReason);
     }
 
-    const updated = cfStatus.readyToStream
-      ? await this.uploads.markReady(upload.id)
-      : await this.uploads.markProcessing(upload.id);
-
-    if (cfStatus.readyToStream) {
-      await this.syncLessonDurationForUpload(updated, cfStatus);
+    const state = resolveBunnyVideoState(video);
+    if (state.kind === "awaiting-upload") {
+      // tus reported success but Bunny hasn't registered the file yet — the
+      // client retries this call with a short backoff.
+      throw new ConflictException("The upload is still being received — retry shortly");
     }
 
+    await this.applyVideoState(upload, state);
+    const updated = await this.requireOwnedUpload(uploadId, user.id);
+    if (updated.status === UploadStatus.FAILED) {
+      throw new BadRequestException(updated.failureReason ?? "Video encoding failed");
+    }
     return this.toUploadCompleteDto(updated);
   }
 
@@ -321,7 +255,7 @@ export class MediaService {
     return this.toUploadStatusDto(upload);
   }
 
-  /** Permanently abandons an in-progress upload and best-effort deletes CF video. */
+  /** Permanently abandons an in-progress upload and queues the video delete. */
   async discardUpload(user: RequestUser, uploadId: string): Promise<void> {
     const upload = await this.requireOwnedUpload(uploadId, user.id);
     if (upload.status === UploadStatus.ABANDONED) return;
@@ -334,7 +268,7 @@ export class MediaService {
     }
   }
 
-  /** Queues CF deletion when a UID is no longer referenced by any lesson. */
+  /** Queues a video delete when a UID is no longer referenced by any lesson. */
   async onCloudflareUidReleased(cloudflareUid: string): Promise<void> {
     await this.streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced(
       cloudflareUid,
@@ -342,7 +276,7 @@ export class MediaService {
   }
 
   /**
-   * Ensures a Cloudflare UID may be persisted on a lesson. Centralizes ownership,
+   * Ensures a video UID may be persisted on a lesson. Centralizes ownership,
    * status, and exclusivity rules for authoring create/update paths.
    */
   async assertAttachableUpload(input: AssertAttachableUploadInput): Promise<void> {
@@ -369,40 +303,56 @@ export class MediaService {
     await this.uploads.detachFromLesson(cloudflareUid, tx, expectedLessonId);
   }
 
-  /** Verifies and applies a Cloudflare Stream encoding webhook (PROCESSING → READY/FAILED). */
+  /**
+   * Verifies a Bunny Stream webhook and settles the matching upload.
+   *
+   * The payload is only a nudge: the outcome is re-read from Bunny's API, so a
+   * replayed or out-of-order event can never set a wrong state. Irrelevant or
+   * already-settled events are acknowledged without any outbound call.
+   * Throwing a 5xx on a transient Bunny API error makes Bunny retry later.
+   */
   async handleStreamWebhook(
     rawBody: Buffer,
-    signatureHeader: string | undefined,
+    headers: StreamWebhookHeaders,
   ): Promise<void> {
-    const secret = this.config.get("CLOUDFLARE_STREAM_WEBHOOK_SECRET", {
-      infer: true,
-    });
+    const secret = this.config.get("BUNNY_STREAM_WEBHOOK_SECRET", { infer: true });
     if (!secret) {
-      throw new ServiceUnavailableException(
-        "Cloudflare Stream webhooks not configured",
-      );
+      throw new ServiceUnavailableException("Stream webhooks are not configured");
+    }
+    if (!rawBody || !verifyBunnyWebhookSignature(rawBody, headers, secret)) {
+      throw new BadRequestException("Invalid stream webhook signature");
     }
 
-    if (
-      !verifyCloudflareStreamWebhookSignature(
-        rawBody,
-        signatureHeader,
-        secret,
-      )
-    ) {
-      throw new BadRequestException("Invalid Cloudflare Stream webhook signature");
-    }
-
-    let video;
+    let event;
     try {
-      video = parseCloudflareStreamWebhookPayload(
-        JSON.parse(rawBody.toString("utf8")) as unknown,
-      );
+      event = parseBunnyWebhook(JSON.parse(rawBody.toString("utf8")) as unknown);
     } catch {
-      throw new BadRequestException("Invalid Cloudflare Stream webhook payload");
+      throw new BadRequestException("Invalid stream webhook payload");
     }
 
-    await this.syncUploadFromStreamWebhook(video);
+    const libraryId = this.config.get("BUNNY_STREAM_LIBRARY_ID", { infer: true });
+    if (libraryId && event.libraryId !== libraryId) {
+      this.logger.warn(`Stream webhook ignored — foreign library ${event.libraryId}`);
+      return;
+    }
+    if (!isRelevantWebhookStatus(event.status)) return;
+
+    const upload = await this.uploads.findByCloudflareUid(event.videoId);
+    if (!upload) {
+      this.logger.debug(`Stream webhook ignored — no Upload row for ${event.videoId}`);
+      return;
+    }
+    if (SETTLED_STATUSES.includes(upload.status)) return;
+
+    const video = await this.bunny.getVideo(event.videoId).catch((err) => {
+      this.logger.warn(
+        `Stream webhook: Bunny lookup failed for ${event.videoId}: ${(err as Error).message}`,
+      );
+      throw new ServiceUnavailableException("Video service unavailable");
+    });
+    if (!video) return;
+
+    await this.applyVideoState(upload, resolveBunnyVideoState(video));
   }
 
   /** Returns signed playback for an enrolled (or preview) lesson. `userId` is
@@ -410,7 +360,6 @@ export class MediaService {
   async getPlayback(
     userId: string | undefined,
     lessonId: string,
-    ip: string | undefined,
     userRole?: string,
   ): Promise<PlaybackDto> {
     const lesson = await this.repo.findLessonForPlayback(lessonId);
@@ -453,95 +402,29 @@ export class MediaService {
         lessonId,
         type: lesson.type,
         ready: true,
-        hlsUrl: null,
         iframeUrl: null,
         articleContent: lesson.articleContent,
       };
     }
 
-    if (lesson.type !== "VIDEO" || !lesson.cfVideoUid) {
-      return {
-        lessonId,
-        type: lesson.type,
-        ready: false,
-        hlsUrl: null,
-        iframeUrl: null,
-        articleContent: null,
-      };
+    if (lesson.type !== "VIDEO" || !lesson.cfVideoUid || !isBunnyVideoId(lesson.cfVideoUid)) {
+      return notPlayable(lessonId, lesson.type);
     }
 
     const upload = await this.uploads.findByCloudflareUid(lesson.cfVideoUid);
-
     if (!isVideoPlaybackReady(upload)) {
-      return {
-        lessonId,
-        type: lesson.type,
-        ready: false,
-        hlsUrl: null,
-        iframeUrl: null,
-        articleContent: null,
-      };
+      return notPlayable(lessonId, lesson.type);
     }
 
-    const token = await this.playbackToken(lesson.cfVideoUid, ip);
-    const playerParams = new URLSearchParams({ primaryColor: PLAYER_PRIMARY_COLOR });
+    // Pure CPU: a SHA-256 over a few bytes, no network round-trip per play.
+    const expires = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
     return {
       lessonId,
       type: lesson.type,
       ready: true,
-      hlsUrl: `https://videodelivery.net/${token}/manifest/video.m3u8`,
-      iframeUrl: `https://iframe.videodelivery.net/${token}?${playerParams}`,
+      iframeUrl: this.bunny.signEmbedUrl(lesson.cfVideoUid, expires, EMBED_PARAMS),
       articleContent: null,
     };
-  }
-
-  /** The locally-configured signing key, or null to fall back to the API path. */
-  private localSigningKey(): { keyId: string; pem: string } | null {
-    const keyId = this.config.get("CLOUDFLARE_STREAM_KEY_ID", { infer: true });
-    const pemB64 = this.config.get("CLOUDFLARE_STREAM_KEY_PEM", { infer: true });
-    if (!keyId || !pemB64) return null;
-    // Stored base64-encoded (the raw PEM has newlines that don't survive .env).
-    return { keyId, pem: Buffer.from(pemB64, "base64").toString("utf8") };
-  }
-
-  /**
-   * A signed playback token for a Stream UID. Signs locally when a signing key
-   * is configured (no network); otherwise falls back to Cloudflare's per-token
-   * API so existing deployments keep working without a key.
-   */
-  private async playbackToken(uid: string, ip: string | undefined): Promise<string> {
-    const key = this.localSigningKey();
-    if (key) return signStreamToken(uid, key.keyId, key.pem, ip);
-    return this.signStreamTokenViaApi(uid, ip);
-  }
-
-  /** Legacy fallback: ask Cloudflare to mint the token (one HTTPS call per play).
-   *  Kept only for deployments that haven't provisioned a local signing key. */
-  private async signStreamTokenViaApi(uid: string, ip: string | undefined): Promise<string> {
-    const { accountId, token } = this.cf();
-    const rules = ipAccessRules(ip);
-    const res = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/stream/${uid}/token`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS,
-          downloadable: false,
-          ...(rules ? { accessRules: rules } : {}),
-        }),
-      },
-    );
-    const json = (await res.json()) as {
-      success: boolean;
-      result?: { token: string };
-    };
-    if (!json.success || !json.result)
-      throw new ServiceUnavailableException("Failed to sign playback token");
-    return json.result.token;
   }
 
   private async assertCourseAccess(courseId: string, user: RequestUser) {
@@ -580,7 +463,7 @@ export class MediaService {
     status: UploadStatus;
   }): UploadCompleteDto {
     if (!upload.cloudflareUid) {
-      throw new ServiceUnavailableException("Upload is missing a Cloudflare video id");
+      throw new ServiceUnavailableException("Upload is missing a video id");
     }
     return {
       uploadId: upload.id,
@@ -589,141 +472,97 @@ export class MediaService {
     };
   }
 
-  private async initiateCloudflareTus(input: {
-    bytes: number;
-    filename: string;
-    maxDurationSeconds: number;
-    expiry: string;
-    creatorId: string;
-  }): Promise<{ uploadUrl: string; uid: string }> {
-    const { accountId, token } = this.cf();
-    const res = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/stream?direct_user=true`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Tus-Resumable": "1.0.0",
-          "Upload-Length": String(input.bytes),
-          "Upload-Metadata": encodeTusMetadata({
-            name: input.filename,
-            maxDurationSeconds: input.maxDurationSeconds,
-            requireSignedUrls: true,
-            expiry: input.expiry,
-          }),
-          "Upload-Creator": input.creatorId,
-        },
-      },
-    );
-
-    const parsed = parseCloudflareTusInitResponse(res);
-    if (!parsed) {
-      const providerMessage = await readCloudflareErrorMessage(res);
-      throw new CloudflareTusInitError(res.status, providerMessage);
-    }
-    return parsed;
-  }
-
-  private async fetchCloudflareVideo(
-    uid: string,
-  ): Promise<CloudflareVideoStatus | null> {
-    try {
-      const { accountId, token } = this.cf();
-      const res = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${accountId}/stream/${uid}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
-      const json = (await res.json()) as Parameters<typeof parseCloudflareVideoStatus>[0];
-      return parseCloudflareVideoStatus(json);
-    } catch {
-      return null;
-    }
-  }
-
-  /** Poll Cloudflare while PROCESSING until READY/FAILED (webhook fallback). */
+  /** Webhook fallback while the author's UI polls a PROCESSING upload. */
   private async refreshEncodingStatus(upload: Upload): Promise<Upload> {
-    if (!upload.cloudflareUid || upload.status !== UploadStatus.PROCESSING) {
-      return upload;
+    if (!upload.cloudflareUid) return upload;
+
+    let video;
+    try {
+      video = await this.bunny.getVideo(upload.cloudflareUid);
+    } catch {
+      return upload; // transient — the next poll or the webhook settles it
     }
+    if (!video) return upload;
 
-    const cfStatus = await this.fetchCloudflareVideo(upload.cloudflareUid);
-    if (!cfStatus) return upload;
+    const state = resolveBunnyVideoState(video);
+    if (state.kind !== "ready" && state.kind !== "failed") return upload;
 
-    if (isCloudflareEncodingFailed(cfStatus.state)) {
-      await this.uploads.markFailedFromEncoding(
-        upload.id,
-        cfStatus.errorReasonText ?? "Cloudflare reported an encoding error",
-      );
-    } else if (cfStatus.readyToStream) {
-      const marked = await this.uploads.markReadyFromEncoding(upload.id);
-      if (marked) {
-        await this.syncLessonDurationForUpload(upload, cfStatus);
-      }
-    } else {
-      return upload;
-    }
-
+    await this.applyVideoState(upload, state);
     return (
       (await this.uploads.findByIdAndOwner(upload.id, upload.ownerUserId)) ??
       upload
     );
   }
 
-  private async syncUploadFromStreamWebhook(
-    video: Parameters<typeof resolveStreamWebhookEncodingOutcome>[0],
+  /**
+   * The single place an upload's encoding outcome is written. Every transition
+   * is a conditional update, so the webhook, the author's poll, and the
+   * completion call can race safely: whichever lands first wins and the others
+   * no-op.
+   */
+  private async applyVideoState(
+    upload: Pick<Upload, "id" | "status" | "lessonId" | "cloudflareUid">,
+    state: BunnyVideoState,
   ): Promise<void> {
-    const upload = await this.uploads.findByCloudflareUid(video.uid);
-    if (!upload) {
-      this.logger.debug(`Stream webhook ignored — no Upload row for ${video.uid}`);
-      return;
-    }
+    switch (state.kind) {
+      case "awaiting-upload":
+        return;
 
-    const outcome = resolveStreamWebhookEncodingOutcome(video);
-    if (outcome === "ready") {
-      const updated = await this.uploads.markReadyFromEncoding(upload.id);
-      if (updated) {
-        this.logger.log(`Upload ${upload.id} marked READY via Stream webhook`);
-        await this.syncLessonDurationForUpload(upload);
+      case "processing":
+        if (upload.status === UploadStatus.UPLOADING) {
+          await this.uploads.markProcessingFromUploading(upload.id);
+        }
+        return;
+
+      case "failed": {
+        const marked = await this.uploads.markFailedFromEncoding(upload.id, state.reason);
+        if (marked) {
+          this.logger.warn(`Upload ${upload.id} FAILED on Bunny: ${state.reason}`);
+        }
+        return;
       }
-      return;
-    }
 
-    if (outcome === "failed") {
-      const updated = await this.uploads.markFailedFromEncoding(
-        upload.id,
-        streamWebhookFailureReason(video),
-      );
-      if (updated) {
-        this.logger.warn(
-          `Upload ${upload.id} marked FAILED via Stream webhook (${video.uid})`,
-        );
+      case "ready": {
+        const maxDuration = this.config.get("STREAM_MAX_DURATION_SECONDS", {
+          infer: true,
+        });
+        if (state.durationSec !== null && state.durationSec > maxDuration) {
+          const marked = await this.uploads.markFailedFromEncoding(
+            upload.id,
+            `Video is longer than the ${Math.round(maxDuration / 60)}-minute limit`,
+          );
+          if (marked && upload.cloudflareUid) {
+            await this.streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced(
+              upload.cloudflareUid,
+            );
+          }
+          return;
+        }
+        const marked = await this.uploads.markReadyFromEncoding(upload.id);
+        if (marked) {
+          this.logger.log(`Upload ${upload.id} READY on Bunny`);
+          await this.syncLessonDurationForUpload(upload, state.durationSec);
+        }
+        return;
       }
-    }
-  }
-
-  private async deleteCloudflareVideo(uid: string): Promise<void> {
-    try {
-      const { accountId, token } = this.cf();
-      await deleteCloudflareStreamVideo(accountId, token, uid);
-    } catch {
-      /* Best-effort — async cleanup jobs handle persistent failures. */
     }
   }
 
   /**
-   * Fills `Lesson.durationSec` from Cloudflare when the lesson still has 0.
+   * Fills `Lesson.durationSec` from Bunny when the lesson still has 0.
    * Does not overwrite author-set or client-provided durations.
    */
   private async syncLessonDurationForUpload(
     upload: Pick<Upload, "lessonId" | "cloudflareUid">,
-    cfStatus?: CloudflareVideoStatus | null,
+    knownDurationSec: number | null = null,
   ): Promise<void> {
     if (!upload.lessonId || !upload.cloudflareUid) return;
 
-    let durationSec = cfStatus?.durationSec ?? null;
+    let durationSec = knownDurationSec;
     if (durationSec === null) {
-      const status = await this.fetchCloudflareVideo(upload.cloudflareUid);
-      durationSec = status?.durationSec ?? null;
+      const video = await this.bunny.getVideo(upload.cloudflareUid).catch(() => null);
+      const state = video ? resolveBunnyVideoState(video) : null;
+      durationSec = state?.kind === "ready" ? state.durationSec : null;
     }
     if (durationSec === null || durationSec <= 0) return;
 
@@ -733,8 +572,12 @@ export class MediaService {
     );
     if (updated) {
       this.logger.log(
-        `Lesson ${upload.lessonId} durationSec set to ${durationSec}s from Cloudflare (${upload.cloudflareUid})`,
+        `Lesson ${upload.lessonId} durationSec set to ${durationSec}s from Bunny (${upload.cloudflareUid})`,
       );
     }
   }
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
 }
