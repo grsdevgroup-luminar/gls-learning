@@ -46,8 +46,6 @@ export interface UploadStatusDto {
   status: UploadStatus;
   failureReason: string | null;
   readyAt: string | null;
-  /** Bunny encode progress 0–100 while PROCESSING; null when unknown. */
-  encodeProgress: number | null;
 }
 
 /** Returned after the client reports tus byte completion (Phase 2). */

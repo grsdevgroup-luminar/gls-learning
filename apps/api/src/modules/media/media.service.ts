@@ -249,11 +249,10 @@ export class MediaService {
     uploadId: string,
   ): Promise<UploadStatusDto> {
     let upload = await this.requireOwnedUpload(uploadId, user.id);
-    let encodeProgress: number | null = null;
     if (upload.status === UploadStatus.PROCESSING) {
-      ({ upload, encodeProgress } = await this.refreshEncodingStatus(upload));
+      upload = await this.refreshEncodingStatus(upload);
     }
-    return this.toUploadStatusDto(upload, encodeProgress);
+    return this.toUploadStatusDto(upload);
   }
 
   /** Permanently abandons an in-progress upload and queues the video delete. */
@@ -448,14 +447,13 @@ export class MediaService {
     status: UploadStatus;
     failureReason: string | null;
     readyAt: Date | null;
-  }, encodeProgress: number | null = null): UploadStatusDto {
+  }): UploadStatusDto {
     return {
       uploadId: upload.id,
       uid: upload.cloudflareUid,
       status: upload.status,
       failureReason: upload.failureReason,
       readyAt: upload.readyAt?.toISOString() ?? null,
-      encodeProgress,
     };
   }
 
@@ -475,35 +473,25 @@ export class MediaService {
   }
 
   /** Webhook fallback while the author's UI polls a PROCESSING upload. */
-  private async refreshEncodingStatus(
-    upload: Upload,
-  ): Promise<{ upload: Upload; encodeProgress: number | null }> {
-    if (!upload.cloudflareUid) return { upload, encodeProgress: null };
+  private async refreshEncodingStatus(upload: Upload): Promise<Upload> {
+    if (!upload.cloudflareUid) return upload;
 
     let video;
     try {
       video = await this.bunny.getVideo(upload.cloudflareUid);
     } catch {
-      // transient — the next poll or the webhook settles it
-      return { upload, encodeProgress: null };
+      return upload; // transient — the next poll or the webhook settles it
     }
-    if (!video) return { upload, encodeProgress: null };
+    if (!video) return upload;
 
-    const encodeProgress = Number.isFinite(video.encodeProgress)
-      ? Math.max(0, Math.min(100, Math.round(video.encodeProgress)))
-      : null;
     const state = resolveBunnyVideoState(video);
-    if (state.kind !== "ready" && state.kind !== "failed") {
-      return { upload, encodeProgress };
-    }
+    if (state.kind !== "ready" && state.kind !== "failed") return upload;
 
     await this.applyVideoState(upload, state);
-    return {
-      upload:
-        (await this.uploads.findByIdAndOwner(upload.id, upload.ownerUserId)) ??
-        upload,
-      encodeProgress,
-    };
+    return (
+      (await this.uploads.findByIdAndOwner(upload.id, upload.ownerUserId)) ??
+      upload
+    );
   }
 
   /**

@@ -42,66 +42,11 @@ const COMPLETE_RETRY_DELAYS_MS = [1_000, 2_000, 3_000, 5_000, 8_000] as const;
 /** tus statuses worth retrying; any other 4xx (expired signature, rejected
  *  file) fails fast instead of spinning through every retry delay. */
 const RETRYABLE_4XX = new Set([409, 423, 429]);
-/** The API caps in-flight uploads per author (STREAM_MAX_OUTSTANDING_UPLOADS);
- *  extra lessons wait their turn instead of erroring. */
-const QUEUE_RETRY_MS = 5_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function formatBytesPerSec(bps: number): string {
-  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
-  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
-}
-
-function formatEta(sec: number): string {
-  if (sec < 60) return "less than a minute left";
-  if (sec < 3600) return `about ${Math.ceil(sec / 60)} min left`;
-  const h = Math.floor(sec / 3600);
-  return `about ${h} h ${Math.ceil((sec % 3600) / 60)} min left`;
-}
-
-/** Asked on the file pick (a user gesture), so the "ready" ping can reach
- *  authors who switched tabs during a long encode. */
-function requestReadyNotificationPermission() {
-  if (typeof Notification !== "undefined" && Notification.permission === "default") {
-    void Notification.requestPermission().catch(() => undefined);
-  }
-}
-
-function notifyVideoSettled(
-  uploadId: string,
-  filename: string,
-  ok: boolean,
-  reason?: string | null,
-) {
-  if (ok) {
-    toast.success(`"${filename}" is ready to play`, {
-      description: "Save the course to publish it to learners.",
-    });
-  } else {
-    toast.error(`"${filename}" could not be processed`, {
-      description: reason ?? undefined,
-    });
-  }
-  if (
-    typeof Notification !== "undefined" &&
-    Notification.permission === "granted" &&
-    document.hidden
-  ) {
-    try {
-      new Notification(ok ? "Video ready" : "Video processing failed", {
-        body: ok ? `"${filename}" is ready to play.` : `"${filename}" could not be processed.`,
-        tag: `video-${uploadId}`,
-      });
-    } catch {
-      /* Some browsers (Android Chrome) only allow notifications via a SW. */
-    }
-  }
-}
-
 type TransportPhase =
   | "idle"
-  | "queued"
   | "uploading"
   | "paused"
   | "retrying"
@@ -200,30 +145,12 @@ export function VideoUpload({
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<VideoUploadDraft | null>(null);
-  /** Local blob URL of the picked file — previewable instantly, long before
-   *  the upload finishes or Bunny has encoded anything. */
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  /** Bytes/sec and seconds left for the current upload session. */
-  const [rate, setRate] = useState<{ bps: number; etaSec: number } | null>(null);
-  /** Bunny's encode progress (0–100) while processing. */
-  const [encodePct, setEncodePct] = useState<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    },
-    [previewUrl],
-  );
 
   const inputRef = useRef<HTMLInputElement>(null);
   const tusRef = useRef<tus.Upload | null>(null);
   const uploadIdRef = useRef<string | null>(initialUploadId);
   const uidRef = useRef<string | null>(committedVideo?.uid ?? null);
   const encodingPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  /** Where this upload session started, so resumed bytes don't inflate speed. */
-  const rateBaseRef = useRef<{ at: number; bytes: number } | null>(null);
-  /** Set by Discard so a queued upload stops waiting for a slot. */
-  const queueCancelledRef = useRef(false);
   const mountedRef = useRef(true);
   const onUploadedRef = useRef(onUploaded);
   onUploadedRef.current = onUploaded;
@@ -244,7 +171,7 @@ export function VideoUpload({
   );
 
   const pollEncodingStatus = useCallback(
-    (uploadId: string, filename: string) => {
+    (uploadId: string) => {
       stopEncodingPoll();
       encodingPollRef.current = setInterval(() => {
         void (async () => {
@@ -254,13 +181,11 @@ export function VideoUpload({
             if (!mountedRef.current) return;
             const next = encodingFromStatus(status.status);
             setEncoding(next);
-            if (status.encodeProgress != null) setEncodePct(status.encodeProgress);
             if (next === "playable" || next === "failed") {
               stopEncodingPoll();
               if (next === "failed" && status.failureReason) {
                 setError(status.failureReason);
               }
-              notifyVideoSettled(uploadId, filename, next === "playable", status.failureReason);
             }
           } catch {
             /* Keep polling — transient network blips are common mid-encoding. */
@@ -283,7 +208,7 @@ export function VideoUpload({
       const enc = encodingFromStatus(status);
       setEncoding(enc);
       onUploadedRef.current?.(payload);
-      if (enc === "processing") pollEncodingStatus(payload.uploadId, payload.filename);
+      if (enc === "processing") pollEncodingStatus(payload.uploadId);
     },
     [courseId, lessonId, pollEncodingStatus],
   );
@@ -354,22 +279,19 @@ export function VideoUpload({
         if (!mountedRef.current) return;
         const next = encodingFromStatus(status.status);
         setEncoding(next);
-        if (next === "processing") {
-          pollEncodingStatus(initialUploadId, committedVideo?.label ?? "Your video");
-        }
+        if (next === "processing") pollEncodingStatus(initialUploadId);
         if (next === "failed" && status.failureReason) {
           setError(status.failureReason);
         }
       })
       .catch(() => undefined);
-  }, [initialUploadId, transport, pollEncodingStatus, committedVideo?.label]);
+  }, [initialUploadId, transport, pollEncodingStatus]);
 
   useEffect(() => {
     if (replacingVideo) setTransport("replacing");
   }, [replacingVideo]);
 
   function transportLabel(): string {
-    if (transport === "queued") return "queued";
     if (transport === "uploading") return "uploading";
     if (transport === "paused") return "paused";
     if (transport === "retrying") return "retrying";
@@ -415,24 +337,11 @@ export function VideoUpload({
     if (resumeDraft) {
       draft = resumeDraft;
     } else {
-      let created: Awaited<ReturnType<typeof authoringApi.createTusUpload>>;
-      for (;;) {
-        try {
-          created = await authoringApi.createTusUpload({
-            filename: file.name,
-            bytes: file.size,
-            ...(courseId ? { courseId } : {}),
-          });
-          break;
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 429)) throw e;
-          if (!mountedRef.current || queueCancelledRef.current) return;
-          setTransport("queued");
-          await sleep(QUEUE_RETRY_MS);
-          if (!mountedRef.current || queueCancelledRef.current) return;
-        }
-      }
-      setTransport("uploading");
+      const created = await authoringApi.createTusUpload({
+        filename: file.name,
+        bytes: file.size,
+        ...(courseId ? { courseId } : {}),
+      });
       draft = {
         uploadId: created.uploadId,
         uid: created.uid,
@@ -481,14 +390,6 @@ export function VideoUpload({
           if (bytesTotal > 0) {
             setProgress((bytesUploaded / bytesTotal) * 100);
           }
-          const now = Date.now();
-          const base = rateBaseRef.current;
-          if (!base || bytesUploaded < base.bytes) {
-            rateBaseRef.current = { at: now, bytes: bytesUploaded };
-          } else if (now - base.at > 2_000) {
-            const bps = (bytesUploaded - base.bytes) / ((now - base.at) / 1000);
-            if (bps > 0) setRate({ bps, etaSec: (bytesTotal - bytesUploaded) / bps });
-          }
         },
         onShouldRetry: (err) => {
           const status = err.originalResponse?.getStatus() ?? 0;
@@ -534,15 +435,6 @@ export function VideoUpload({
       Date.parse(draft.expiresAt) > Date.now();
 
     setName(file.name);
-    setPreviewUrl(URL.createObjectURL(file));
-    requestReadyNotificationPermission();
-    queueCancelledRef.current = false;
-    // Until this pick gets its own upload id, Discard must not target the
-    // previously committed upload (it's still attached to the lesson).
-    uploadIdRef.current = null;
-    rateBaseRef.current = null;
-    setRate(null);
-    setEncodePct(null);
     setError("");
     setEncoding("unknown");
     setTransport("uploading");
@@ -561,8 +453,6 @@ export function VideoUpload({
     const upload = tusRef.current;
     if (!upload) return;
     upload.abort(false);
-    rateBaseRef.current = null;
-    setRate(null);
     setTransport("paused");
   }
 
@@ -582,7 +472,6 @@ export function VideoUpload({
     uidRef.current = committedVideo.uid;
     setName(committedVideo.label ?? "Uploaded video");
     setPendingDraft(null);
-    setPreviewUrl(null);
     setTransport("uploaded");
     setProgress(100);
     setEncoding("unknown");
@@ -592,7 +481,6 @@ export function VideoUpload({
 
   async function discardUpload() {
     stopEncodingPoll();
-    queueCancelledRef.current = true;
 
     const upload = tusRef.current;
     if (upload) {
@@ -633,7 +521,6 @@ export function VideoUpload({
 
     clearVideoUploadDraft(courseId, lessonId);
     setPendingDraft(null);
-    setPreviewUrl(null);
 
     if (wasReplacing) {
       onReplaceCancelled?.();
@@ -668,7 +555,6 @@ export function VideoUpload({
 
   function cancelReplace() {
     onReplaceCancelled?.();
-    setPreviewUrl(null);
     setTransport("uploaded");
     setProgress(100);
     setName((committedVideo?.label ?? name) || "Uploaded video");
@@ -686,17 +572,6 @@ export function VideoUpload({
         e.target.value = "";
         if (file) void upload(file);
       }}
-    />
-  );
-
-  const preview = previewUrl && (
-    <video
-      src={previewUrl}
-      controls
-      muted
-      playsInline
-      preload="metadata"
-      className="mt-3 aspect-video max-h-64 w-full rounded-md bg-black object-contain"
     />
   );
 
@@ -756,8 +631,7 @@ export function VideoUpload({
             : "Uploaded — processing will begin shortly";
 
     return (
-      <div className={cn("rounded-lg border bg-card p-3", compact && "p-2.5")}>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={cn("flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3", compact && "p-2.5")}>
         <div className="brand-gradient grid h-12 w-16 shrink-0 place-items-center rounded-md text-white">
           <Film className="h-5 w-5" />
         </div>
@@ -782,26 +656,10 @@ export function VideoUpload({
           {encoding === "failed" && error && (
             <p className="mt-0.5 text-[11px] text-destructive">{error}</p>
           )}
-          {(encoding === "processing" || encoding === "unknown") && (
-            <div className="mt-1.5 space-y-1">
-              <div className="flex items-center gap-2">
-                <Meter value={encodePct ?? 0} height={4} />
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {encodePct ? `${encodePct}%` : "starting…"}
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Encoding usually takes a few minutes. We&apos;ll notify you when
-                it&apos;s ready — feel free to keep working.
-              </p>
-            </div>
-          )}
         </div>
         <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={beginReplace}>
           <RefreshCw className="h-4 w-4" /> Replace
         </Button>
-      </div>
-      {preview}
       </div>
     );
   }
@@ -827,12 +685,7 @@ export function VideoUpload({
     );
   }
 
-  if (
-    transport === "queued" ||
-    transport === "uploading" ||
-    transport === "retrying" ||
-    transport === "paused"
-  ) {
+  if (transport === "uploading" || transport === "retrying" || transport === "paused") {
     return (
       <div className={cn("rounded-lg border bg-card p-3", compact && "p-2.5")}>
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
@@ -847,7 +700,7 @@ export function VideoUpload({
                   <Button variant="ghost" size="sm" onClick={resumeUpload}>
                     <Play className="h-4 w-4" /> Resume
                   </Button>
-                ) : transport === "queued" ? null : (
+                ) : (
                   <Button variant="ghost" size="sm" onClick={pauseUpload}>
                     <Pause className="h-4 w-4" /> Pause
                   </Button>
@@ -863,20 +716,6 @@ export function VideoUpload({
                 {Math.round(progress)}% · {transportLabel()}
               </span>
             </div>
-            {transport === "queued" && (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Waiting for one of your other uploads to finish — this one starts
-                automatically. Keep this tab open.
-              </p>
-            )}
-            {transport === "uploading" && (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {rate
-                  ? `${formatBytesPerSec(rate.bps)} · ${formatEta(rate.etaSec)}`
-                  : "Measuring upload speed…"}{" "}
-                · Keep this tab open — you can keep editing other lessons.
-              </p>
-            )}
             {transport === "paused" && pendingDraft && (
               <p className="mt-1 text-[11px] text-muted-foreground">
                 Select the same file to resume this upload.
@@ -884,7 +723,6 @@ export function VideoUpload({
             )}
           </div>
         </div>
-        {preview}
         {fileInput}
       </div>
     );
