@@ -1,34 +1,40 @@
-import { createHmac, generateKeyPairSync } from "node:crypto";
-import { beforeAll, describe, it, expect, vi } from "vitest";
-import { BadRequestException, ForbiddenException, ServiceUnavailableException } from "@nestjs/common";
+import { createHmac } from "node:crypto";
+import { describe, it, expect, vi } from "vitest";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { LessonType, UploadStatus, type Upload } from "@prisma/client";
 import type { ConfigService } from "@nestjs/config";
 import { MediaService } from "../media.service";
+import { BunnyStreamClient, type BunnyVideo } from "../bunny-stream";
 import type { MediaRepository } from "../media.repository";
 import type { UploadRepository } from "../upload.repository";
 import type { StreamCleanupService } from "../stream-cleanup.service";
 import type { EnrollmentService } from "../../enrollment/enrollment.service";
 import type { Env } from "../../../config/env";
 
-const webhookSecret = "85011ed3a913c6ad5f9cf6c5573cc0a7";
-let signingPemB64: string;
-let signingKeyId: string;
+const webhookSecret = "read-only-key";
 
-beforeAll(() => {
-  const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const pem = pair.privateKey
-    .export({ type: "pkcs8", format: "pem" })
-    .toString();
-  signingPemB64 = Buffer.from(pem, "utf8").toString("base64");
-  signingKeyId = "test_stream_key";
-});
+function signWebhook(payload: object) {
+  const raw = Buffer.from(JSON.stringify(payload), "utf8");
+  const signature = createHmac("sha256", webhookSecret).update(raw).digest("hex");
+  return { raw, headers: { signature, version: "v1", algorithm: "hmac-sha256" } };
+}
 
-function signWebhook(body: string, nowMs: number = Date.now()) {
-  const time = String(Math.floor(nowMs / 1000));
-  const raw = Buffer.from(body, "utf8");
-  const source = Buffer.concat([Buffer.from(`${time}.`, "utf8"), raw]);
-  const sig1 = createHmac("sha256", webhookSecret).update(source).digest("hex");
-  return { raw, header: `time=${time},sig1=${sig1}` };
+function bunnyVideo(overrides: Partial<BunnyVideo> = {}): BunnyVideo {
+  return {
+    guid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d",
+    title: "lesson.mp4",
+    status: 4,
+    length: 599.4,
+    encodeProgress: 100,
+    availableResolutions: "360p,720p",
+    transcodingMessages: [],
+    ...overrides,
+  };
 }
 
 function makeUpload(overrides: Partial<Upload> = {}): Upload {
@@ -37,8 +43,8 @@ function makeUpload(overrides: Partial<Upload> = {}): Upload {
     ownerUserId: "user_1",
     courseId: null,
     lessonId: null,
-    cloudflareUid: "cf_vid_1",
-    tusUploadUrl: "https://upload.example/tus/1",
+    cloudflareUid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d",
+    tusUploadUrl: null,
     filename: "lesson.mp4",
     bytes: 1024n,
     fileFingerprint: null,
@@ -53,25 +59,38 @@ function makeUpload(overrides: Partial<Upload> = {}): Upload {
   };
 }
 
+const user = { id: "user_1", role: "INSTRUCTOR" } as Parameters<MediaService["completeUpload"]>[0];
+
 function makeService(overrides: {
   config?: Partial<Record<keyof Env, unknown>>;
   repo?: Partial<MediaRepository>;
   uploads?: Partial<UploadRepository>;
   enrollment?: Partial<EnrollmentService>;
+  streamCleanup?: Partial<StreamCleanupService>;
+  video?: BunnyVideo | null | Error;
 }) {
+  const values: Partial<Record<keyof Env, unknown>> = {
+    BUNNY_STREAM_LIBRARY_ID: "123",
+    BUNNY_STREAM_API_KEY: "api-key",
+    BUNNY_STREAM_TOKEN_KEY: "token-key",
+    BUNNY_STREAM_WEBHOOK_SECRET: webhookSecret,
+    STREAM_MAX_DURATION_SECONDS: 7200,
+    STREAM_MAX_OUTSTANDING_UPLOADS: 3,
+    STREAM_UPLOAD_RESERVATION_HOURS: 24,
+    ...overrides.config,
+  };
   const config = {
-    get: vi.fn((key: keyof Env) => {
-      const values: Partial<Record<keyof Env, unknown>> = {
-        CLOUDFLARE_STREAM_WEBHOOK_SECRET: webhookSecret,
-        CLOUDFLARE_STREAM_KEY_ID: signingKeyId,
-        CLOUDFLARE_STREAM_KEY_PEM: signingPemB64,
-        CLOUDFLARE_ACCOUNT_ID: "acct",
-        CLOUDFLARE_STREAM_TOKEN: "token",
-        ...overrides.config,
-      };
-      return values[key];
-    }),
+    get: vi.fn((key: keyof Env) => values[key]),
   } as unknown as ConfigService<Env, true>;
+
+  const bunny = new BunnyStreamClient(config);
+  const getVideo = vi.spyOn(bunny, "getVideo").mockImplementation(async () => {
+    const v = overrides.video === undefined ? bunnyVideo() : overrides.video;
+    if (v instanceof Error) throw v;
+    return v;
+  });
+  vi.spyOn(bunny, "createVideo").mockResolvedValue(bunnyVideo({ status: 0, length: 0 }));
+  vi.spyOn(bunny, "deleteVideo").mockResolvedValue(undefined);
 
   const repo = {
     findLessonForPlayback: vi.fn(),
@@ -81,9 +100,17 @@ function makeService(overrides: {
 
   const uploads = {
     findByCloudflareUid: vi.fn(),
+    findByIdAndOwner: vi.fn(),
     markReadyFromEncoding: vi.fn().mockResolvedValue(true),
     markFailedFromEncoding: vi.fn().mockResolvedValue(true),
+    markProcessingFromUploading: vi.fn().mockResolvedValue(true),
+    markFailed: vi.fn(async (id: string, reason: string) =>
+      makeUpload({ id, status: UploadStatus.FAILED, failureReason: reason }),
+    ),
     backfillLessonDurationIfMissing: vi.fn().mockResolvedValue(false),
+    countOutstandingByOwner: vi.fn().mockResolvedValue(0),
+    create: vi.fn(async () => makeUpload({ status: UploadStatus.CREATED, cloudflareUid: null })),
+    updateAfterCfInit: vi.fn(async () => makeUpload({ status: UploadStatus.UPLOADING })),
     ...overrides.uploads,
   } as unknown as UploadRepository;
 
@@ -91,7 +118,7 @@ function makeService(overrides: {
     enqueueCloudflareDelete: vi.fn().mockResolvedValue(undefined),
     maybeEnqueueCloudflareDeleteIfUnreferenced: vi.fn().mockResolvedValue(undefined),
     runMaintenanceSweep: vi.fn(),
-    ...(overrides as { streamCleanup?: Partial<StreamCleanupService> }).streamCleanup,
+    ...overrides.streamCleanup,
   } as unknown as StreamCleanupService;
 
   const enrollment = {
@@ -104,144 +131,189 @@ function makeService(overrides: {
   } as unknown as EnrollmentService;
 
   return {
-    service: new MediaService(config, repo, uploads, enrollment, streamCleanup),
+    service: new MediaService(config, repo, uploads, enrollment, streamCleanup, bunny),
     repo,
     uploads,
     enrollment,
-    config,
+    streamCleanup,
+    bunny,
+    getVideo,
   };
 }
 
 describe("MediaService.handleStreamWebhook", () => {
+  const event = { VideoLibraryId: 123, VideoGuid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d", Status: 3 };
+
   it("rejects when the webhook secret is not configured", async () => {
     const { service } = makeService({
-      config: { CLOUDFLARE_STREAM_WEBHOOK_SECRET: undefined },
+      config: { BUNNY_STREAM_WEBHOOK_SECRET: undefined },
     });
     await expect(
-      service.handleStreamWebhook(Buffer.from("{}"), "time=1,sig1=x"),
+      service.handleStreamWebhook(Buffer.from("{}"), { signature: "x" }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it("rejects invalid signatures without touching the database", async () => {
     const { service, uploads } = makeService({});
     await expect(
-      service.handleStreamWebhook(Buffer.from("{}"), "time=1,sig1=bad"),
+      service.handleStreamWebhook(Buffer.from("{}"), { signature: "bad" }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
   });
 
-  it("marks the matching upload READY for a valid ready webhook", async () => {
-    const body = JSON.stringify({
-      uid: "cf_vid_1",
-      readyToStream: true,
-      status: { state: "ready" },
-    });
-    const { raw, header } = signWebhook(body);
-    const upload = makeUpload();
-    const { service, uploads } = makeService({
-      uploads: {
-        findByCloudflareUid: vi.fn().mockResolvedValue(upload),
-      },
-    });
-
-    await service.handleStreamWebhook(raw, header);
-
-    expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith(upload.id);
-    expect(uploads.markFailedFromEncoding).not.toHaveBeenCalled();
-  });
-
-  it("backfills lesson duration from Cloudflare when upload becomes READY", async () => {
-    const body = JSON.stringify({
-      uid: "cf_vid_1",
-      readyToStream: true,
-      status: { state: "ready" },
-    });
-    const { raw, header } = signWebhook(body);
+  it("re-reads Bunny and marks the upload READY, backfilling duration", async () => {
+    const { raw, headers } = signWebhook(event);
     const upload = makeUpload({ lessonId: "lesson_1" });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          success: true,
-          result: {
-            readyToStream: true,
-            duration: 599.4,
-            status: { state: "ready" },
-          },
-        }),
-        { status: 200 },
-      ),
-    );
-    const { service, uploads } = makeService({
+    const { service, uploads, getVideo } = makeService({
       uploads: {
         findByCloudflareUid: vi.fn().mockResolvedValue(upload),
         backfillLessonDurationIfMissing: vi.fn().mockResolvedValue(true),
       },
     });
 
-    await service.handleStreamWebhook(raw, header);
+    await service.handleStreamWebhook(raw, headers);
 
-    expect(uploads.backfillLessonDurationIfMissing).toHaveBeenCalledWith(
-      "lesson_1",
-      599,
-    );
-    fetchSpy.mockRestore();
+    expect(getVideo).toHaveBeenCalledWith("0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d");
+    expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith("upload_1");
+    expect(uploads.backfillLessonDurationIfMissing).toHaveBeenCalledWith("lesson_1", 599);
   });
 
-  it("acknowledges unknown Cloudflare UIDs without writing", async () => {
-    const body = JSON.stringify({
-      uid: "missing",
-      readyToStream: true,
-      status: { state: "ready" },
-    });
-    const { raw, header } = signWebhook(body);
-    const { service, uploads } = makeService({
+  it("acknowledges irrelevant statuses without any lookup", async () => {
+    const { raw, headers } = signWebhook({ ...event, Status: 9 });
+    const { service, uploads, getVideo } = makeService({});
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
+    expect(getVideo).not.toHaveBeenCalled();
+  });
+
+  it("ignores events from another library", async () => {
+    const { raw, headers } = signWebhook({ ...event, VideoLibraryId: 999 });
+    const { service, uploads } = makeService({});
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges unknown videos and settled uploads without calling Bunny", async () => {
+    const { raw, headers } = signWebhook(event);
+    const unknown = makeService({
       uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(null) },
     });
+    await unknown.service.handleStreamWebhook(raw, headers);
+    expect(unknown.getVideo).not.toHaveBeenCalled();
 
-    await service.handleStreamWebhook(raw, header);
-
-    expect(uploads.markReadyFromEncoding).not.toHaveBeenCalled();
-    expect(uploads.markFailedFromEncoding).not.toHaveBeenCalled();
-  });
-
-  it("does not overwrite terminal uploads when the conditional update misses", async () => {
-    const body = JSON.stringify({
-      uid: "cf_vid_1",
-      readyToStream: true,
-      status: { state: "ready" },
-    });
-    const { raw, header } = signWebhook(body);
-    const { service, uploads } = makeService({
+    const settled = makeService({
       uploads: {
         findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ status: UploadStatus.READY })),
-        markReadyFromEncoding: vi.fn().mockResolvedValue(false),
       },
     });
-
-    await service.handleStreamWebhook(raw, header);
-
-    expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith("upload_1");
+    await settled.service.handleStreamWebhook(raw, headers);
+    expect(settled.getVideo).not.toHaveBeenCalled();
+    expect(settled.uploads.markReadyFromEncoding).not.toHaveBeenCalled();
   });
 
-  it("marks FAILED for encoding error webhooks", async () => {
-    const body = JSON.stringify({
-      uid: "cf_vid_1",
-      readyToStream: false,
-      status: { state: "error", errReasonText: "Corrupt file" },
-    });
-    const { raw, header } = signWebhook(body);
+  it("marks FAILED with Bunny's transcoding message", async () => {
+    const { raw, headers } = signWebhook({ ...event, Status: 5 });
     const { service, uploads } = makeService({
-      uploads: {
-        findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload()),
-      },
+      uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload()) },
+      video: bunnyVideo({ status: 5, transcodingMessages: [{ message: "Corrupt file" }] }),
     });
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", "Corrupt file");
+  });
 
-    await service.handleStreamWebhook(raw, header);
-
+  it("fails over-length videos and queues their deletion", async () => {
+    const { raw, headers } = signWebhook(event);
+    const { service, uploads, streamCleanup } = makeService({
+      uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload()) },
+      video: bunnyVideo({ length: 9000 }),
+    });
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.markReadyFromEncoding).not.toHaveBeenCalled();
     expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith(
       "upload_1",
-      "Corrupt file",
+      expect.stringContaining("120-minute"),
     );
+    expect(streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced).toHaveBeenCalledWith("0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d");
+  });
+
+  it("returns 503 on a transient Bunny error so Bunny retries the webhook", async () => {
+    const { raw, headers } = signWebhook(event);
+    const { service } = makeService({
+      uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload()) },
+      video: new Error("timeout"),
+    });
+    await expect(service.handleStreamWebhook(raw, headers)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
+describe("MediaService.createTusUpload", () => {
+  it("creates the Bunny video and returns presigned tus headers without the API key", async () => {
+    const { service, uploads } = makeService({});
+    const dto = await service.createTusUpload(user, { filename: "lesson.mp4", bytes: 1024 });
+    expect(dto.uid).toBe("0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d");
+    expect(dto.tus.endpoint).toBe("https://video.bunnycdn.com/tusupload");
+    expect(dto.tus.headers.VideoId).toBe("0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d");
+    expect(JSON.stringify(dto)).not.toContain("api-key");
+    expect(uploads.updateAfterCfInit).toHaveBeenCalledWith(
+      "upload_1",
+      expect.objectContaining({ cloudflareUid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d", tusUploadUrl: null }),
+    );
+  });
+
+  it("marks the reservation failed and returns 503 when Bunny is down", async () => {
+    const { service, bunny, uploads } = makeService({});
+    const { BunnyApiError } = await import("../bunny-stream");
+    vi.mocked(bunny.createVideo).mockRejectedValue(new BunnyApiError(500, "boom"));
+    await expect(
+      service.createTusUpload(user, { filename: "lesson.mp4", bytes: 1024 }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(uploads.markFailed).toHaveBeenCalledWith("upload_1", "boom");
+  });
+});
+
+describe("MediaService.completeUpload", () => {
+  const uploading = makeUpload({ status: UploadStatus.UPLOADING });
+
+  it("asks the client to retry while Bunny has not registered the bytes", async () => {
+    const { service } = makeService({
+      uploads: { findByIdAndOwner: vi.fn().mockResolvedValue(uploading) },
+      video: bunnyVideo({ status: 0 }),
+    });
+    await expect(service.completeUpload(user, "upload_1")).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it("moves to PROCESSING once Bunny has the file", async () => {
+    const { service, uploads } = makeService({
+      uploads: {
+        findByIdAndOwner: vi
+          .fn()
+          .mockResolvedValueOnce(uploading)
+          .mockResolvedValueOnce(makeUpload({ status: UploadStatus.PROCESSING })),
+      },
+      video: bunnyVideo({ status: 2 }),
+    });
+    const dto = await service.completeUpload(user, "upload_1");
+    expect(uploads.markProcessingFromUploading).toHaveBeenCalledWith("upload_1");
+    expect(dto.status).toBe(UploadStatus.PROCESSING);
+  });
+
+  it("reports encoding failures as 400 with the provider reason", async () => {
+    const { service } = makeService({
+      uploads: {
+        findByIdAndOwner: vi
+          .fn()
+          .mockResolvedValueOnce(uploading)
+          .mockResolvedValueOnce(
+            makeUpload({ status: UploadStatus.FAILED, failureReason: "Corrupt file" }),
+          ),
+      },
+      video: bunnyVideo({ status: 5, transcodingMessages: [{ message: "Corrupt file" }] }),
+    });
+    await expect(service.completeUpload(user, "upload_1")).rejects.toThrow("Corrupt file");
   });
 });
 
@@ -251,11 +323,11 @@ describe("MediaService.getPlayback", () => {
     type: LessonType.VIDEO,
     preview: true,
     articleContent: null,
-    cfVideoUid: "cf_vid_1",
+    cfVideoUid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d",
     section: { courseId: "course_1" },
   };
 
-  it("returns not-ready for PROCESSING uploads without calling Cloudflare", async () => {
+  it("returns not-ready for PROCESSING uploads without any network call", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const { service, repo, uploads } = makeService({
       repo: { findLessonForPlayback: vi.fn().mockResolvedValue(lesson) },
@@ -266,10 +338,9 @@ describe("MediaService.getPlayback", () => {
       },
     });
 
-    const result = await service.getPlayback(undefined, "lesson_1", undefined);
+    const result = await service.getPlayback(undefined, "lesson_1");
 
     expect(result.ready).toBe(false);
-    expect(result.hlsUrl).toBeNull();
     expect(result.iframeUrl).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
@@ -285,11 +356,27 @@ describe("MediaService.getPlayback", () => {
       },
     });
 
-    const result = await service.getPlayback(undefined, "lesson_1", undefined);
+    const result = await service.getPlayback(undefined, "lesson_1");
 
     expect(result.ready).toBe(true);
-    expect(result.hlsUrl).toMatch(/^https:\/\/videodelivery\.net\/.+\/manifest\/video\.m3u8$/);
-    expect(result.iframeUrl).toMatch(/^https:\/\/iframe\.videodelivery\.net\/.+/);
+    const url = new URL(result.iframeUrl!);
+    expect(url.origin + url.pathname).toBe("https://player.mediadelivery.net/embed/123/0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d");
+    expect(url.searchParams.get("token")).toMatch(/^[0-9a-f]{64}$/);
+    expect(Number(url.searchParams.get("expires"))).toBeGreaterThan(Date.now() / 1000);
+    expect(url.searchParams.get("autoplay")).toBe("false");
+  });
+
+  it("refuses to hand out unsigned URLs when the token key is missing", async () => {
+    const { service } = makeService({
+      config: { BUNNY_STREAM_TOKEN_KEY: undefined },
+      repo: { findLessonForPlayback: vi.fn().mockResolvedValue(lesson) },
+      uploads: {
+        findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ status: UploadStatus.READY })),
+      },
+    });
+    await expect(service.getPlayback(undefined, "lesson_1")).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
   });
 
   it("blocks a suspended org admin from direct preview playback for an assigned course", async () => {
@@ -306,7 +393,7 @@ describe("MediaService.getPlayback", () => {
     );
 
     await expect(
-      service.getPlayback("org_admin_1", "lesson_1", undefined, "ORG_ADMIN"),
+      service.getPlayback("org_admin_1", "lesson_1", "ORG_ADMIN"),
     ).rejects.toThrow("Organization suspended");
     expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
   });
@@ -328,7 +415,7 @@ describe("MediaService.getPlayback", () => {
       },
     });
 
-    const result = await service.getPlayback("preview_user", "lesson_2", undefined, role);
+    const result = await service.getPlayback("preview_user", "lesson_2", role);
 
     expect(result.ready).toBe(true);
     if (role === "ORG_ADMIN") expect(enrollment.assertOrgAdminAssignedCourseAccess).toHaveBeenCalledWith("preview_user", "course_1");
@@ -341,7 +428,7 @@ describe("MediaService.getPlayback", () => {
       repo: { findLessonForPlayback: vi.fn().mockResolvedValue({ ...lesson, preview: false }) },
       enrollment: { canPreviewPartnerCourse: vi.fn().mockResolvedValue(false) },
     });
-    await expect(service.getPlayback("partner_1", "lesson_1", undefined, "DELIVERY_PARTNER"))
+    await expect(service.getPlayback("partner_1", "lesson_1", "DELIVERY_PARTNER"))
       .rejects.toThrow("Enroll to access this lesson");
     expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
   });
@@ -355,7 +442,7 @@ describe("MediaService.getPlayback", () => {
         assertLessonAccessible: vi.fn().mockRejectedValue(new ForbiddenException("Complete previous lesson")),
       },
     });
-    await expect(service.getPlayback("partner_1", "lesson_1", undefined, "DELIVERY_PARTNER"))
+    await expect(service.getPlayback("partner_1", "lesson_1", "DELIVERY_PARTNER"))
       .rejects.toThrow("Complete previous lesson");
     expect(enrollment.assertLessonAccessible).toHaveBeenCalled();
   });
@@ -366,10 +453,23 @@ describe("MediaService.getPlayback", () => {
       uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(null) },
     });
 
-    const result = await service.getPlayback(undefined, "lesson_1", undefined);
+    const result = await service.getPlayback(undefined, "lesson_1");
 
     expect(result.ready).toBe(true);
-    expect(result.hlsUrl).toContain("videodelivery.net");
+    expect(result.iframeUrl).toContain("player.mediadelivery.net");
+  });
+
+  it("reports unmigrated Cloudflare ids as not ready instead of a broken embed", async () => {
+    const { service, uploads } = makeService({
+      repo: {
+        findLessonForPlayback: vi
+          .fn()
+          .mockResolvedValue({ ...lesson, cfVideoUid: "a1b2c3d4e5f60718293a4b5c6d7e8f90" }),
+      },
+    });
+    const result = await service.getPlayback(undefined, "lesson_1");
+    expect(result.ready).toBe(false);
+    expect(uploads.findByCloudflareUid).not.toHaveBeenCalled();
   });
 
   it("blocks playback for ABANDONED uploads", async () => {
@@ -382,9 +482,9 @@ describe("MediaService.getPlayback", () => {
       },
     });
 
-    const result = await service.getPlayback(undefined, "lesson_1", undefined);
+    const result = await service.getPlayback(undefined, "lesson_1");
 
     expect(result.ready).toBe(false);
-    expect(result.hlsUrl).toBeNull();
+    expect(result.iframeUrl).toBeNull();
   });
 });

@@ -8,13 +8,8 @@ import { gradientFor } from '@/lib/format';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearPosition, readPosition, writePosition } from '@/lib/playback-position';
+import { connectBunnyPlayer } from '@/lib/bunny-player';
 
-const STREAM_ORIGIN = 'https://iframe.videodelivery.net';
-
-// Cloudflare's iframe posts event *names* to the parent but no playback time.
-// Their embed SDK wraps the same iframe and exposes currentTime/duration, so
-// it's the only way to know where the learner actually is.
-const SDK_SRC = 'https://embed.cloudflarestream.com/embed/sdk.latest.js';
 const SAVE_INTERVAL_MS = 10_000;
 
 // How often accumulated watch time is flushed to the server, and the most
@@ -28,43 +23,15 @@ const MAX_TICK_GAP_SEC = 2;
 // Matches the server's recordWatchTimeSchema cap — never send more than one
 // heartbeat interval's worth even if flush timing lands unusually late.
 const MAX_HEARTBEAT_SEC = 30;
-
-interface StreamPlayer {
-  currentTime: number;
-  duration: number;
-  addEventListener: (type: string, listener: () => void) => void;
-  removeEventListener: (type: string, listener: () => void) => void;
-}
-
-declare global {
-  interface Window {
-    Stream?: (iframe: HTMLIFrameElement) => StreamPlayer;
-  }
-}
-
-let sdkPromise: Promise<void> | null = null;
-
-function loadStreamSdk(): Promise<void> {
-  if (window.Stream) return Promise.resolve();
-  sdkPromise ??= new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = SDK_SRC;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      sdkPromise = null;
-      script.remove();
-      reject(new Error('Failed to load the Cloudflare Stream SDK'));
-    };
-    document.head.appendChild(script);
-  });
-  return sdkPromise;
-}
+// Signed embed URLs live for 2h server-side. Reusing one for an hour means a
+// network blip or remount never swaps the iframe src (which would restart the
+// video) while the token is still comfortably valid.
+const PLAYBACK_STALE_MS = 60 * 60 * 1000;
 
 // Renders whatever the lesson actually is (video / article / not-yet-uploaded)
 // against the real, enrollment-gated `/lessons/:id/playback` endpoint. Video
-// plays through Cloudflare Stream's own signed iframe embed, so we don't own
-// any transcoding, HLS, or DRM logic here — just the enrollment-gated URL.
+// plays through Bunny Stream's token-signed iframe embed, so we don't own any
+// transcoding, HLS, or DRM logic here — just the enrollment-gated URL.
 export function ProtectedPlayer({
   courseId,
   lessonId,
@@ -86,9 +53,18 @@ export function ProtectedPlayer({
   resume?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // Latest callback without re-subscribing the player bridge when it changes.
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['playback', lessonId],
     queryFn: () => api.playback(lessonId),
+    staleTime: PLAYBACK_STALE_MS,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
   });
 
   // Nothing prefetches the playback query, so `ready` is only ever true after a
@@ -99,28 +75,16 @@ export function ProtectedPlayer({
     [data?.ready, resume, lessonId],
   );
 
-  // Cloudflare's signed iframe embed posts player events to the parent window.
-  // Completion stays on postMessage rather than the SDK so a blocked SDK can't
-  // stop a lesson from being marked done.
-  useEffect(() => {
-    if (!data?.ready || !data.iframeUrl) return;
-    function onMessage(e: MessageEvent) {
-      if (e.origin !== STREAM_ORIGIN) return;
-      if ((e.data as { event?: string } | undefined)?.event === 'ended') onComplete?.();
-    }
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [data?.ready, data?.iframeUrl, onComplete]);
-
-  // Track the position through the SDK, throttled — `timeupdate` fires ~4x/sec.
-  // The same ticks drive the watch-time heartbeat below.
+  // One bridge to the embed drives the resume point, the watch-time
+  // heartbeat, and completion. Position saves are throttled — `timeupdate`
+  // fires several times a second.
   useEffect(() => {
     const iframe = iframeRef.current;
-    if (!iframe) return;
+    if (!iframe || !data?.iframeUrl) return;
 
-    let player: StreamPlayer | null = null;
+    let position = { seconds: 0, duration: 0 };
     let lastSavedAt = 0;
-    let cancelled = false;
+    let completed = false;
 
     // Watch-time heartbeat state. `lastTickAt` is the wall-clock time of the
     // previous `timeupdate`; resetting it on `play` (and after any pause/seek)
@@ -130,9 +94,9 @@ export function ProtectedPlayer({
     let pendingWatchedSec = 0;
 
     const save = () => {
-      if (!player) return;
+      if (position.seconds <= 0) return;
       lastSavedAt = Date.now();
-      writePosition(lessonId, player.currentTime, player.duration);
+      writePosition(lessonId, position.seconds, position.duration);
     };
 
     const flushWatchTime = (keepalive = false) => {
@@ -146,28 +110,8 @@ export function ProtectedPlayer({
       });
     };
 
-    const onPlay = () => {
-      lastTickAt = null;
-    };
-    const onTimeUpdate = () => {
-      const now = Date.now();
-      if (lastTickAt !== null) {
-        const deltaSec = (now - lastTickAt) / 1000;
-        // A gap bigger than this means paused/buffering/backgrounded in
-        // between, not continuous playback — don't credit it.
-        if (deltaSec > 0 && deltaSec <= MAX_TICK_GAP_SEC) pendingWatchedSec += deltaSec;
-      }
-      lastTickAt = now;
-      if (now - lastFlushedAt >= WATCH_HEARTBEAT_INTERVAL_MS) flushWatchTime();
-      if (now - lastSavedAt >= SAVE_INTERVAL_MS) save();
-    };
     const onPauseOrSeek = () => {
       save();
-      flushWatchTime();
-      lastTickAt = null;
-    };
-    const onEnded = () => {
-      clearPosition(lessonId);
       flushWatchTime();
       lastTickAt = null;
     };
@@ -176,40 +120,49 @@ export function ProtectedPlayer({
       flushWatchTime(true);
     };
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        save();
-        flushWatchTime(true);
-      }
+      if (document.visibilityState === 'hidden') onPageHide();
     };
 
-    void loadStreamSdk()
-      .then(() => {
-        if (cancelled || !window.Stream) return;
-        player = window.Stream(iframe);
-        player.addEventListener('play', onPlay);
-        player.addEventListener('timeupdate', onTimeUpdate);
-        player.addEventListener('pause', onPauseOrSeek);
-        player.addEventListener('seeked', onPauseOrSeek);
-        player.addEventListener('ended', onEnded);
-      })
-      .catch(() => {
-        /* Playback still works; only the resume point and watch time stop updating. */
-      });
+    const disconnect = connectBunnyPlayer(iframe, {
+      onPlay: () => {
+        lastTickAt = null;
+      },
+      onTimeUpdate: (seconds, duration) => {
+        position = { seconds, duration };
+        const now = Date.now();
+        if (lastTickAt !== null) {
+          const deltaSec = (now - lastTickAt) / 1000;
+          // A gap bigger than this means paused/buffering/backgrounded in
+          // between, not continuous playback — don't credit it.
+          if (deltaSec > 0 && deltaSec <= MAX_TICK_GAP_SEC) pendingWatchedSec += deltaSec;
+        }
+        lastTickAt = now;
+        if (now - lastFlushedAt >= WATCH_HEARTBEAT_INTERVAL_MS) flushWatchTime();
+        if (now - lastSavedAt >= SAVE_INTERVAL_MS) save();
+      },
+      onPause: onPauseOrSeek,
+      onSeeked: onPauseOrSeek,
+      onEnded: () => {
+        clearPosition(lessonId);
+        position = { seconds: 0, duration: position.duration };
+        flushWatchTime();
+        lastTickAt = null;
+        if (!completed) {
+          completed = true;
+          onCompleteRef.current?.();
+        }
+      },
+    });
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onPageHide);
 
     return () => {
-      cancelled = true;
       save();
       flushWatchTime(true);
+      disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
-      player?.removeEventListener('play', onPlay);
-      player?.removeEventListener('timeupdate', onTimeUpdate);
-      player?.removeEventListener('pause', onPauseOrSeek);
-      player?.removeEventListener('seeked', onPauseOrSeek);
-      player?.removeEventListener('ended', onEnded);
     };
   }, [courseId, lessonId, data?.iframeUrl]);
 
@@ -255,14 +208,12 @@ export function ProtectedPlayer({
   }
 
   // The signed URL always carries a query string, so `&` is safe here.
-  // No play overlay of our own: the click must land inside Cloudflare's
-  // player. A click on our button only *mounted* the player and asked it to
+  // No play overlay of our own: the click must land inside Bunny's player.
+  // A click on our button would only *mount* the player and ask it to
   // autoplay — which browsers (always Safari/iOS, sometimes Chrome/Brave)
-  // refuse for a cross-origin video with sound, so learners had to click
-  // Cloudflare's play button a second time. `primaryColor` tints their
-  // controls in the brand indigo.
-  const src =
-    `${data.iframeUrl}&primaryColor=%234f46e5` + (startAt > 0 ? `&startTime=${startAt}` : '');
+  // refuse for a cross-origin video with sound. The player's accent colour
+  // is set once in the Bunny library's Player settings.
+  const src = data.iframeUrl + (startAt > 0 ? `&t=${Math.floor(startAt)}` : '');
 
   return (
     <div className="group relative w-full overflow-hidden rounded-xl bg-black">
@@ -273,7 +224,8 @@ export function ProtectedPlayer({
           src={src}
           title={title}
           className="h-full w-full border-0"
-          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
+          referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
         />
       </div>
