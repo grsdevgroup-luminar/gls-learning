@@ -98,6 +98,12 @@ export class OrganizationsController {
     return this.orgs.update(user, id, body);
   }
 
+  @Roles("ADMIN")
+  @Delete("organizations/:id")
+  remove(@Param("id") id: string) {
+    return this.orgs.remove(id);
+  }
+
   @Post("organizations/:id/invite")
   invite(
     @CurrentUser() user: RequestUser,

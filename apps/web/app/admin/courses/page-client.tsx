@@ -257,7 +257,9 @@ export default function AdminCourses() {
                           {c.instructor.name}
                           {c.ownerOrgId && <span className="ml-1.5 text-primary">· Organization course</span>}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">Updated {relativeDate(c.updatedAt)}</div>
+                        <div className="text-[11px] text-muted-foreground">
+                          Added {new Date(c.createdAt).toLocaleDateString()} · Updated {relativeDate(c.updatedAt)}
+                        </div>
                       </div>
                     </div>
                   </TableCell>

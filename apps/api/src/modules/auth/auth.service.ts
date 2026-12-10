@@ -1,9 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
 import * as argon2 from "argon2";
@@ -122,6 +124,8 @@ export class AuthService {
       if (!existing) throw err;
       const passwordOk = await argon2.verify(existing.passwordHash, input.password);
       if (!passwordOk || existing.role !== "STUDENT") throw err;
+      if (existing.suspendedAt)
+        throw new ForbiddenException("Your account has been suspended. Please contact support.");
       if (await this.users.hasPendingRoleApplication(existing.id)) {
         throw new BadRequestException("You already have a pending application");
       }
@@ -166,6 +170,8 @@ export class AuthService {
     const user = await this.users.findByEmail(normalizeEmail(input.email));
     const valid = await argon2.verify(user?.passwordHash ?? DUMMY_HASH, input.password);
     if (!user || !valid) throw new UnauthorizedException("Invalid credentials");
+    if (user.suspendedAt)
+      throw new ForbiddenException("Your account has been suspended. Please contact support.");
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 
@@ -175,6 +181,7 @@ export class AuthService {
     if (!rotated) throw new UnauthorizedException("Invalid refresh token");
     const user = await this.users.findById(rotated.userId);
     if (!user) throw new UnauthorizedException();
+    if (user.suspendedAt) throw new UnauthorizedException("Your account has been suspended");
     const accessToken = this.tokens.signAccessToken({
       sub: user.id,
       email: user.email,
@@ -232,8 +239,9 @@ export class AuthService {
 
   async forgotPassword(input: ForgotPasswordInput): Promise<{ ok: true }> {
     const user = await this.users.findByEmail(normalizeEmail(input.email));
-    // Always return ok to prevent email enumeration.
-    if (!user) return { ok: true };
+    // Deliberately reveals non-existence (register already does via
+    // "email exists"); the controller's 3/min throttle limits probing.
+    if (!user) throw new NotFoundException("No account exists with this email");
 
     const token = await this.tokens.issuePasswordResetToken(user.id);
     await this.email.sendPasswordReset(user.email, user.name, token);

@@ -301,6 +301,9 @@ model User {
   role               UserRole @default(STUDENT)
   emailVerified      Boolean  @default(false)
   mustChangePassword Boolean  @default(false)
+  /// Set by a platform admin to block sign-in and every authenticated request.
+  /// Null = not suspended.
+  suspendedAt        DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -902,15 +905,22 @@ model Certificate {
 
 /// Certificates issued by the previous site have no enrollment on this platform.
 model LegacyCertificate {
-  id                String   @id @default(cuid())
-  serial            String   @unique
-  uniqueId          String   @unique
+  id                String    @id @default(cuid())
+  serial            String    @unique
+  /// Optional: older certificates (e.g. first aid) were printed without one.
+  /// Still unique when present; Postgres allows any number of NULLs.
+  uniqueId          String?   @unique
   learnerName       String
-  standard          String
-  courseNumber      String
-  courseStartDate   DateTime @db.Date
-  courseEndDate     DateTime @db.Date
-  issuedAt          DateTime @db.Date
+  /// Printed course name, e.g. "FIRST AID TRAINING". When empty, the course is
+  /// shown as the standard (the original legacy certificates).
+  courseName        String?
+  standard          String?
+  courseNumber      String?
+  courseStartDate   DateTime  @db.Date
+  courseEndDate     DateTime  @db.Date
+  issuedAt          DateTime  @db.Date
+  /// Last day the certificate is valid; verification shows "Expired" after it.
+  expiresAt         DateTime? @db.Date
   source            String   @default("previous_site")
   importedById      String
   importedAt        DateTime @default(now())

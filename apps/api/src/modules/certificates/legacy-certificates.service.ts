@@ -13,21 +13,37 @@ import {
 
 type ImportRow = {
   serial: string;
-  uniqueId: string;
+  /** Optional: some older certificates (e.g. first aid) were printed without one. */
+  uniqueId: string | null;
   learnerName: string;
-  standard: string;
-  courseNumber: string;
+  /** Printed course name. When empty, the course shows as the standard. */
+  courseName: string | null;
+  standard: string | null;
+  courseNumber: string | null;
   courseStartDate: string;
   courseEndDate: string;
   issuedAt: string;
+  /** Last valid day, if the certificate expires. */
+  expiresAt: string | null;
 };
 
 type RowError = { row: number; message: string };
 
-const fields: (keyof ImportRow)[] = [
-  "serial", "uniqueId", "learnerName", "standard", "courseNumber",
-  "courseStartDate", "courseEndDate", "issuedAt",
-];
+const MAX_FIELD = 300;
+
+/** The numbers a certificate can be verified by: always its Certificate Number, plus its Unique ID if it has one. */
+function identifiersOf(row: { serial: string; uniqueId: string | null }): string[] {
+  return row.uniqueId ? [row.serial, row.uniqueId] : [row.serial];
+}
+
+function toDates(row: ImportRow) {
+  return {
+    courseStartDate: dateValue(row.courseStartDate)!,
+    courseEndDate: dateValue(row.courseEndDate)!,
+    issuedAt: dateValue(row.issuedAt)!,
+    expiresAt: row.expiresAt ? dateValue(row.expiresAt)! : null,
+  };
+}
 
 @Injectable()
 export class LegacyCertificatesService {
@@ -50,74 +66,45 @@ export class LegacyCertificatesService {
 
     rawRows.forEach((raw, index) => {
       const rowNumber = index + 1;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-        errors.push({ row: rowNumber, message: "Invalid certificate row." });
-        return;
-      }
-      const data = raw as Record<string, unknown>;
-      const row = {} as ImportRow;
-      let invalid = false;
-      for (const field of fields) {
-        const value = data[field];
-        if (typeof value !== "string" || !value.trim() || value.length > 300) {
-          errors.push({ row: rowNumber, message: `${field} is required and must be at most 300 characters.` });
-          invalid = true;
-        } else {
-          row[field] = field === "standard" ? formatStandardName(value) : value.trim();
-        }
-      }
-      if (invalid) return;
-      const start = dateValue(row.courseStartDate);
-      const end = dateValue(row.courseEndDate);
-      const issued = dateValue(row.issuedAt);
-      const invalidDate = !start ? ["Course start", row.courseStartDate] :
-        !end ? ["Course end", row.courseEndDate] :
-        !issued ? ["Issue", row.issuedAt] : null;
-      if (invalidDate) {
-        errors.push({ row: rowNumber, message: `${invalidDate[0]} date "${invalidDate[1]}" is invalid. Use YYYY-MM-DD.` });
-      } else if (start! > end! || end! > issued!) {
-        errors.push({ row: rowNumber, message: `Date order is invalid: start ${row.courseStartDate}, end ${row.courseEndDate}, issue ${row.issuedAt}.` });
-      }
-      const idKey = row.uniqueId.toLowerCase();
+      const { row, errors: rowErrors } = validateRow(raw);
+      rowErrors.forEach((message) => errors.push({ row: rowNumber, message }));
+      if (!row) return;
       const serialKey = row.serial.toLowerCase();
-      if (seenIds.has(idKey) || seenSerials.has(serialKey)) {
+      const idKey = row.uniqueId?.toLowerCase();
+      if (seenSerials.has(serialKey) || (idKey && seenIds.has(idKey))) {
         errors.push({ row: rowNumber, message: "Duplicate Unique ID or Certificate Number in this batch." });
       }
-      seenIds.add(idKey);
       seenSerials.add(serialKey);
+      if (idKey) seenIds.add(idKey);
       rows.push(row);
       rowNumbers.push(rowNumber);
     });
 
     // A Unique ID must not equal another row's certificate number either.
     rows.forEach((row, index) => {
+      const serial = row.serial.toLowerCase();
+      const uniqueId = row.uniqueId?.toLowerCase();
       if (rows.some((other, otherIndex) => otherIndex !== index &&
-        (other.serial.toLowerCase() === row.uniqueId.toLowerCase() || other.uniqueId.toLowerCase() === row.serial.toLowerCase()))) {
+        ((uniqueId && other.serial.toLowerCase() === uniqueId) || other.uniqueId?.toLowerCase() === serial))) {
         errors.push({ row: rowNumbers[index], message: "An ID matches another row's Certificate Number." });
       }
     });
 
     if (rows.length) {
-      const identifiers = rows.flatMap((row) => [row.uniqueId, row.serial]);
-      const [current, legacy] = await Promise.all([
-        this.prisma.certificate.findMany({
-          where: { OR: identifiers.flatMap((value) => [
-            { uniqueId: { equals: value, mode: "insensitive" as const } },
-            { serial: { equals: value, mode: "insensitive" as const } },
-          ]) },
-          select: { uniqueId: true, serial: true },
-        }),
-        this.prisma.legacyCertificate.findMany({
-          where: { OR: identifiers.flatMap((value) => [
-            { uniqueId: { equals: value, mode: "insensitive" as const } },
-            { serial: { equals: value, mode: "insensitive" as const } },
-          ]) },
-          select: { uniqueId: true, serial: true },
-        }),
+      const identifiers = rows.flatMap(identifiersOf);
+      const or = identifiers.flatMap((value) => [
+        { uniqueId: { equals: value, mode: "insensitive" as const } },
+        { serial: { equals: value, mode: "insensitive" as const } },
       ]);
-      const existing = new Set([...current, ...legacy].flatMap((item) => [item.uniqueId.toLowerCase(), item.serial.toLowerCase()]));
+      const [current, legacy] = await Promise.all([
+        this.prisma.certificate.findMany({ where: { OR: or }, select: { uniqueId: true, serial: true } }),
+        this.prisma.legacyCertificate.findMany({ where: { OR: or }, select: { uniqueId: true, serial: true } }),
+      ]);
+      const existing = new Set(
+        [...current, ...legacy].flatMap((item) => identifiersOf(item).map((value) => value.toLowerCase())),
+      );
       rows.forEach((row, index) => {
-        if (existing.has(row.uniqueId.toLowerCase()) || existing.has(row.serial.toLowerCase())) {
+        if (identifiersOf(row).some((value) => existing.has(value.toLowerCase()))) {
           errors.push({ row: rowNumbers[index], message: "Unique ID or Certificate Number already exists." });
         }
       });
@@ -132,13 +119,7 @@ export class LegacyCertificatesService {
     }
     try {
       await this.prisma.legacyCertificate.createMany({
-        data: preview.rows.map((row) => ({
-          ...row,
-          courseStartDate: dateValue(row.courseStartDate)!,
-          courseEndDate: dateValue(row.courseEndDate)!,
-          issuedAt: dateValue(row.issuedAt)!,
-          importedById: adminId,
-        })),
+        data: preview.rows.map((row) => ({ ...row, ...toDates(row), importedById: adminId })),
       });
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
@@ -155,13 +136,13 @@ export class LegacyCertificatesService {
   }
 
   /** Paged, newest first. `q` matches holder, Certificate Number, Unique ID,
-   *  Course Number or standard (case-insensitive, partial). */
+   *  Course Number, course name or standard (case-insensitive, partial). */
   async list(query: { page?: string; pageSize?: string; q?: string }) {
     const { pageSize, requestedPage } = pageParams(query);
     const q = (query.q ?? "").trim().slice(0, 200);
     const where = q
       ? {
-          OR: (["learnerName", "serial", "uniqueId", "courseNumber", "standard"] as const).map((field) => ({
+          OR: (["learnerName", "serial", "uniqueId", "courseNumber", "courseName", "standard"] as const).map((field) => ({
             [field]: { contains: q, mode: "insensitive" as const },
           })),
         }
@@ -192,14 +173,9 @@ export class LegacyCertificatesService {
 
     const { row, errors } = validateRow(body);
     if (errors.length || !row) throw new BadRequestException(errors);
-    if (await identifierClash(this.prisma, [row.uniqueId, row.serial], { legacyId: id })) throw new ConflictException("Another certificate already uses this Unique ID or Certificate Number.");
+    if (await identifierClash(this.prisma, identifiersOf(row), { legacyId: id })) throw new ConflictException("Another certificate already uses this Unique ID or Certificate Number.");
 
-    const data = {
-      ...row,
-      courseStartDate: dateValue(row.courseStartDate)!,
-      courseEndDate: dateValue(row.courseEndDate)!,
-      issuedAt: dateValue(row.issuedAt)!,
-    };
+    const data = { ...row, ...toDates(row) };
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
         const saved = await tx.legacyCertificate.update({ where: { id }, data, select: LIST_SELECT });
@@ -247,14 +223,15 @@ export class LegacyCertificatesService {
 }
 
 const LIST_SELECT = {
-  id: true, serial: true, uniqueId: true, learnerName: true, standard: true,
-  courseNumber: true, courseStartDate: true, courseEndDate: true,
-  issuedAt: true, source: true, importedAt: true,
+  id: true, serial: true, uniqueId: true, learnerName: true, courseName: true, standard: true,
+  courseNumber: true, courseStartDate: true, courseEndDate: true, issuedAt: true, expiresAt: true,
+  source: true, importedAt: true,
 } as const;
 
 type ListRow = {
-  serial: string; uniqueId: string; learnerName: string; standard: string; courseNumber: string;
-  courseStartDate: Date; courseEndDate: Date; issuedAt: Date;
+  serial: string; uniqueId: string | null; learnerName: string; courseName: string | null;
+  standard: string | null; courseNumber: string | null;
+  courseStartDate: Date; courseEndDate: Date; issuedAt: Date; expiresAt: Date | null;
 };
 
 /** Plain, JSON-friendly copy of the printed fields for the audit log. */
@@ -263,11 +240,13 @@ function snapshot(row: ListRow) {
     serial: row.serial,
     uniqueId: row.uniqueId,
     learnerName: row.learnerName,
+    courseName: row.courseName,
     standard: row.standard,
     courseNumber: row.courseNumber,
     courseStartDate: row.courseStartDate.toISOString().slice(0, 10),
     courseEndDate: row.courseEndDate.toISOString().slice(0, 10),
     issuedAt: row.issuedAt.toISOString().slice(0, 10),
+    expiresAt: row.expiresAt ? row.expiresAt.toISOString().slice(0, 10) : null,
   };
 }
 
@@ -278,26 +257,50 @@ function validateRow(raw: unknown): { row: ImportRow | null; errors: string[] } 
   }
   const data = raw as Record<string, unknown>;
   const errors: string[] = [];
-  const row = {} as ImportRow;
-  for (const field of fields) {
+  /** Trimmed text; null when an optional field is missing or blank. */
+  const read = (field: keyof ImportRow, required: boolean): string | null => {
     const value = data[field];
-    if (typeof value !== "string" || !value.trim() || value.length > 300) {
-      errors.push(`${field} is required and must be at most 300 characters.`);
-    } else {
-      row[field] = field === "standard" ? formatStandardName(value) : value.trim();
+    const blank = value === undefined || value === null || (typeof value === "string" && !value.trim());
+    if (blank && !required) return null;
+    if (blank || typeof value !== "string" || value.length > MAX_FIELD) {
+      errors.push(required
+        ? `${field} is required and must be at most ${MAX_FIELD} characters.`
+        : `${field} must be at most ${MAX_FIELD} characters.`);
+      return null;
     }
-  }
+    return value.trim();
+  };
+  const standard = read("standard", false);
+  const row: ImportRow = {
+    serial: read("serial", true) ?? "",
+    uniqueId: read("uniqueId", false),
+    learnerName: read("learnerName", true) ?? "",
+    courseName: read("courseName", false),
+    standard: standard === null ? null : formatStandardName(standard),
+    courseNumber: read("courseNumber", false),
+    courseStartDate: read("courseStartDate", true) ?? "",
+    courseEndDate: read("courseEndDate", true) ?? "",
+    issuedAt: read("issuedAt", true) ?? "",
+    expiresAt: read("expiresAt", false),
+  };
   if (errors.length) return { row: null, errors };
+  if (!row.courseName && !row.standard) {
+    errors.push("Give a course name or a standard, so the certificate shows which course it is for.");
+  }
   const start = dateValue(row.courseStartDate);
   const end = dateValue(row.courseEndDate);
   const issued = dateValue(row.issuedAt);
+  const expires = row.expiresAt ? dateValue(row.expiresAt) : null;
   const invalidDate = !start ? ["Course start", row.courseStartDate] :
     !end ? ["Course end", row.courseEndDate] :
-    !issued ? ["Issue", row.issuedAt] : null;
+    !issued ? ["Issue", row.issuedAt] :
+    row.expiresAt && !expires ? ["Expiry", row.expiresAt] : null;
   if (invalidDate) {
     errors.push(`${invalidDate[0]} date "${invalidDate[1]}" is invalid. Use YYYY-MM-DD.`);
   } else if (start! > end! || end! > issued!) {
     errors.push(`Date order is invalid: start ${row.courseStartDate}, end ${row.courseEndDate}, issue ${row.issuedAt}.`);
+  } else if (expires && expires <= issued!) {
+    errors.push(`Expiry date ${row.expiresAt} must be after the issue date ${row.issuedAt}.`);
   }
   return { row, errors };
 }

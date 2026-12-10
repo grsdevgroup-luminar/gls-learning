@@ -39,15 +39,17 @@ export class CertificatesService {
         valid: true,
         legacy: true,
         serial: legacy.serial,
-        uniqueId: legacy.uniqueId,
+        uniqueId: legacy.uniqueId ?? "",
         learnerName: legacy.learnerName,
-        courseTitle: `Lead Auditor — ${legacy.standard}`,
+        courseTitle: legacyCourseTitle(legacy),
         courseSlug: "",
-        courseNumber: legacy.courseNumber,
+        courseNumber: legacy.courseNumber ?? "",
         courseStartDate: legacy.courseStartDate.toISOString(),
         courseEndDate: legacy.courseEndDate.toISOString(),
         issuedAt: legacy.issuedAt.toISOString(),
-        isoStandard: legacy.standard,
+        expiresAt: legacy.expiresAt?.toISOString() ?? null,
+        expired: isExpired(legacy.expiresAt),
+        isoStandard: legacy.standard ?? "",
         certifiedBy: "",
         certifiedFor: "",
         issuer: null,
@@ -96,4 +98,17 @@ export class CertificatesService {
   pdfUrlFor(serial: string): string {
     return `${apiBaseUrl(this.config)}/certificates/${serial}/pdf`;
   }
+}
+
+/** Course line for a legacy certificate: its printed course name, or the
+ *  standard when it has none. No "Lead Auditor" prefix: not every course was one. */
+export function legacyCourseTitle(legacy: { courseName: string | null; standard: string | null }): string {
+  if (legacy.courseName) return legacy.courseName;
+  return legacy.standard || "Certificate";
+}
+
+/** Expired once the last valid day (a UTC date) is over. */
+export function isExpired(expiresAt: Date | null, now = new Date()): boolean {
+  if (!expiresAt) return false;
+  return now.getTime() >= expiresAt.getTime() + 24 * 60 * 60 * 1000;
 }

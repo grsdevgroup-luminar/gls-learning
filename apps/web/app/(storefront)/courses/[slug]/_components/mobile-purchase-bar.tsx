@@ -27,10 +27,11 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
     user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED";
   const isCartRestricted =
     isLoading ||
+    role === "ADMIN" ||
     role === "ORG_ADMIN" ||
     role === "DELIVERY_PARTNER" ||
     hasPendingApplication;
-  const managesCourseAccess = !isLoading && (role === "ORG_ADMIN" || role === "DELIVERY_PARTNER");
+  const managesCourseAccess = !isLoading && (role === "ADMIN" || role === "ORG_ADMIN" || role === "DELIVERY_PARTNER");
   const router = useRouter();
   const enroll = useEnrollFree();
   const [open, setOpen] = useState(false);

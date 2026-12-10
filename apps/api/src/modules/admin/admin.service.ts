@@ -287,6 +287,7 @@ export class AdminService {
         totalSpentCents: u.studentProfile?.totalSpentCents ?? 0,
         enrollments: u._count.enrollments,
         joinedAt: u.createdAt.toISOString(),
+        suspended: !!u.suspendedAt,
       })),
       page: query.page,
       pageSize: query.pageSize,
@@ -636,6 +637,15 @@ export class AdminService {
    * nullable, so deleting the user would either destroy or orphan them. Those
    * accounts get suspended instead.
    */
+  async setUserSuspended(userId: string, suspended: boolean) {
+    const user = await this.repo.findUser(userId);
+    if (!user) throw new NotFoundException("User not found");
+    if (user.role === "ADMIN")
+      throw new BadRequestException("Admin accounts can't be suspended");
+    await this.repo.setUserSuspended(userId, suspended);
+    return { ok: true as const, suspended };
+  }
+
   async deleteUser(userId: string) {
     const user = await this.repo.findUser(userId);
     if (!user) throw new NotFoundException("User not found");

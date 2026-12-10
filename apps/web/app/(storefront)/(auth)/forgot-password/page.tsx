@@ -43,8 +43,9 @@ export default function ForgotPasswordPage() {
       {submitted ? (
         <div className="text-center">
           <AuthHeading icon={CheckCircle2} tone="success" title="Check your inbox">
-            If <span className="break-all font-medium text-foreground">{email}</span> is
-            registered, you&apos;ll receive a reset link within a few minutes.
+            We sent a reset link to{" "}
+            <span className="break-all font-medium text-foreground">{email}</span>. It should
+            arrive within a few minutes.
           </AuthHeading>
           <p className="rounded-xl bg-muted/50 px-4 py-3 text-xs text-muted-foreground">
             Didn&apos;t get the email? Check your spam folder or{" "}
