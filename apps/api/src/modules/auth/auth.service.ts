@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
 import * as argon2 from "argon2";
@@ -238,8 +239,9 @@ export class AuthService {
 
   async forgotPassword(input: ForgotPasswordInput): Promise<{ ok: true }> {
     const user = await this.users.findByEmail(normalizeEmail(input.email));
-    // Always return ok to prevent email enumeration.
-    if (!user) return { ok: true };
+    // Deliberately reveals non-existence (register already does via
+    // "email exists"); the controller's 3/min throttle limits probing.
+    if (!user) throw new NotFoundException("No account exists with this email");
 
     const token = await this.tokens.issuePasswordResetToken(user.id);
     await this.email.sendPasswordReset(user.email, user.name, token);
