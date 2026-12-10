@@ -63,6 +63,7 @@ export default async function VerifyCertificatePage({
               </div>
               <dl className="grid gap-3 rounded-xl border border-border bg-muted/30 p-5 text-left text-sm">
                 <Row label="Awarded to" value={cert.learnerName} />
+                {cert.courseType && <Row label="Course type" value={cert.courseType} />}
                 <Row label="Course" value={cert.courseTitle} />
                 {cert.issuer && <Row label="Issued by" value={cert.issuer.name} />}
                 {cert.legacy && (

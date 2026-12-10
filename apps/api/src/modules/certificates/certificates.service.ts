@@ -44,6 +44,7 @@ export class CertificatesService {
         courseTitle: legacyCourseTitle(legacy),
         courseSlug: "",
         courseNumber: legacy.courseNumber ?? "",
+        courseType: legacy.courseType ?? null,
         courseStartDate: legacy.courseStartDate.toISOString(),
         courseEndDate: legacy.courseEndDate.toISOString(),
         issuedAt: legacy.issuedAt.toISOString(),

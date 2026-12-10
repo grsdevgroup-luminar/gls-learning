@@ -914,6 +914,10 @@ model LegacyCertificate {
   /// Printed course name, e.g. "FIRST AID TRAINING". When empty, the course is
   /// shown as the standard (the original legacy certificates).
   courseName        String?
+  /// e.g. "Lead Auditor", "Internal Auditor", "1-Day Awareness Training", or any
+  /// custom type an admin enters; empty for courses like first aid. Shown as
+  /// "Course type" on the verify page.
+  courseType        String?
   standard          String?
   courseNumber      String?
   courseStartDate   DateTime  @db.Date

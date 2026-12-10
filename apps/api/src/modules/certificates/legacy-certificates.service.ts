@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { formatStandardName } from "@grslearning/shared";
+import { formatStandardName, normalizeLegacyCourseType } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   dateValue,
@@ -18,6 +18,8 @@ type ImportRow = {
   learnerName: string;
   /** Printed course name. When empty, the course shows as the standard. */
   courseName: string | null;
+  /** e.g. "Lead Auditor" or a custom type; null for courses like first aid. */
+  courseType: string | null;
   standard: string | null;
   courseNumber: string | null;
   courseStartDate: string;
@@ -223,14 +225,14 @@ export class LegacyCertificatesService {
 }
 
 const LIST_SELECT = {
-  id: true, serial: true, uniqueId: true, learnerName: true, courseName: true, standard: true,
+  id: true, serial: true, uniqueId: true, learnerName: true, courseName: true, courseType: true, standard: true,
   courseNumber: true, courseStartDate: true, courseEndDate: true, issuedAt: true, expiresAt: true,
   source: true, importedAt: true,
 } as const;
 
 type ListRow = {
   serial: string; uniqueId: string | null; learnerName: string; courseName: string | null;
-  standard: string | null; courseNumber: string | null;
+  courseType: string | null; standard: string | null; courseNumber: string | null;
   courseStartDate: Date; courseEndDate: Date; issuedAt: Date; expiresAt: Date | null;
 };
 
@@ -241,6 +243,7 @@ function snapshot(row: ListRow) {
     uniqueId: row.uniqueId,
     learnerName: row.learnerName,
     courseName: row.courseName,
+    courseType: row.courseType,
     standard: row.standard,
     courseNumber: row.courseNumber,
     courseStartDate: row.courseStartDate.toISOString().slice(0, 10),
@@ -271,11 +274,13 @@ function validateRow(raw: unknown): { row: ImportRow | null; errors: string[] } 
     return value.trim();
   };
   const standard = read("standard", false);
+  const courseType = read("courseType", false);
   const row: ImportRow = {
     serial: read("serial", true) ?? "",
     uniqueId: read("uniqueId", false),
     learnerName: read("learnerName", true) ?? "",
     courseName: read("courseName", false),
+    courseType: normalizeLegacyCourseType(courseType),
     standard: standard === null ? null : formatStandardName(standard),
     courseNumber: read("courseNumber", false),
     courseStartDate: read("courseStartDate", true) ?? "",
