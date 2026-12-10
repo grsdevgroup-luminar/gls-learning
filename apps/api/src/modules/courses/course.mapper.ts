@@ -102,6 +102,7 @@ export function toCourseSummary(row: CourseSummaryRow): CourseSummaryDto {
     studentCount: row.studentCount,
     durationSec,
     lessonCount,
+    createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     instructor: mapInstructor(row.instructor),
   };
@@ -203,6 +204,7 @@ export function toCourseDetail(
     whatYouLearn: row.whatYouLearn,
     requirements: row.requirements,
     pageContent: coursePageContentSchema.parse(row.pageContent ?? {}),
+    createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     sections,
     ...(courseResources ? { courseResources } : {}),

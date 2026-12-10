@@ -205,6 +205,8 @@ export interface CourseSummaryDto {
   studentCount: number;
   durationSec: number;
   lessonCount: number;
+  /** When the course was first created — never changes on edit. */
+  createdAt: string;
   updatedAt: string;
   instructor: InstructorSummaryDto;
 }

@@ -426,6 +426,10 @@ export const api = {
     apiFetch<AdminCourseStatsDto>("/admin/courses/stats"),
   adminCourseOrganizations: (courseId: string) =>
     apiFetch<AdminCourseOrganizationDto[]>(`/admin/courses/${courseId}/organizations`),
+  suspendUser: (userId: string) =>
+    apiFetch<{ ok: true; suspended: boolean }>(`/admin/users/${userId}/suspend`, { method: "POST" }),
+  unsuspendUser: (userId: string) =>
+    apiFetch<{ ok: true; suspended: boolean }>(`/admin/users/${userId}/unsuspend`, { method: "POST" }),
   deleteUser: (userId: string) =>
     apiFetch<{ ok: true }>(`/admin/users/${userId}`, { method: "DELETE" }),
   refundOrder: (
@@ -708,6 +712,8 @@ export const orgApi = {
   create: (body: CreateOrganizationInput) =>
     apiFetch<CreateOrganizationResultDto>("/organizations", { method: "POST", body }),
   list: () => apiFetch<OrganizationDto[]>("/organizations"),
+  remove: (orgId: string) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}`, { method: "DELETE" }),
   bySlug: (idOrSlug: string) =>
     apiFetch<OrganizationDto>(`/organizations/${idOrSlug}`),
   mine: () => apiFetch<OrganizationDto[]>("/me/organizations"),
@@ -1083,6 +1089,8 @@ export const adminApi = {
   courseStats: () => api.adminCourseStats(),
   courseOrganizations: (courseId: string) => api.adminCourseOrganizations(courseId),
   deleteUser: api.deleteUser,
+  suspendUser: api.suspendUser,
+  unsuspendUser: api.unsuspendUser,
   refundOrder: api.refundOrder,
   reviews: (params: Record<string, string | number | undefined> = {}) =>
     api.adminReviews(params),

@@ -23,6 +23,8 @@ interface ConfirmDialogProps {
   title: string;
   description?: string;
   confirmLabel?: string;
+  /** Button text while `pending`; defaults to "Deleting...". */
+  pendingLabel?: string;
   pending?: boolean;
   onConfirm: () => void | Promise<void>;
 }
@@ -34,6 +36,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Delete",
+  pendingLabel = "Deleting...",
   pending = false,
   onConfirm,
 }: ConfirmDialogProps) {
@@ -59,7 +62,7 @@ export function ConfirmDialog({
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>Cancel</Button>
           <Button variant="destructive" onClick={() => void confirm()} disabled={pending}>
-            {pending ? "Deleting..." : confirmLabel}
+            {pending ? pendingLabel : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

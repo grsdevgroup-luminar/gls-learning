@@ -16,7 +16,8 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
-import { Building2, Users, BookOpen, Plus, Search, Loader2 } from "lucide-react";
+import { Building2, Users, BookOpen, Plus, Search, Loader2, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { CollapsibleStats } from "@/components/shared/collapsible-stats";
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -56,6 +57,7 @@ export default function AdminOrganizations() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ name: "", domain: "", adminEmail: "", seatCount: "10" });
   const [credentials, setCredentials] = useState<CreateOrganizationResultDto | null>(null);
+  const [deleting, setDeleting] = useState<OrganizationDto | null>(null);
 
   const { data: orgs = [], isLoading } = useQuery<OrganizationDto[]>({
     queryKey: ["admin-organizations"],
@@ -73,6 +75,16 @@ export default function AdminOrganizations() {
     onError: (error) => {
       toast.error(getApiErrorMessage(error));
     },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (org: OrganizationDto) => orgApi.remove(org.id),
+    onSuccess: (_, org) => {
+      qc.invalidateQueries({ queryKey: ["admin-organizations"] });
+      toast("Organization deleted", { description: org.name });
+      setDeleting(null);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
   });
 
   const seatsError = seatCountError(form.seatCount);
@@ -264,6 +276,15 @@ export default function AdminOrganizations() {
                         <ManageOrgCoursesDialog orgId={o.id} orgName={o.name} />
                         <CourseUploadDialog org={o} />
                         <PlanDialog org={o} />
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setDeleting(o)}
+                          aria-label={`Delete ${o.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -273,6 +294,17 @@ export default function AdminOrganizations() {
           </Table>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={`Delete ${deleting?.name ?? "organization"}?`}
+        description="This permanently removes the organization, its memberships, pending invitations and course assignments. Members keep their own accounts. This can't be undone."
+        pending={deleteMutation.isPending}
+        onConfirm={async () => {
+          if (deleting) await deleteMutation.mutateAsync(deleting).catch(() => undefined);
+        }}
+      />
 
       <CredentialsPanel result={credentials} onClose={() => setCredentials(null)} />
     </div>

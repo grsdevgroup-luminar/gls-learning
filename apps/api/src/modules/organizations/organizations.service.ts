@@ -238,6 +238,23 @@ export class OrganizationsService {
     return { ...this.toDto(org), tempPassword, credentialsEmailSent };
   }
 
+  /** Refuses when deletion would take learner-facing data with it (authored
+   *  courses, branded certificates) — suspend those orgs instead. */
+  async remove(idOrSlug: string): Promise<{ ok: true }> {
+    const org = await this.getRow(idOrSlug);
+    const [courses, certificates] = await this.repo.countDeletionBlockers(org.id);
+    if (courses)
+      throw new ConflictException(
+        `${org.name} owns ${courses} course${courses === 1 ? "" : "s"} — suspend the organization instead of deleting it`,
+      );
+    if (certificates)
+      throw new ConflictException(
+        `${org.name} has issued ${certificates} branded certificate${certificates === 1 ? "" : "s"} — suspend the organization instead of deleting it`,
+      );
+    await this.prisma.$transaction((tx) => this.repo.deleteOrganization(org.id, tx));
+    return { ok: true };
+  }
+
   async list(): Promise<OrganizationDto[]> {
     const rows = await this.repo.findManyOrganizations();
     const adminRows = await this.repo.findOrgAdminAvatarRows(
