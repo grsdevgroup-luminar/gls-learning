@@ -18,7 +18,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatStandardName } from "@grslearning/shared";
+import { formatStandardName, LEGACY_COURSE_TYPE_PRESETS, normalizeLegacyCourseType } from "@grslearning/shared";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiFetch } from "@/lib/api/client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
@@ -30,6 +31,8 @@ import { CertificateRowActions } from "./_components/certificate-row-actions";
 type CertificateFields = {
   learnerName: string;
   courseName: string;
+  /** "" = no course type. A ready-made type or any custom text. */
+  courseType: string;
   standard: string;
   serial: string;
   uniqueId: string;
@@ -43,6 +46,7 @@ type LegacyCertificate = {
   id: string;
   learnerName: string;
   courseName: string | null;
+  courseType: string | null;
   standard: string | null;
   serial: string;
   uniqueId: string | null;
@@ -65,11 +69,16 @@ type LegacyCertificatePage = {
 const LIST_KEY = ["admin", "legacy-certificates"] as const;
 
 const empty: CertificateFields = {
-  learnerName: "", courseName: "", standard: "", serial: "", uniqueId: "", courseNumber: "",
+  learnerName: "", courseName: "", courseType: "", standard: "", serial: "", uniqueId: "", courseNumber: "",
   courseStartDate: "", courseEndDate: "", issuedAt: "", expiresAt: "",
 };
 
-const textFields: { name: keyof CertificateFields; label: string; placeholder: string; optional?: boolean; hint?: string }[] = [
+/** Select values for "no course type" and "type my own" (they never clash with a type's text). */
+const NO_COURSE_TYPE = "__none__";
+const CUSTOM_COURSE_TYPE = "__custom__";
+const isPresetType = (value: string) => (LEGACY_COURSE_TYPE_PRESETS as readonly string[]).includes(value);
+
+const textFields: { name: Exclude<keyof CertificateFields, "courseType">; label: string; placeholder: string; optional?: boolean; hint?: string }[] = [
   { name: "learnerName", label: "Certificate holder", placeholder: "Full name as printed" },
   { name: "serial", label: "Certificate Number", placeholder: "e.g. GFA/G163/01" },
   { name: "courseName", label: "Course name", placeholder: "e.g. FIRST AID TRAINING", optional: true, hint: "Or give a standard below. Without a course name, the course shows as the standard." },
@@ -137,6 +146,8 @@ function CertificateFieldsGrid({
   const [singleDay, setSingleDay] = useState(
     form.courseStartDate !== "" && form.courseStartDate === form.courseEndDate,
   );
+  // Custom course type: a saved type that isn't one of the ready-made ones.
+  const [customType, setCustomType] = useState(() => !!form.courseType && !isPresetType(form.courseType));
   /** Set a course date, and fill the issue date with it while that is still empty. */
   function setCourseDate(name: "courseStartDate" | "courseEndDate", value: string) {
     onChange(name, value);
@@ -166,6 +177,47 @@ function CertificateFieldsGrid({
           {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
         </label>
       ))}
+
+      <div className="min-w-0 space-y-1 text-sm">
+        <span id={`${idPrefix}-courseType-label`}>Course type<span className="text-muted-foreground"> (optional)</span></span>
+        <Select
+          value={customType ? CUSTOM_COURSE_TYPE : form.courseType || NO_COURSE_TYPE}
+          onValueChange={(value) => {
+            const custom = value === CUSTOM_COURSE_TYPE;
+            setCustomType(custom);
+            onChange("courseType", custom || value === NO_COURSE_TYPE ? "" : String(value));
+          }}
+        >
+          <SelectTrigger className="w-full" aria-labelledby={`${idPrefix}-courseType-label`}>
+            <SelectValue>{customType ? "Custom type…" : form.courseType || "None"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_COURSE_TYPE}>None</SelectItem>
+            {LEGACY_COURSE_TYPE_PRESETS.map((type) => (
+              <SelectItem key={type} value={type}>{type}</SelectItem>
+            ))}
+            <SelectItem value={CUSTOM_COURSE_TYPE}>Custom type…</SelectItem>
+          </SelectContent>
+        </Select>
+        {customType && (
+          <Input
+            id={`${idPrefix}-courseType-custom`}
+            aria-label="Custom course type"
+            value={form.courseType}
+            onChange={(event) => onChange("courseType", event.target.value)}
+            // A typed "lead auditor" becomes the ready-made "Lead Auditor".
+            onBlur={(event) => {
+              const value = normalizeLegacyCourseType(event.target.value) ?? "";
+              onChange("courseType", value);
+              if (isPresetType(value)) setCustomType(false);
+            }}
+            placeholder="e.g. Transition Training"
+            maxLength={100}
+            autoFocus
+          />
+        )}
+        <span className="block text-xs text-muted-foreground">Shown as “Course type” on the verify page. Leave as None for courses like first aid.</span>
+      </div>
 
       <div className="flex items-center gap-2 text-sm sm:col-span-2">
         <Switch id={`${idPrefix}-single-day`} checked={singleDay} onCheckedChange={toggleSingleDay} />
@@ -300,16 +352,17 @@ function ManageCertificates() {
         <p className="text-sm text-muted-foreground">{q ? `No certificates match “${q}”.` : "No legacy certificates found."}</p>
       ) : (
         <div className={`overflow-x-auto rounded-lg border transition-opacity ${isFetching ? "opacity-60" : ""}`}>
-          <table className="w-full min-w-215 text-left text-sm">
+          <table className="w-full min-w-240 text-left text-sm">
             <thead className="bg-muted/40"><tr>
               <th className="p-2">Holder</th><th className="p-2">Certificate Number</th><th className="p-2">Unique ID</th>
-              <th className="p-2">Course</th><th className="p-2">Issued</th><th className="p-2">Expires</th><th className="p-2 text-right">Actions</th>
+              <th className="p-2">Type</th><th className="p-2">Course</th><th className="p-2">Issued</th><th className="p-2">Expires</th><th className="p-2 text-right">Actions</th>
             </tr></thead>
             <tbody>{items.map((certificate) => (
               <tr key={certificate.id} className="border-t align-middle">
                 <td className="p-2">{certificate.learnerName}</td>
                 <td className="p-2 font-mono text-xs">{certificate.serial}</td>
                 <td className="p-2 font-mono text-xs">{certificate.uniqueId ?? <span className="text-muted-foreground">—</span>}</td>
+                <td className="whitespace-nowrap p-2">{certificate.courseType ?? <span className="text-muted-foreground">—</span>}</td>
                 <td className="max-w-64 truncate p-2" title={courseLabel(certificate)}>{courseLabel(certificate)}</td>
                 <td className="whitespace-nowrap p-2">{certificate.issuedAt.slice(0, 10)}</td>
                 <td className="whitespace-nowrap p-2">{certificate.expiresAt ? certificate.expiresAt.slice(0, 10) : <span className="text-muted-foreground">—</span>}</td>
@@ -348,6 +401,7 @@ function toFields(certificate: LegacyCertificate): CertificateFields {
   return {
     learnerName: certificate.learnerName,
     courseName: certificate.courseName ?? "",
+    courseType: certificate.courseType ?? "",
     standard: certificate.standard ?? "",
     serial: certificate.serial,
     uniqueId: certificate.uniqueId ?? "",

@@ -191,6 +191,7 @@ describe("CertificatesService persistence after progress changes", () => {
       uniqueId: "477TMC1768-4778671",
       learnerName: "Example Holder",
       standard: "ISO 39001:2012",
+      courseType: "Lead Auditor",
       courseNumber: "4778671",
       courseStartDate: new Date("2026-11-02T00:00:00.000Z"),
       courseEndDate: new Date("2026-11-06T00:00:00.000Z"),
@@ -204,7 +205,7 @@ describe("CertificatesService persistence after progress changes", () => {
 
     expect(repository.findLegacyBySerial).toHaveBeenCalledWith(legacy.serial);
     expect(repository.findLegacyByUniqueId).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ legacy: true, serial: legacy.serial, uniqueId: legacy.uniqueId });
+    expect(result).toMatchObject({ legacy: true, serial: legacy.serial, uniqueId: legacy.uniqueId, courseType: "Lead Auditor" });
     expect(result.verificationUrl).toBe(`https://app.example/verify/${encodeURIComponent(legacy.serial)}`);
   });
 
@@ -225,7 +226,7 @@ describe("CertificatesService persistence after progress changes", () => {
     const result = await service.verify(legacy.serial);
     expect(result).toMatchObject({
       legacy: true, courseTitle: "FIRST AID TRAINING", uniqueId: "", courseNumber: "", isoStandard: "",
-      expiresAt: "2028-12-01T00:00:00.000Z",
+      courseType: null, expiresAt: "2028-12-01T00:00:00.000Z",
     });
   });
 
