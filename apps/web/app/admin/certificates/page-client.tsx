@@ -72,7 +72,7 @@ const empty: CertificateFields = {
 const textFields: { name: keyof CertificateFields; label: string; placeholder: string; optional?: boolean; hint?: string }[] = [
   { name: "learnerName", label: "Certificate holder", placeholder: "Full name as printed" },
   { name: "serial", label: "Certificate Number", placeholder: "e.g. GFA/G163/01" },
-  { name: "courseName", label: "Course name", placeholder: "e.g. FIRST AID TRAINING", optional: true, hint: "Or give a standard below. Without a course name, the course shows as “Lead Auditor — {standard}”." },
+  { name: "courseName", label: "Course name", placeholder: "e.g. FIRST AID TRAINING", optional: true, hint: "Or give a standard below. Without a course name, the course shows as the standard." },
   { name: "standard", label: "Standard", placeholder: "e.g. ISO 9001:2015 - Quality Management", optional: true },
   { name: "uniqueId", label: "Unique ID", placeholder: "Unique ID as printed", optional: true },
   { name: "courseNumber", label: "Course Number", placeholder: "Course Number as printed", optional: true },
@@ -339,9 +339,9 @@ function ManageCertificates() {
   );
 }
 
-/** The course as verification shows it: its printed name, or "Lead Auditor — {standard}". */
+/** The course as verification shows it: its printed name, or else its standard. */
 function courseLabel(certificate: LegacyCertificate) {
-  return certificate.courseName ?? (certificate.standard ? `Lead Auditor — ${certificate.standard}` : "—");
+  return certificate.courseName ?? certificate.standard ?? "—";
 }
 
 function toFields(certificate: LegacyCertificate): CertificateFields {

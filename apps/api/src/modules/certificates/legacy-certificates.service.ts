@@ -16,7 +16,7 @@ type ImportRow = {
   /** Optional: some older certificates (e.g. first aid) were printed without one. */
   uniqueId: string | null;
   learnerName: string;
-  /** Printed course name. When empty, the course shows as "Lead Auditor — {standard}". */
+  /** Printed course name. When empty, the course shows as the standard. */
   courseName: string | null;
   standard: string | null;
   courseNumber: string | null;
