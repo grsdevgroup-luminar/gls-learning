@@ -4,7 +4,7 @@ import type { CertificateVerificationDto } from "@grslearning/shared";
 import { serverApiOptional } from "@/lib/api/server";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { BadgeCheck, Download, ShieldX } from "lucide-react";
+import { BadgeCheck, CalendarX, Download, ShieldX } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Verify a certificate · GRS Learning",
@@ -35,11 +35,24 @@ export default async function VerifyCertificatePage({
         <CardContent className="space-y-5 py-8 text-center">
           {cert ? (
             <>
-              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-success/10 text-success">
-                <BadgeCheck className="h-7 w-7" />
-              </div>
+              {cert.expired ? (
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-warning/10 text-warning">
+                  <CalendarX className="h-7 w-7" />
+                </div>
+              ) : (
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-success/10 text-success">
+                  <BadgeCheck className="h-7 w-7" />
+                </div>
+              )}
               <div>
-                <h1 className="text-xl font-bold tracking-tight">Certificate verified</h1>
+                <h1 className="text-xl font-bold tracking-tight">
+                  {cert.expired ? "Certificate expired" : "Certificate verified"}
+                </h1>
+                {cert.expired && cert.expiresAt && (
+                  <p className="mt-1 text-sm font-medium text-warning">
+                    This certificate is genuine, but it was only valid until {formatDay(cert.expiresAt)}.
+                  </p>
+                )}
                 <p className="mt-1 text-sm text-muted-foreground">
                   {cert.legacy
                     ? "This certificate was issued by the previous GRS site."
@@ -54,21 +67,21 @@ export default async function VerifyCertificatePage({
                 {cert.issuer && <Row label="Issued by" value={cert.issuer.name} />}
                 {cert.legacy && (
                   <>
-                    <Row label="Course number" value={cert.courseNumber} />
-                    <Row label="Course dates" value={`${cert.courseStartDate.slice(0, 10)} to ${cert.courseEndDate.slice(0, 10)}`} />
+                    {cert.courseNumber && <Row label="Course number" value={cert.courseNumber} />}
+                    <Row
+                      label={cert.courseStartDate.slice(0, 10) === cert.courseEndDate.slice(0, 10) ? "Training date" : "Course dates"}
+                      value={cert.courseStartDate.slice(0, 10) === cert.courseEndDate.slice(0, 10)
+                        ? formatDay(cert.courseStartDate)
+                        : `${formatDay(cert.courseStartDate)} to ${formatDay(cert.courseEndDate)}`}
+                    />
                   </>
                 )}
-                <Row
-                  label="Issued"
-                  value={new Date(cert.issuedAt).toLocaleDateString("en-US", {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                    timeZone: "UTC",
-                  })}
-                />
+                <Row label="Issued" value={formatDay(cert.issuedAt)} />
+                {cert.expiresAt && (
+                  <Row label={cert.expired ? "Expired" : "Valid until"} value={formatDay(cert.expiresAt)} />
+                )}
                 <Row label="Certificate Number" value={cert.serial} mono />
-                {!cert.legacy && <Row label="Unique ID Number" value={cert.uniqueId} mono />}
+                {!cert.legacy && cert.uniqueId && <Row label="Unique ID Number" value={cert.uniqueId} mono />}
               </dl>
               <div className="flex flex-wrap justify-center gap-2">
                 {!cert.legacy && (
@@ -114,4 +127,9 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
       <dd className={mono ? "font-mono text-xs" : "font-medium"}>{value}</dd>
     </div>
   );
+}
+
+/** A stored UTC date as "December 2, 2026". */
+function formatDay(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 }

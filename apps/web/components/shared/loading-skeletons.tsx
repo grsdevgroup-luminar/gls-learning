@@ -100,13 +100,7 @@ export function LearningSkeleton() {
       </div>
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-5 p-1 lg:p-3">
-          <div className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-xl bg-muted">
-            <div className="absolute inset-0 animate-pulse bg-muted" />
-            <div className="relative flex flex-col items-center gap-3 text-muted-foreground">
-              <span className="size-10 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary motion-reduce:animate-none" />
-              <span className="text-sm font-medium">Preparing your course…</span>
-            </div>
-          </div>
+          <Skeleton className="aspect-video w-full rounded-xl" />
           <div className="space-y-3 px-3 md:px-3">
             <Skeleton className="h-3 w-28" />
             <Skeleton className="h-7 w-3/5" />
@@ -133,6 +127,20 @@ export function LearningSkeleton() {
               ))}
             </div>
           ))}
+        </div>
+      </div>
+      {/* Centred on the screen, not in the video box: the lesson sidebar
+          pushes that box left of centre on desktop. */}
+      <div className="pointer-events-none fixed inset-0 z-10 grid place-items-center">
+        <div className="w-64 rounded-2xl border bg-background/85 px-6 py-5 text-center shadow-sm backdrop-blur-sm">
+          <p className="text-sm font-semibold text-foreground">Preparing your course</p>
+          <div className="course-loader-bar mt-3.5" aria-hidden="true" />
+          {/* Status lines take turns (CSS only, so it also runs in loading.tsx). */}
+          <div className="course-loader-steps mt-2.5 text-xs text-muted-foreground" aria-hidden="true">
+            <span>Loading lessons…</span>
+            <span>Setting up the player…</span>
+            <span>Restoring your progress…</span>
+          </div>
         </div>
       </div>
       <span className="sr-only">Loading course…</span>

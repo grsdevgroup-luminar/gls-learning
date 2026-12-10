@@ -59,10 +59,13 @@ export function requireConfirmSerial(body: unknown, serial: string) {
  */
 export async function identifierClash(
   prisma: PrismaService,
-  identifiers: string[],
+  identifiers: (string | null | undefined)[],
   exclude: { certificateId?: string; legacyId?: string },
 ) {
-  const or = identifiers.flatMap((value) => [
+  // Blank IDs (a legacy certificate without a Unique ID) can't clash.
+  const values = identifiers.filter((value): value is string => Boolean(value?.trim()));
+  if (values.length === 0) return false;
+  const or = values.flatMap((value) => [
     { uniqueId: { equals: value, mode: "insensitive" as const } },
     { serial: { equals: value, mode: "insensitive" as const } },
   ]);

@@ -43,12 +43,14 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
     user?.deliveryPartnerStatus === "PENDING" || user?.deliveryPartnerStatus === "REJECTED";
   const isCartRestricted =
     isLoading ||
+    role === "ADMIN" ||
     role === "ORG_ADMIN" ||
     role === "DELIVERY_PARTNER" ||
     hasPendingApplication;
   const isOrganizationAdmin = !isLoading && role === "ORG_ADMIN";
   const isDeliveryPartner = !isLoading && role === "DELIVERY_PARTNER";
-  const managesCourseAccess = isOrganizationAdmin || isDeliveryPartner;
+  const isPlatformAdmin = !isLoading && role === "ADMIN";
+  const managesCourseAccess = isOrganizationAdmin || isDeliveryPartner || isPlatformAdmin;
   const router = useRouter();
   const [buying, startBuyTransition] = useTransition();
   const enroll = useEnrollFree();
@@ -135,9 +137,11 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
 
         {isLoading ? null : managesCourseAccess ? (
           <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-center text-sm text-muted-foreground">
-            {isDeliveryPartner
-              ? "Delivery partners manage course access for their members and cannot enroll as learners."
-              : "Organization admins manage course access for their members and can’t enroll as learners."}
+            {isPlatformAdmin
+              ? "Admins manage courses and can’t purchase or enroll as learners."
+              : isDeliveryPartner
+                ? "Delivery partners manage course access for their members and cannot enroll as learners."
+                : "Organization admins manage course access for their members and can’t enroll as learners."}
           </div>
         ) : enrolled ? (
           <Button

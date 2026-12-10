@@ -103,10 +103,16 @@ export interface CertificateVerificationDto {
   learnerName: string;
   courseTitle: string;
   courseSlug: string;
+  /** Empty for legacy certificates printed without one (the row is then left off). */
   uniqueId: string;
+  /** Empty when a legacy certificate has none. */
   courseNumber: string;
   courseStartDate: string;
   courseEndDate: string;
+  /** Last valid day (legacy certificates that carry one); null when it never expires. */
+  expiresAt?: string | null;
+  /** True once `expiresAt` has passed. The certificate is still genuine. */
+  expired?: boolean;
   verificationUrl: string;
   isoStandard: string;
   /** Empty for legacy certificates (the line is then left off). */
