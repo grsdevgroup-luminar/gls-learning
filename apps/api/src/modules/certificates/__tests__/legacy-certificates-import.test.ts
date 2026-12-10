@@ -142,6 +142,30 @@ describe("legacy certificates without a Unique ID or standard (e.g. first aid)",
   });
 });
 
+describe("legacy certificate course type", () => {
+  it("spells ready-made types consistently, keeps custom types, and leaves blanks empty", async () => {
+    const { service, legacyCertificate } = setup();
+    const rows = [
+      { ...row, serial: "T/1", uniqueId: "U1", courseType: "lead auditor" },
+      { ...row, serial: "T/2", uniqueId: "U2", courseType: "  Internal   Auditor " },
+      { ...row, serial: "T/3", uniqueId: "U3", courseType: "1-Day Awareness Training" },
+      { ...row, serial: "T/4", uniqueId: "U4", courseType: "Transition Training" },
+      { ...firstAid, courseType: "" },
+    ];
+    expect(await service.preview({ rows })).toMatchObject({ valid: 5, errors: [] });
+    await service.import({ rows }, "admin-1");
+    const data = vi.mocked(legacyCertificate.createMany).mock.calls[0][0].data;
+    expect(data.map((item: { courseType: string | null }) => item.courseType))
+      .toEqual(["Lead Auditor", "Internal Auditor", "1-Day Awareness Training", "Transition Training", null]);
+  });
+
+  it("rejects a course type that is too long", async () => {
+    const { service } = setup();
+    const preview = await service.preview({ rows: [{ ...row, courseType: "x".repeat(301) }] });
+    expect(preview.errors[0].message).toContain("courseType must be at most 300 characters");
+  });
+});
+
 describe("legacy certificate management", () => {
   it("lists one page at a time and clamps out-of-range pages", async () => {
     const { service, legacyCertificate } = setup();

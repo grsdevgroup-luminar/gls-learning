@@ -95,6 +95,24 @@ export interface ToggleLessonResultDto {
   certificate: CertificateDto | null;
 }
 
+/** Ready-made course types for legacy certificates. Admins can also enter
+ *  their own; the value is stored and shown as text. */
+export const LEGACY_COURSE_TYPE_PRESETS = [
+  "Lead Auditor",
+  "Internal Auditor",
+  "1-Day Awareness Training",
+] as const;
+
+/** Trim a course type and give a ready-made one its standard spelling
+ *  ("lead auditor" -> "Lead Auditor"). Custom types are kept as typed.
+ *  Blank -> null. */
+export function normalizeLegacyCourseType(value: string | null | undefined): string | null {
+  const trimmed = (value ?? "").trim().replace(/\s+/g, " ");
+  if (!trimmed) return null;
+  const preset = LEGACY_COURSE_TYPE_PRESETS.find((type) => type.toLowerCase() === trimmed.toLowerCase());
+  return preset ?? trimmed;
+}
+
 /** Result of `GET /certificates/:serial` — the public verification lookup. */
 export interface CertificateVerificationDto {
   valid: true;
@@ -107,6 +125,8 @@ export interface CertificateVerificationDto {
   uniqueId: string;
   /** Empty when a legacy certificate has none. */
   courseNumber: string;
+  /** Legacy certificates only, e.g. "Lead Auditor" or a custom type; null when it has none. */
+  courseType?: string | null;
   courseStartDate: string;
   courseEndDate: string;
   /** Last valid day (legacy certificates that carry one); null when it never expires. */
