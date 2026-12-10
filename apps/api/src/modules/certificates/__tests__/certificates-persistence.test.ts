@@ -2,7 +2,7 @@ import type { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../../../config/env";
-import { CertificatesService } from "../certificates.service";
+import { CertificatesService, isExpired, legacyCourseTitle } from "../certificates.service";
 import { CertificatesController } from "../certificates.controller";
 import type { CertificatesRepository } from "../certificates.repository";
 import type { CertificatePdfService } from "../certificate-pdf.service";
@@ -206,6 +206,36 @@ describe("CertificatesService persistence after progress changes", () => {
     expect(repository.findLegacyByUniqueId).not.toHaveBeenCalled();
     expect(result).toMatchObject({ legacy: true, serial: legacy.serial, uniqueId: legacy.uniqueId });
     expect(result.verificationUrl).toBe(`https://app.example/verify/${encodeURIComponent(legacy.serial)}`);
+  });
+
+  it("verifies a first-aid certificate by its course name, with no Unique ID, and reports expiry", async () => {
+    const legacy = {
+      serial: "GFA/G163/01",
+      uniqueId: null,
+      learnerName: "Example Learner",
+      courseName: "FIRST AID TRAINING",
+      standard: null,
+      courseNumber: null,
+      courseStartDate: new Date("2026-12-02T00:00:00.000Z"),
+      courseEndDate: new Date("2026-12-02T00:00:00.000Z"),
+      issuedAt: new Date("2026-12-02T00:00:00.000Z"),
+      expiresAt: new Date("2028-12-01T00:00:00.000Z"),
+    };
+    const { service } = makeService({ findLegacyBySerial: vi.fn().mockResolvedValue(legacy) });
+    const result = await service.verify(legacy.serial);
+    expect(result).toMatchObject({
+      legacy: true, courseTitle: "FIRST AID TRAINING", uniqueId: "", courseNumber: "", isoStandard: "",
+      expiresAt: "2028-12-01T00:00:00.000Z",
+    });
+  });
+
+  it("names legacy courses and works out expiry on the last valid day", () => {
+    expect(legacyCourseTitle({ courseName: null, standard: "ISO 9001:2015" })).toBe("Lead Auditor — ISO 9001:2015");
+    expect(legacyCourseTitle({ courseName: "FIRST AID TRAINING", standard: null })).toBe("FIRST AID TRAINING");
+    const lastDay = new Date("2028-12-01T00:00:00.000Z");
+    expect(isExpired(null)).toBe(false);
+    expect(isExpired(lastDay, new Date("2028-12-01T23:59:00.000Z"))).toBe(false);
+    expect(isExpired(lastDay, new Date("2028-12-02T00:00:00.000Z"))).toBe(true);
   });
 
   it("pdf renders for a retained certificate serial", async () => {

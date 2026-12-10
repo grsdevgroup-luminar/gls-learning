@@ -77,6 +77,71 @@ describe("legacy certificate import", () => {
   });
 });
 
+const firstAid = {
+  learnerName: "Example Learner",
+  courseName: "FIRST AID TRAINING",
+  serial: "GFA/G163/01",
+  courseStartDate: "2026-12-02",
+  courseEndDate: "2026-12-02",
+  issuedAt: "2026-12-02",
+  expiresAt: "2028-12-01",
+};
+
+describe("legacy certificates without a Unique ID or standard (e.g. first aid)", () => {
+  it("imports a course-name certificate with no Unique ID, standard or course number, keeping its expiry", async () => {
+    const { service, legacyCertificate } = setup();
+    expect(await service.preview({ rows: [firstAid] })).toMatchObject({ valid: 1, errors: [] });
+    await service.add(firstAid, "admin-1");
+    expect(legacyCertificate.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({
+      serial: "GFA/G163/01", courseName: "FIRST AID TRAINING",
+      uniqueId: null, standard: null, courseNumber: null,
+      courseStartDate: new Date("2026-12-02T00:00:00.000Z"),
+      expiresAt: new Date("2028-12-01T00:00:00.000Z"),
+    })] });
+  });
+
+  it("treats blank optional fields as empty, and lets several certificates share no Unique ID", async () => {
+    const { service, legacyCertificate } = setup();
+    const second = { ...firstAid, serial: "GFA/G163/02", uniqueId: "  ", courseNumber: "" };
+    expect(await service.preview({ rows: [firstAid, second] })).toMatchObject({ valid: 2, errors: [] });
+    await service.import({ rows: [firstAid, second] }, "admin-1");
+    const data = vi.mocked(legacyCertificate.createMany).mock.calls[0][0].data;
+    expect(data.map((item: { uniqueId: string | null }) => item.uniqueId)).toEqual([null, null]);
+  });
+
+  it("still rejects a Unique ID that another certificate uses", async () => {
+    const { service } = setup([{ uniqueId: "DUP-1", serial: "OTHER/1" }]);
+    const preview = await service.preview({ rows: [{ ...firstAid, uniqueId: "dup-1" }] });
+    expect(preview.errors[0].message).toContain("already exists");
+  });
+
+  it("needs a course name or a standard", async () => {
+    const { service } = setup();
+    const { courseName: _omit, ...noCourse } = firstAid;
+    const preview = await service.preview({ rows: [noCourse] });
+    expect(preview.errors[0].message).toContain("course name or a standard");
+  });
+
+  it("rejects an expiry date that isn't after the issue date", async () => {
+    const { service } = setup();
+    const preview = await service.preview({ rows: [{ ...firstAid, expiresAt: "2026-12-02" }] });
+    expect(preview.errors[0].message).toContain("must be after the issue date");
+    const invalid = await service.preview({ rows: [{ ...firstAid, expiresAt: "2028-02-30" }] });
+    expect(invalid.errors[0].message).toContain('Expiry date "2028-02-30" is invalid');
+  });
+
+  it("edits a certificate without a Unique ID, checking only its Certificate Number for clashes", async () => {
+    const { service, legacyCertificate } = setup();
+    await service.update("legacy-1", { ...firstAid, reason: "Corrected course details" }, "admin-1");
+    const where = vi.mocked(legacyCertificate.findFirst).mock.calls[0][0].where;
+    expect(where.OR).toHaveLength(2);
+    expect(JSON.stringify(where.OR)).toContain("GFA/G163/01");
+    expect(legacyCertificate.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ uniqueId: null, courseName: "FIRST AID TRAINING" }),
+    }));
+  });
+});
+
 describe("legacy certificate management", () => {
   it("lists one page at a time and clamps out-of-range pages", async () => {
     const { service, legacyCertificate } = setup();

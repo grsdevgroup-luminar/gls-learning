@@ -203,6 +203,36 @@
 @keyframes video-processing-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .video-processing-bar::after { animation: none; width: 100%; opacity: 0.35; } }
 
+/* Course loading screen (LearningSkeleton): a line loader whose glowing
+   segment sweeps across the track while it grows and shrinks, plus three
+   status lines that take turns in one spot. */
+.course-loader-bar { position: relative; height: 4px; width: 100%; overflow: hidden; border-radius: 9999px; background: color-mix(in oklab, var(--primary) 14%, transparent); }
+.course-loader-bar::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--primary) 30%, transparent), var(--primary));
+  box-shadow: 0 0 10px color-mix(in oklab, var(--primary) 60%, transparent);
+  animation: course-loader-sweep 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes course-loader-sweep {
+  0% { transform: translateX(-100%) scaleX(0.5); }
+  50% { transform: translateX(80%) scaleX(1); }
+  100% { transform: translateX(250%) scaleX(0.5); }
+}
+.course-loader-steps { display: grid; }
+.course-loader-steps > span { grid-area: 1 / 1; opacity: 0; animation: course-loader-step 7.5s infinite; }
+.course-loader-steps > span:nth-child(2) { animation-delay: 2.5s; }
+.course-loader-steps > span:nth-child(3) { animation-delay: 5s; }
+@keyframes course-loader-step {
+  0% { opacity: 0; transform: translateY(4px); }
+  5%, 28% { opacity: 1; transform: none; }
+  33%, 100% { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .course-loader-bar::after { animation: none; width: 100%; opacity: 0.45; box-shadow: none; }
+  .course-loader-steps > span { animation: none; }
+  .course-loader-steps > span:first-child { opacity: 1; }
+}
+
 @keyframes complete-pop {
   0% {
     transform: scale(0.4);
