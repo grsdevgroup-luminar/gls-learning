@@ -132,7 +132,7 @@ export function LearningSkeleton() {
       {/* Centred on the screen, not in the video box: the lesson sidebar
           pushes that box left of centre on desktop. */}
       <div className="pointer-events-none fixed inset-0 z-10 grid place-items-center">
-        <div className="w-64 rounded-2xl border bg-background/85 px-6 py-5 text-center shadow-sm backdrop-blur-sm">
+        <div className="w-64 text-center">
           <p className="text-sm font-semibold text-foreground">Preparing your course</p>
           <div className="course-loader-bar mt-3.5" aria-hidden="true" />
           {/* Status lines take turns (CSS only, so it also runs in loading.tsx). */}

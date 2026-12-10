@@ -912,7 +912,7 @@ model LegacyCertificate {
   uniqueId          String?   @unique
   learnerName       String
   /// Printed course name, e.g. "FIRST AID TRAINING". When empty, the course is
-  /// shown as "Lead Auditor — {standard}" (the original legacy certificates).
+  /// shown as the standard (the original legacy certificates).
   courseName        String?
   standard          String?
   courseNumber      String?

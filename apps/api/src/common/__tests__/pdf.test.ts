@@ -140,7 +140,7 @@ describe("receiptPdf", () => {
       subtotalCents: 10_000,
       items: [{ title: "Advanced TypeScript", priceCents: 10_000, refundedCents: 10_000 }],
     }));
-    expect(pdf).toContain("Refunded to store credit (access revoked)");
+    expect(pdf).toContain("course access removed");
     expect(pdf).toContain("USD 0.00"); // net paid
   });
 });

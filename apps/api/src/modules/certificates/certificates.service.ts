@@ -101,10 +101,10 @@ export class CertificatesService {
 }
 
 /** Course line for a legacy certificate: its printed course name, or the
- *  original ISO "Lead Auditor — {standard}" form when it has none. */
+ *  standard when it has none. No "Lead Auditor" prefix: not every course was one. */
 export function legacyCourseTitle(legacy: { courseName: string | null; standard: string | null }): string {
   if (legacy.courseName) return legacy.courseName;
-  return legacy.standard ? `Lead Auditor — ${legacy.standard}` : "Certificate";
+  return legacy.standard || "Certificate";
 }
 
 /** Expired once the last valid day (a UTC date) is over. */

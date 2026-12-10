@@ -230,7 +230,8 @@ describe("CertificatesService persistence after progress changes", () => {
   });
 
   it("names legacy courses and works out expiry on the last valid day", () => {
-    expect(legacyCourseTitle({ courseName: null, standard: "ISO 9001:2015" })).toBe("Lead Auditor — ISO 9001:2015");
+    expect(legacyCourseTitle({ courseName: null, standard: "ISO 9001:2015" })).toBe("ISO 9001:2015");
+    expect(legacyCourseTitle({ courseName: null, standard: null })).toBe("Certificate");
     expect(legacyCourseTitle({ courseName: "FIRST AID TRAINING", standard: null })).toBe("FIRST AID TRAINING");
     const lastDay = new Date("2028-12-01T00:00:00.000Z");
     expect(isExpired(null)).toBe(false);
