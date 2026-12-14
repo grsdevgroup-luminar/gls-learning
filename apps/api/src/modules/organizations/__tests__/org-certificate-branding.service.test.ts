@@ -11,7 +11,11 @@ const orgAdmin: RequestUser = { id: "org_admin_1", email: "o@acme.io", role: "OR
 const input: OrgCertificateBrandingInput = {
   fontPreset: "elegant",
   alignment: "center",
+  logoAlignment: "right",
+  signatureAlignment: "center",
+  footerAlignment: "right",
   accentColor: "#1f3a93",
+  textColor: "#222222",
   paperColor: "#fbf7ee",
   border: "simple",
   watermark: "logo",
@@ -53,12 +57,13 @@ describe("OrgCertificateBrandingSchema style presets", () => {
   const base = { ...input };
   it("defaults the style for older clients that don't send it", () => {
     const {
-      fontPreset: _f, alignment: _a, accentColor: _c, paperColor: _p, border: _b, watermark: _w, watermarkImage: _i,
-      ...legacy
+      fontPreset: _f, alignment: _a, logoAlignment: _l, signatureAlignment: _s, footerAlignment: _o, accentColor: _c, textColor: _t, paperColor: _p,
+      border: _b, watermark: _w, watermarkImage: _i, ...legacy
     } = base;
     expect(OrgCertificateBrandingSchema.parse(legacy)).toMatchObject({
-      fontPreset: "classic", alignment: "left", accentColor: "#303030", paperColor: "#e9e9e9", border: "double",
-      watermark: "grs", watermarkImage: "",
+      fontPreset: "classic", alignment: "left", logoAlignment: "center", signatureAlignment: "left", footerAlignment: "left",
+      accentColor: "#303030", textColor: "#303030", paperColor: "#e9e9e9", border: "double", watermark: "none",
+      watermarkImage: "",
     });
   });
   it("rejects accent colours too light to read on the paper", () => {
@@ -87,6 +92,28 @@ describe("OrgCertificateBrandingSchema style presets", () => {
     const { logo: _l, signature: _s, ...withoutImages } = base;
     expect(OrgCertificateBrandingSchema.parse(withoutImages)).toMatchObject({ logo: "", signature: "" });
     expect(OrgCertificateBrandingSchema.safeParse({ ...base, logo: "not-an-image" }).success).toBe(false);
+  });
+  it("treats address, phone and email as optional, but still checks an email that is given", () => {
+    const { address: _a, phone: _p, email: _e, ...noContact } = base;
+    expect(OrgCertificateBrandingSchema.parse(noContact)).toMatchObject({ address: "", phone: "", email: "" });
+    expect(OrgCertificateBrandingSchema.parse({ ...base, address: " ", email: "" })).toMatchObject({ address: "", email: "" });
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, email: "not-an-email" }).success).toBe(false);
+  });
+  it("checks the text colour against the page colour, like the accent", () => {
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, textColor: "#f5d76e" }).success).toBe(false);
+    expect(OrgCertificateBrandingSchema.parse({ ...base, textColor: "#0F5132" }).textColor).toBe("#0f5132");
+  });
+  it("no longer accepts the GRS watermark on organization certificates", () => {
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, watermark: "grs" }).success).toBe(false);
+  });
+  it("positions the logo and signature separately: left, center or right", () => {
+    for (const p of ["left", "center", "right"]) {
+      expect(OrgCertificateBrandingSchema.parse({ ...base, logoAlignment: p, signatureAlignment: p, footerAlignment: p }))
+        .toMatchObject({ logoAlignment: p, signatureAlignment: p, footerAlignment: p });
+    }
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, logoAlignment: "top" }).success).toBe(false);
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, signatureAlignment: "middle" }).success).toBe(false);
+    expect(OrgCertificateBrandingSchema.safeParse({ ...base, footerAlignment: "bottom" }).success).toBe(false);
   });
   it("requires an image for a custom watermark and drops it otherwise", () => {
     expect(OrgCertificateBrandingSchema.safeParse({ ...base, watermark: "custom", watermarkImage: "" }).success).toBe(false);
@@ -151,11 +178,15 @@ describe("OrgCertificateBrandingService", () => {
 
   it("narrows unknown stored presets back to defaults", async () => {
     mocks.prisma.orgCertificateBranding.findFirst.mockResolvedValue({
-      id: "brand_0", ...input, fontPreset: "comic-sans", alignment: "diagonal", border: "wavy", watermark: "??",
+      id: "brand_0", ...input, fontPreset: "comic-sans", alignment: "diagonal", border: "wavy", watermark: "grs",
+      logoAlignment: "up", signatureAlignment: "down", footerAlignment: "sideways",
       createdAt: new Date("2026-12-01T00:00:00Z"),
     });
     const res = await svc().get(orgAdmin, "acme");
-    expect(res.current).toMatchObject({ fontPreset: "classic", alignment: "left", border: "double", watermark: "grs" });
+    expect(res.current).toMatchObject({
+      fontPreset: "classic", alignment: "left", border: "double", watermark: "none",
+      logoAlignment: "center", signatureAlignment: "left", footerAlignment: "left",
+    });
   });
 
   it("fails the save when the audit write fails", async () => {

@@ -1562,7 +1562,13 @@ model OrgCertificateBranding {
   /// Small data: URLs (PNG/JPEG/WebP), like course thumbnails — always
   /// loadable by the PDF renderer, no external storage to expire.
   logo           String
+  /// Logo position across the top: left | center | right
+  logoAlignment  String   @default("center")
   signature      String
+  /// Signature, signatory name and designation: left | center | right
+  signatureAlignment String @default("left")
+  /// "Issued by" footer: left | center | right
+  footerAlignment String  @default("left")
   signatoryName  String
   signatoryTitle String
   address        String
@@ -1576,6 +1582,8 @@ model OrgCertificateBranding {
   alignment      String   @default("left")
   /// Heading, learner name and course title colour (#rrggbb, contrast-checked).
   accentColor    String   @default("#303030")
+  /// Smaller details (everything but heading, name, title and frame), contrast-checked.
+  textColor      String   @default("#303030")
   /// Page colour (#rrggbb, kept light enough for the body text).
   paperColor     String   @default("#e9e9e9")
   /// Frame in the accent colour: double | simple | none

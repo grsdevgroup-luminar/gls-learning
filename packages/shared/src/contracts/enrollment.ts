@@ -7,6 +7,12 @@ import type { CourseSummaryDto } from "./catalog.js";
 export interface CertificateIssuerDto {
   name: string;
   logo: string;
+  /** left | center | right, separate from the text alignment. */
+  logoAlignment: string;
+  /** Signature, name and designation: left | center | right. */
+  signatureAlignment: string;
+  /** "Issued by" footer: left | center | right. */
+  footerAlignment: string;
   signature: string;
   signatoryName: string;
   signatoryTitle: string;
@@ -18,6 +24,8 @@ export interface CertificateIssuerDto {
   fontPreset: string;
   alignment: string;
   accentColor: string;
+  /** Smaller details (intro, details, certified-by line, signatory, footer). */
+  textColor: string;
   paperColor: string;
   border: string;
   watermark: string;
