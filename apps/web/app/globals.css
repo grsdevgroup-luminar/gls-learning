@@ -106,50 +106,57 @@
 .certificate-template__footer span:last-child { font-size: 3.35mm; }
 .certificate-template__footer-verify a { color: #5b2bd6; text-decoration: underline; }
 /* Organization-branded certificates (courses owned by an organization). */
-/* Header "GRS | Org logo": equal side columns keep the divider exactly on
-   the page centre (105mm), with both logos the same 7mm from it. */
-.certificate-template__org-header { position: absolute; z-index: 2; top: 12mm; left: 15mm; width: 180mm; height: 27.2mm; display: grid; grid-template-columns: minmax(0, 1fr) 0.7mm minmax(0, 1fr); column-gap: 7mm; align-items: center; }
-/* The cut-out keeps a 1.6mm feathered paper margin; pull it back so the
-   visible logo edge sits on the 7mm gap. */
-.certificate-template__org-header-grs { justify-self: end; height: 25.9mm; width: auto; margin-right: -1.6mm; }
-.certificate-template__org-header-divider { width: 0.7mm; height: 100%; border-radius: 0.35mm; background: #632ae0; }
-.certificate-template__org-header-logo { justify-self: start; display: flex; align-items: center; width: 100%; height: 22.7mm; }
-.certificate-template__org-header-logo img { max-width: 100%; max-height: 100%; object-fit: contain; object-position: left center; }
-.certificate-template__org-header--solo { grid-template-columns: 1fr; }
-.certificate-template__org-header--solo .certificate-template__org-header-grs { justify-self: center; margin-right: 0; }
+/* Header: the organization's logo only (no GRS logo), in a 180x40mm band
+   inside the frame (ends 52mm, clear of the heading at 61.6mm), at its own
+   position (left, centre or right). */
+.certificate-template__org-header { position: absolute; z-index: 2; top: 12mm; left: 15mm; width: 180mm; height: 40mm; display: flex; align-items: center; justify-content: center; }
+.certificate-template__org-header--left { justify-content: flex-start; }
+.certificate-template__org-header--right { justify-content: flex-end; }
+.certificate-template__org-header img { display: block; max-width: 120mm; max-height: 38mm; width: auto; height: auto; object-fit: contain; }
 /* Signatory: signature box 85x28mm (uploads are trimmed to their ink), then
    name and title. 224mm + 28 + 1 + 2 lines (11.2) ends ~264mm, above the
-   footer (266mm); content above ends by ~214mm. */
-.certificate-template__org-signatory { position: absolute; z-index: 2; top: 224mm; left: 15mm; width: 90mm; color: #111; font-size: 3.9mm; line-height: 1.3; }
+   footer (266mm); content above ends by ~214mm. Left, centre or right in
+   the same 180mm band as the logo, set separately from the text. */
+.certificate-template__org-signatory { position: absolute; z-index: 2; top: 224mm; left: 15mm; width: 90mm; color: var(--cert-text, #111); font-size: var(--cert-small-text, 4.6mm); line-height: 1.3; }
+.certificate-template__org-signatory--center { left: 60mm; text-align: center; }
+.certificate-template__org-signatory--right { left: 105mm; text-align: right; }
 .certificate-template__org-signatory img { display: block; max-width: 85mm; height: 28mm; object-fit: contain; object-position: left bottom; margin-bottom: 1mm; }
+.certificate-template__org-signatory--center img { margin-left: auto; margin-right: auto; object-position: center bottom; }
+.certificate-template__org-signatory--right img { margin-left: auto; object-position: right bottom; }
 .certificate-template__org-signature-space { height: 29mm; }
-.certificate-template__org-signatory span { font-size: 4.3mm; font-weight: 700; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.certificate-template__org-signatory span { font-size: inherit; font-weight: 700; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Org certificates: certification line sits after the Issue Date. Worst case
    (3-line title + 3-line line) ends ~214mm, clear of the signature at 229mm. */
 .certificate-template--org .certificate-template__certification { margin: 5mm 0 0; }
 /* Org certificates: the chosen page colour, and the chosen typeface on every
    line (the GRS certificate keeps its Arial footer). */
-.certificate-template--org { background: var(--cert-paper, #e9e9e9); font-variant-numeric: lining-nums; }
-/* Montserrat runs ~24% wider: smaller body lines keep them on one line. */
-.certificate-template--font-modern .certificate-template__intro,
-.certificate-template--font-modern .certificate-template__completion,
-.certificate-template--font-modern .certificate-template__certification,
-.certificate-template--font-modern .certificate-template__metadata-item { font-size: 4.45mm; }
+.certificate-template--org { --cert-small-text: 4.6mm; background: var(--cert-paper, #e9e9e9); font-variant-numeric: lining-nums; }
+/* Org certificates: two colours. The accent is on the heading, learner's
+   name, course title and frame; the text colour on every other line. One
+   size for all body text (intro, completion, details, certified-by line,
+   signatory). */
+.certificate-template--org .certificate-template__content { color: var(--cert-text, #303030); }
+.certificate-template--org .certificate-template__intro,
+.certificate-template--org .certificate-template__completion,
+.certificate-template--org .certificate-template__certification,
+.certificate-template--org .certificate-template__metadata-item { font-size: var(--cert-small-text); }
+/* Montserrat runs ~24% wider: one smaller size keeps its lines on one line. */
+.certificate-template--org.certificate-template--font-modern { --cert-small-text: 4.3mm; }
 .certificate-template--font-modern .certificate-template__footer { font-size: 3.1mm; }
-.certificate-template--font-modern .certificate-template__footer span:last-child { font-size: 3.05mm; }
-.certificate-template--org .certificate-template__footer { font-family: var(--cert-body-font, Arial, sans-serif); }
+/* Org footer: the text colour, and every line the same size. */
+.certificate-template--org .certificate-template__footer { font-family: var(--cert-body-font, Arial, sans-serif); color: var(--cert-text, #111); }
+.certificate-template--org .certificate-template__footer span:last-child { font-size: inherit; }
+.certificate-template--org .certificate-template__footer-contact strong { color: inherit; }
 /* Footer (5 lines) and QR moved up so both clear the frame: signatory ends
    ~263mm, footer 266–287mm, QR 265.5–286.5mm, inner frame line ~290mm. */
 .certificate-template--org .certificate-template__footer { top: 266mm; }
-.certificate-template--org .certificate-template__qr { top: 265.5mm; width: 21mm; height: 21mm; }
 /* Frame in the accent colour, under the watermark and text. */
 .certificate-template__frame { position: absolute; z-index: 1; box-sizing: border-box; pointer-events: none; }
 .certificate-template__frame--double { inset: 5mm; border: 0.7mm solid var(--cert-accent, #303030); }
 .certificate-template__frame--double::after { content: ""; position: absolute; inset: 1.1mm; border: 0.25mm solid var(--cert-accent, #303030); }
 .certificate-template__frame--simple { inset: 6mm; border: 0.4mm solid var(--cert-accent, #303030); }
-/* Watermark layer (above the paper, below the text). "grs" is the full-page
-   transparent "R"; logo/custom images are faded into the middle of the page. */
-.certificate-template__watermark-full { position: absolute; inset: 0; z-index: 1; width: 210mm; height: 297mm; display: block; }
+/* Watermark layer (above the paper, below the text): the organization's
+   logo or a custom image, faded into the middle of the page. */
 .certificate-template__watermark-mark { position: absolute; z-index: 1; left: 30mm; top: 95mm; width: 150mm; height: 150mm; object-fit: contain; opacity: 0.12; }
 .certificate-template__watermark-mark--logo { opacity: 0.08; filter: grayscale(1); }
 /* Centered layout: every text block spans the same 174mm column centred on
@@ -164,8 +171,12 @@
 .certificate-template--center .certificate-template__metadata-item { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6mm; }
 .certificate-template--center .certificate-template__metadata-item span { text-align: right; }
 .certificate-template--center .certificate-template__metadata-item strong { text-align: left; }
-/* Keep long org footer lines clear of the QR code. */
-.certificate-template--org .certificate-template__footer span { max-width: 150mm; overflow: hidden; text-overflow: ellipsis; }
+/* Org "Issued by" footer: no QR code, so it spans the same 180mm band as the
+   logo and signature, placed left, centre or right; long lines are cut off. */
+.certificate-template--org .certificate-template__footer { width: 180mm; }
+.certificate-template--org .certificate-template__footer span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.certificate-template__footer--center { text-align: center; }
+.certificate-template__footer--right { text-align: right; }
 .certificate-template__content { position: absolute; inset: 0; z-index: 2; text-align: left; }
 .certificate-template h1 { position: absolute; top: 61.6mm; left: 18mm; margin: 0; color: var(--cert-accent, #303030); font-family: var(--cert-heading-font, "Times New Roman", serif); font-size: 9.86mm; font-weight: 400; line-height: 1; white-space: nowrap; }
 .certificate-template h1 span { font-weight: 700; }

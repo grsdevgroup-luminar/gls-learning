@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import type { Prisma } from "@prisma/client";
 import {
   CERTIFICATE_ALIGNMENTS,
+  CERTIFICATE_POSITIONS,
   CERTIFICATE_BORDERS,
   CERTIFICATE_FONT_PRESETS,
   CERTIFICATE_WATERMARKS,
@@ -16,7 +17,10 @@ const BRANDING_SELECT = {
   id: true,
   issuerName: true,
   logo: true,
+  logoAlignment: true,
   signature: true,
+  signatureAlignment: true,
+  footerAlignment: true,
   signatoryName: true,
   signatoryTitle: true,
   address: true,
@@ -26,6 +30,7 @@ const BRANDING_SELECT = {
   fontPreset: true,
   alignment: true,
   accentColor: true,
+  textColor: true,
   paperColor: true,
   border: true,
   watermark: true,
@@ -44,8 +49,12 @@ function toCurrent(row: BrandingRow): NonNullable<OrgCertificateBrandingStateDto
     ...row,
     fontPreset: pick(CERTIFICATE_FONT_PRESETS, row.fontPreset, "classic"),
     alignment: pick(CERTIFICATE_ALIGNMENTS, row.alignment, "left"),
+    logoAlignment: pick(CERTIFICATE_POSITIONS, row.logoAlignment, "center"),
+    signatureAlignment: pick(CERTIFICATE_POSITIONS, row.signatureAlignment, "left"),
+    footerAlignment: pick(CERTIFICATE_POSITIONS, row.footerAlignment, "left"),
     border: pick(CERTIFICATE_BORDERS, row.border, "double"),
-    watermark: pick(CERTIFICATE_WATERMARKS, row.watermark, "grs"),
+    // Older versions saved with the retired GRS "R" watermark read as none.
+    watermark: pick(CERTIFICATE_WATERMARKS, row.watermark, "none"),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -99,7 +108,11 @@ export class OrgCertificateBrandingService {
             website: input.website,
             fontPreset: input.fontPreset,
             alignment: input.alignment,
+            logoAlignment: input.logoAlignment,
+            signatureAlignment: input.signatureAlignment,
+            footerAlignment: input.footerAlignment,
             accentColor: input.accentColor,
+            textColor: input.textColor,
             paperColor: input.paperColor,
             border: input.border,
             watermark: input.watermark,

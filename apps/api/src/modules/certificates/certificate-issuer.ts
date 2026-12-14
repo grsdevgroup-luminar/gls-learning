@@ -5,7 +5,10 @@ export const ISSUER_BRANDING_SELECT = {
   select: {
     issuerName: true,
     logo: true,
+    logoAlignment: true,
     signature: true,
+    signatureAlignment: true,
+    footerAlignment: true,
     signatoryName: true,
     signatoryTitle: true,
     address: true,
@@ -15,6 +18,7 @@ export const ISSUER_BRANDING_SELECT = {
     fontPreset: true,
     alignment: true,
     accentColor: true,
+    textColor: true,
     paperColor: true,
     border: true,
     watermark: true,
@@ -25,7 +29,10 @@ export const ISSUER_BRANDING_SELECT = {
 type BrandingRow = {
   issuerName: string;
   logo: string;
+  logoAlignment: string;
   signature: string;
+  signatureAlignment: string;
+  footerAlignment: string;
   signatoryName: string;
   signatoryTitle: string;
   address: string;
@@ -35,6 +42,7 @@ type BrandingRow = {
   fontPreset: string;
   alignment: string;
   accentColor: string;
+  textColor: string;
   paperColor: string;
   border: string;
   watermark: string;
