@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   CERTIFICATE_BRANDING_LIMITS,
   CERTIFICATE_DEFAULT_ACCENT,
+  CERTIFICATE_DEFAULT_TEXT,
   CERTIFICATE_DEFAULT_PAPER,
   CERTIFICATE_MIN_ACCENT_CONTRAST,
   CERTIFICATE_MIN_PAPER_CONTRAST,
@@ -15,6 +16,7 @@ import {
   type CertificateAlignment,
   type CertificateBorder,
   type CertificateFontPreset,
+  type CertificatePosition,
   type CertificateWatermark,
   OrgCertificateBrandingSchema,
   type OrgCertificateBrandingInput,
@@ -43,10 +45,14 @@ const EMPTY: OrgCertificateBrandingInput = {
   website: "",
   fontPreset: "classic",
   alignment: "left",
+  logoAlignment: "center",
+  signatureAlignment: "left",
+  footerAlignment: "left",
   accentColor: CERTIFICATE_DEFAULT_ACCENT,
+  textColor: CERTIFICATE_DEFAULT_TEXT,
   paperColor: CERTIFICATE_DEFAULT_PAPER,
   border: "double",
-  watermark: "grs",
+  watermark: "none",
   watermarkImage: "",
 };
 
@@ -64,6 +70,12 @@ const ALIGN_OPTIONS: { value: CertificateAlignment; label: string }[] = [
   { value: "center", label: "Centered" },
 ];
 
+const POSITION_OPTIONS: { value: CertificatePosition; label: string }[] = [
+  { value: "left", label: "Left" },
+  { value: "center", label: "Centre" },
+  { value: "right", label: "Right" },
+];
+
 const BORDER_OPTIONS: { value: CertificateBorder; label: string; hint: string }[] = [
   { value: "double", label: "Double", hint: "Two lines" },
   { value: "simple", label: "Simple", hint: "One fine line" },
@@ -71,7 +83,6 @@ const BORDER_OPTIONS: { value: CertificateBorder; label: string; hint: string }[
 ];
 
 const WATERMARK_OPTIONS: { value: CertificateWatermark; label: string; hint: string }[] = [
-  { value: "grs", label: "GRS “R”", hint: "The standard GRS watermark" },
   { value: "logo", label: "Our logo", hint: "Your logo, faded" },
   { value: "custom", label: "Custom image", hint: "Upload a watermark" },
   { value: "none", label: "None", hint: "Plain paper" },
@@ -88,9 +99,9 @@ const TEXT_FIELDS: { key: TextField; label: string; placeholder: string; optiona
   { key: "issuerName", label: "Organization name", placeholder: "Acme Safety Institute" },
   { key: "signatoryName", label: "Signatory name", placeholder: "Jane Doe" },
   { key: "signatoryTitle", label: "Signatory title", placeholder: "Head of Training" },
-  { key: "address", label: "Address", placeholder: "Level 2, 10 Example Street, City, Country" },
+  { key: "address", label: "Address", placeholder: "Level 2, 10 Example Street, City, Country", optional: true },
   { key: "phone", label: "Phone", placeholder: "+61 1300 000 000", optional: true },
-  { key: "email", label: "Email", placeholder: "training@example.com" },
+  { key: "email", label: "Email", placeholder: "training@example.com", optional: true },
   { key: "website", label: "Website", placeholder: "example.com", optional: true },
 ];
 
@@ -104,7 +115,7 @@ export default function OrgCertificatesClient() {
 
   if (isLoading || !data) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 p-6 md:p-8">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-96 w-full" />
       </div>
@@ -113,15 +124,17 @@ export default function OrgCertificatesClient() {
 
   if (!data.enabled) {
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-          <Lock className="h-8 w-8 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Custom certificates aren&apos;t enabled</h1>
-          <p className="max-w-md text-sm text-muted-foreground">
-            Contact GRS Learning to issue certificates with your organization&apos;s logo and details.
-          </p>
-        </CardContent>
-      </Card>
+      <div className="p-6 md:p-8">
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+            <Lock className="h-8 w-8 text-muted-foreground" />
+            <h1 className="text-lg font-semibold">Custom certificates aren&apos;t enabled</h1>
+            <p className="max-w-md text-sm text-muted-foreground">
+              Contact GRS Learning to issue certificates with your organization&apos;s logo and details.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
@@ -168,19 +181,20 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-6 md:p-8">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Award className="h-6 w-6" /> Certificate branding
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Certificates for your organization&apos;s own courses show this logo, signatory and contact
-          details. Every certificate stays verifiable at grslearning.com/verify. Changes apply to
+          details, with no GRS Learning logo, watermark, link or QR code. Changes apply to
           certificates issued after you save; earlier certificates keep the branding they were issued with.
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
           The &ldquo;certified by &hellip; for Training of &hellip;&rdquo; line comes from each course&apos;s
-          Certificate fields in the course builder, so it can differ per course.
+          Certificate fields in the course builder. New courses start with your organization&apos;s name as
+          &ldquo;Certified by&rdquo;; change it if a course is accredited by another body.
         </p>
         {!state.current && (
           <p className="mt-2 text-sm text-warning">
@@ -199,7 +213,7 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
               <ImageField
                 id="cert-logo"
                 label="Logo"
-                hint="Optional. Transparent PNG or SVG works best; empty margins are trimmed."
+                hint="Optional. A transparent PNG or SVG works best."
                 value={form.logo}
                 error={errors.logo}
                 onChange={(v) => set("logo", v)}
@@ -207,13 +221,25 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
               <ImageField
                 id="cert-signature"
                 label="Signature"
-                hint="Optional. Sign on white paper or upload a transparent image; the white background and margins are removed."
+                hint="Optional. Sign on white paper or use a transparent image."
                 removeWhite
                 value={form.signature}
                 error={errors.signature}
                 onChange={(v) => set("signature", v)}
               />
             </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <ChoiceGroup label="Logo position" value={form.logoAlignment} onChange={(v) => set("logoAlignment", v)} columns={3}>
+                {POSITION_OPTIONS.map((o) => ({ value: o.value, content: <span className="text-sm">{o.label}</span> }))}
+              </ChoiceGroup>
+              <ChoiceGroup label="Signature position" value={form.signatureAlignment} onChange={(v) => set("signatureAlignment", v)} columns={3}>
+                {POSITION_OPTIONS.map((o) => ({ value: o.value, content: <span className="text-sm">{o.label}</span> }))}
+              </ChoiceGroup>
+              <ChoiceGroup label="Footer position" value={form.footerAlignment} onChange={(v) => set("footerAlignment", v)} columns={3}>
+                {POSITION_OPTIONS.map((o) => ({ value: o.value, content: <span className="text-sm">{o.label}</span> }))}
+              </ChoiceGroup>
+            </div>
+
             {TEXT_FIELDS.map((f) => (
               <div key={f.key} className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -275,7 +301,7 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
               <ColourField
                 id="cert-accent"
                 label="Accent colour"
-                hint="Used for the heading, the learner's name, the course title and the frame."
+                hint="The heading, the learner's name, the course title and the frame."
                 value={form.accentColor}
                 swatches={ACCENT_SWATCHES}
                 fallback={CERTIFICATE_DEFAULT_ACCENT}
@@ -292,6 +318,26 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
                 onChange={(v) => set("accentColor", v)}
               />
 
+              <ColourField
+                id="cert-text"
+                label="Text colour"
+                hint="All other details: the intro lines, certificate details, signatory and footer."
+                value={form.textColor}
+                swatches={ACCENT_SWATCHES}
+                fallback={CERTIFICATE_DEFAULT_TEXT}
+                error={errors.textColor}
+                problem={
+                  isHex(form.textColor) &&
+                  certificateAccentContrast(
+                    form.textColor,
+                    isHex(form.paperColor) ? form.paperColor : CERTIFICATE_DEFAULT_PAPER,
+                  ) < CERTIFICATE_MIN_ACCENT_CONTRAST
+                    ? "That text colour is too light to read on this page colour. Pick a darker one."
+                    : null
+                }
+                onChange={(v) => set("textColor", v)}
+              />
+
               <ChoiceGroup label="Frame" value={form.border} onChange={(v) => set("border", v)} columns={3}>
                 {BORDER_OPTIONS.map((o) => ({
                   value: o.value,
@@ -304,7 +350,7 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
                 }))}
               </ChoiceGroup>
 
-              <ChoiceGroup label="Watermark" value={form.watermark} onChange={(v) => set("watermark", v)} columns={4}>
+              <ChoiceGroup label="Watermark" value={form.watermark} onChange={(v) => set("watermark", v)} columns={3}>
                 {WATERMARK_OPTIONS.map((o) => ({
                   value: o.value,
                   content: (
@@ -504,14 +550,14 @@ function ImageField({
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="grid h-28 w-full place-items-center rounded-lg border border-dashed bg-[#efefef] p-2 transition hover:border-primary"
+        className="flex h-44 w-full items-center justify-center overflow-hidden rounded-lg border border-dashed bg-[#efefef] p-3 transition hover:border-primary"
         aria-describedby={`${id}-hint`}
       >
         {busy ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : value ? (
           // eslint-disable-next-line @next/next/no-img-element -- data URL preview
-          <img src={value} alt={`${label} preview`} className="max-h-24 max-w-full object-contain" />
+          <img src={value} alt={`${label} preview`} className="h-full w-full object-contain" />
         ) : (
           <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
             <ImageUp className="h-5 w-5" /> Upload {label.toLowerCase()}
@@ -526,25 +572,23 @@ function ImageField({
         className="sr-only"
         onChange={(e) => void pick(e.target.files?.[0])}
       />
-      <div className="flex items-start justify-between gap-2">
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>
-        {value && !busy && (
-          <div className="flex shrink-0 gap-1">
-            <Button type="button" variant="ghost" size="sm" onClick={() => inputRef.current?.click()}>
-              Replace
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              onClick={() => onChange("")}
-            >
-              <Trash2 /> Remove
-            </Button>
-          </div>
-        )}
-      </div>
+      {value && !busy && (
+        <div className="flex gap-1">
+          <Button type="button" variant="ghost" size="sm" onClick={() => inputRef.current?.click()}>
+            Replace
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:text-destructive"
+            onClick={() => onChange("")}
+          >
+            <Trash2 /> Remove
+          </Button>
+        </div>
+      )}
+      <p id={`${id}-hint`} className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
@@ -574,7 +618,7 @@ function BrandingPreview({ branding }: { branding: OrgCertificateBrandingInput }
         data={{
           studentName: "Sample Learner",
           courseName: "Your Course Title",
-          certificateNumber: "GRS-XXXX-XXXX",
+          certificateNumber: "CERT-XXXXXXXXXXXX",
           uniqueId: "XXXXXXXX",
           courseNumber: "C-0000",
           courseStartDate: "01/01/2027",
@@ -587,17 +631,21 @@ function BrandingPreview({ branding }: { branding: OrgCertificateBrandingInput }
           issuer: {
             name: branding.issuerName || "Organization name",
             logo: branding.logo,
+            logoAlignment: branding.logoAlignment,
             signature: branding.signature,
+            signatureAlignment: branding.signatureAlignment,
+            footerAlignment: branding.footerAlignment,
             signatoryName: branding.signatoryName || "Signatory name",
             signatoryTitle: branding.signatoryTitle || "Signatory title",
-            address: branding.address || "Address",
+            address: branding.address,
             phone: branding.phone,
-            email: branding.email || "email@example.com",
+            email: branding.email,
             website: branding.website,
             fontPreset: branding.fontPreset,
             alignment: branding.alignment,
             // Preview the last readable colour while an invalid one is typed.
             accentColor: isHex(branding.accentColor) ? branding.accentColor : CERTIFICATE_DEFAULT_ACCENT,
+            textColor: isHex(branding.textColor) ? branding.textColor : CERTIFICATE_DEFAULT_TEXT,
             paperColor: isHex(branding.paperColor) ? branding.paperColor : CERTIFICATE_DEFAULT_PAPER,
             border: branding.border,
             watermark: branding.watermark,

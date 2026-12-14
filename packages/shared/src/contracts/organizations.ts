@@ -58,13 +58,21 @@ export const CERTIFICATE_FONT_PRESETS = ["classic", "modern", "elegant", "formal
 export type CertificateFontPreset = (typeof CERTIFICATE_FONT_PRESETS)[number];
 export const CERTIFICATE_ALIGNMENTS = ["left", "center"] as const;
 export type CertificateAlignment = (typeof CERTIFICATE_ALIGNMENTS)[number];
-/** grs = the GRS "R"; logo = the organization's own logo, faded. */
-export const CERTIFICATE_WATERMARKS = ["grs", "none", "logo", "custom"] as const;
+/** Horizontal position of the logo, the signature block and the "Issued by"
+ *  footer, each set separately from the text alignment. */
+export const CERTIFICATE_POSITIONS = ["left", "center", "right"] as const;
+export type CertificatePosition = (typeof CERTIFICATE_POSITIONS)[number];
+/** Organization certificates carry no GRS branding: logo = the organization's
+ *  own logo, faded; custom = an uploaded image. */
+export const CERTIFICATE_WATERMARKS = ["none", "logo", "custom"] as const;
 export type CertificateWatermark = (typeof CERTIFICATE_WATERMARKS)[number];
 /** Frame drawn in the accent colour around the page. */
 export const CERTIFICATE_BORDERS = ["double", "simple", "none"] as const;
 export type CertificateBorder = (typeof CERTIFICATE_BORDERS)[number];
 export const CERTIFICATE_DEFAULT_ACCENT = "#303030";
+/** Colour of the smaller details (everything but the heading, learner's
+ *  name, course title and frame). Same contrast rule as the accent. */
+export const CERTIFICATE_DEFAULT_TEXT = "#303030";
 /** Page colour; the GRS certificate's paper by default. */
 export const CERTIFICATE_DEFAULT_PAPER = "#e9e9e9";
 export const CERTIFICATE_MIN_ACCENT_CONTRAST = 4.5;
@@ -105,15 +113,21 @@ const hexColour = z
 
 export const OrgCertificateBrandingSchema = z.object({
   issuerName: z.string().trim().min(2, "Organization name is required.").max(CERTIFICATE_BRANDING_LIMITS.issuerName),
-  // Optional: without a logo the header shows GRS alone; without a signature
+  // Optional: without a logo the header is left empty; without a signature
   // a blank space is left above the signatory's name for signing.
   logo: z.union([z.literal(""), certificateImage("Logo")]).default(""),
+  logoAlignment: z.enum(CERTIFICATE_POSITIONS).default("center"),
+  /** Signature, signatory name and designation. */
+  signatureAlignment: z.enum(CERTIFICATE_POSITIONS).default("left"),
+  /** "Issued by" footer: organization name, address and contact line. */
+  footerAlignment: z.enum(CERTIFICATE_POSITIONS).default("left"),
   signature: z.union([z.literal(""), certificateImage("Signature")]).default(""),
   signatoryName: z.string().trim().min(2, "Signatory name is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryName),
   signatoryTitle: z.string().trim().min(2, "Signatory title is required.").max(CERTIFICATE_BRANDING_LIMITS.signatoryTitle),
-  address: z.string().trim().min(5, "Address is required.").max(CERTIFICATE_BRANDING_LIMITS.address),
+  // Optional: a blank address, phone or email is left off the footer.
+  address: z.string().trim().max(CERTIFICATE_BRANDING_LIMITS.address).default(""),
   phone: z.string().trim().max(CERTIFICATE_BRANDING_LIMITS.phone).default(""),
-  email: z.string().trim().email("Enter a valid email.").max(CERTIFICATE_BRANDING_LIMITS.email),
+  email: z.union([z.literal(""), z.string().trim().email("Enter a valid email.").max(CERTIFICATE_BRANDING_LIMITS.email)]).default(""),
   website: z
     .string()
     .trim()
@@ -123,6 +137,7 @@ export const OrgCertificateBrandingSchema = z.object({
   fontPreset: z.enum(CERTIFICATE_FONT_PRESETS).default("classic"),
   alignment: z.enum(CERTIFICATE_ALIGNMENTS).default("left"),
   accentColor: hexColour.default(CERTIFICATE_DEFAULT_ACCENT),
+  textColor: hexColour.default(CERTIFICATE_DEFAULT_TEXT),
   paperColor: hexColour
     .refine(
       (v) => certificatePaperContrast(v) >= CERTIFICATE_MIN_PAPER_CONTRAST,
@@ -130,7 +145,7 @@ export const OrgCertificateBrandingSchema = z.object({
     )
     .default(CERTIFICATE_DEFAULT_PAPER),
   border: z.enum(CERTIFICATE_BORDERS).default("double"),
-  watermark: z.enum(CERTIFICATE_WATERMARKS).default("grs"),
+  watermark: z.enum(CERTIFICATE_WATERMARKS).default("none"),
   watermarkImage: z.union([z.literal(""), certificateImage("Watermark")]).default(""),
 }).superRefine((v, ctx) => {
   if (certificateAccentContrast(v.accentColor, v.paperColor) < CERTIFICATE_MIN_ACCENT_CONTRAST) {
@@ -138,6 +153,13 @@ export const OrgCertificateBrandingSchema = z.object({
       code: "custom",
       path: ["accentColor"],
       message: "That colour is too light to read on this page colour. Pick a darker one.",
+    });
+  }
+  if (certificateAccentContrast(v.textColor, v.paperColor) < CERTIFICATE_MIN_ACCENT_CONTRAST) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["textColor"],
+      message: "That text colour is too light to read on this page colour. Pick a darker one.",
     });
   }
   if (v.watermark === "custom" && !v.watermarkImage) {

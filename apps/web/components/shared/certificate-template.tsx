@@ -33,14 +33,17 @@ export type CertificateTemplateData = {
   issuer?: CertificateIssuerDto | null;
 };
 
-/** Printed on every certificate; the QR code still links the exact certificate. */
+/** Printed on GRS certificates; the QR code still links the exact certificate. */
 const VERIFY_PAGE_URL = "https://grslearning.com/verify";
 
-/** Organization certificates are drawn in CSS on the chosen page colour; the
- *  header (GRS logo | divider | org logo) and the watermark are transparent
- *  layers on top. */
-const GRS_HEADER_LOGO_SRC = "/certificate/certificate-grs-logo.png";
-const GRS_WATERMARK_SRC = "/certificate/certificate-watermark-r.png";
+/** left | center | right; anything else falls back to `fallback`. */
+function position(value: string | undefined, fallback: "left" | "center" | "right") {
+  return value === "left" || value === "center" || value === "right" ? value : fallback;
+}
+
+/** Organization certificates are drawn in CSS on the chosen page colour, with
+ *  no GRS branding (logo, watermark, verify link or QR code): only the
+ *  organization's logo and its own watermark, as transparent layers on top. */
 
 /** One typeface per preset, used for every line on the page. `width` scales
  *  the fitting estimates relative to Times bold, so long names and titles
@@ -65,6 +68,7 @@ function styleFor(issuer: CertificateIssuerDto | null) {
       "--cert-heading-font": font.family,
       "--cert-body-font": font.family,
       "--cert-accent": HEX.test(issuer.accentColor) ? issuer.accentColor : "#303030",
+      "--cert-text": HEX.test(issuer.textColor) ? issuer.textColor : "#303030",
       "--cert-paper": HEX.test(issuer.paperColor) ? issuer.paperColor : "#e9e9e9",
     } as CSSProperties,
   };
@@ -72,8 +76,6 @@ function styleFor(issuer: CertificateIssuerDto | null) {
 
 function Watermark({ issuer }: { issuer: CertificateIssuerDto }) {
   switch (issuer.watermark) {
-    case "none":
-      return null;
     case "logo":
       return issuer.logo
         ? <img className="certificate-template__watermark-mark certificate-template__watermark-mark--logo" src={issuer.logo} alt="" aria-hidden="true" />
@@ -83,7 +85,8 @@ function Watermark({ issuer }: { issuer: CertificateIssuerDto }) {
         ? <img className="certificate-template__watermark-mark" src={issuer.watermarkImage} alt="" aria-hidden="true" />
         : null;
     default:
-      return <img className="certificate-template__watermark-full" src={GRS_WATERMARK_SRC} alt="" aria-hidden="true" />;
+      // "none", and the retired GRS "R" option on older branding versions.
+      return null;
   }
 }
 
@@ -97,12 +100,15 @@ type CertificateTemplateProps = {
  * overlaid at the source PDF's measured coordinates. */
 export function CertificateTemplate({ data, variant = "preview" }: CertificateTemplateProps) {
   const courseDates = formatCourseDates(data.courseStartDate, data.courseEndDate);
-  const certifiedBy = data.certifiedBy?.trim();
+  const issuer = data.issuer ?? null;
+  // The course's "Certified by" (an accrediting body, or the organization for
+  // its own courses, which the course builder fills in for new org courses).
+  // An org certificate falls back to the organization's name if it's empty.
+  const certifiedBy = data.certifiedBy?.trim() || issuer?.name.trim();
   const certifiedFor = data.certifiedFor?.trim();
   const websiteLabel = CERTIFICATE_WEBSITE
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
-  const issuer = data.issuer ?? null;
   const certificationLine = certifiedBy && certifiedFor ? (
     <p className="certificate-template__certification">
       This Course is certified by <strong>{certifiedBy}</strong> for Training of {certifiedFor}.
@@ -129,22 +135,13 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
               aria-hidden="true"
             />
           )}
-          {/* "GRS | Org logo", centred on the page around the divider; GRS
-              alone, centred, when the organization has no logo. */}
-          {issuer.logo ? (
-            <div className="certificate-template__org-header">
-              <img className="certificate-template__org-header-grs" src={GRS_HEADER_LOGO_SRC} alt="GRS" />
-              <span className="certificate-template__org-header-divider" aria-hidden="true" />
-              <div className="certificate-template__org-header-logo">
-                <img src={issuer.logo} alt={`${issuer.name} logo`} />
-              </div>
-            </div>
-          ) : (
-            <div className="certificate-template__org-header certificate-template__org-header--solo">
-              <img className="certificate-template__org-header-grs" src={GRS_HEADER_LOGO_SRC} alt="GRS" />
+          {/* The organization's logo only, at its own position. */}
+          {issuer.logo && (
+            <div className={`certificate-template__org-header certificate-template__org-header--${position(issuer.logoAlignment, "center")}`}>
+              <img src={issuer.logo} alt={`${issuer.name} logo`} />
             </div>
           )}
-          <div className="certificate-template__org-signatory">
+          <div className={`certificate-template__org-signatory certificate-template__org-signatory--${position(issuer.signatureAlignment, "left")}`}>
             {issuer.signature
               ? <img src={issuer.signature} alt={`Signature of ${issuer.signatoryName}`} />
               : <div className="certificate-template__org-signature-space" aria-hidden="true" />}
@@ -155,19 +152,24 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
       ) : (
         <img className="certificate-template__background" src="/certificate/certificate-background-clean.png" alt="" aria-hidden="true" />
       )}
-      <div className="certificate-template__footer" aria-label="Certificate issuer and verification details">
+      <div
+        className={`certificate-template__footer${issuer ? ` certificate-template__footer--${position(issuer.footerAlignment, "left")}` : ""}`}
+        aria-label="Certificate issuer and verification details"
+      >
         <span>Issued by:</span>
         {issuer ? (
           <>
             <span>{issuer.name}</span>
-            <span>{issuer.address}</span>
-            <span className="certificate-template__footer-contact">
-              {orgContactParts(issuer).map((part, i) => (
-                <Fragment key={part.label}>
-                  {i > 0 && " | "}{part.label}: {part.strong ? <strong>{part.value}</strong> : part.value}
-                </Fragment>
-              ))}
-            </span>
+            {issuer.address && <span>{issuer.address}</span>}
+            {orgContactParts(issuer).length > 0 && (
+              <span className="certificate-template__footer-contact">
+                {orgContactParts(issuer).map((part, i) => (
+                  <Fragment key={part.label}>
+                    {i > 0 && " | "}{part.label}: {part.strong ? <strong>{part.value}</strong> : part.value}
+                  </Fragment>
+                ))}
+              </span>
+            )}
           </>
         ) : (
           <>
@@ -178,14 +180,20 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
             </span>
           </>
         )}
-        <span className="certificate-template__footer-verify">
-          Verify this certificate at:{" "}
-          <a href={VERIFY_PAGE_URL} target="_blank" rel="noopener noreferrer">{VERIFY_PAGE_URL}</a>
-        </span>
+        {/* GRS certificates only: organization certificates carry no GRS link. */}
+        {!issuer && (
+          <span className="certificate-template__footer-verify">
+            Verify this certificate at:{" "}
+            <a href={VERIFY_PAGE_URL} target="_blank" rel="noopener noreferrer">{VERIFY_PAGE_URL}</a>
+          </span>
+        )}
       </div>
-      <div className="certificate-template__qr" aria-label="Scan to verify this certificate">
-        <QRCodeSVG value={data.verificationUrl} size={200} includeMargin bgColor="#ffffff" fgColor="#111111" />
-      </div>
+      {/* GRS certificates only: the QR code links to the GRS verify page. */}
+      {!issuer && (
+        <div className="certificate-template__qr" aria-label="Scan to verify this certificate">
+          <QRCodeSVG value={data.verificationUrl} size={200} includeMargin bgColor="#ffffff" fgColor="#111111" />
+        </div>
+      )}
       <main className="certificate-template__content">
         <h1><span>Achievement</span> <strong>Certificate</strong></h1>
         <p className="certificate-template__intro">This is to certify that:</p>
