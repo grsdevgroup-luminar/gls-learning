@@ -16,7 +16,7 @@ import {
   type BLesson, type BSection, type BuilderLessonType,
 } from "./course-builder.types";
 
-export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath, selfPublish = false }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string; selfPublish?: boolean }) {  const router = useRouter();
+export function useCourseBuilder({ courseId, mode, revisionMode = false, basePath, selfPublish = false, defaultCertifiedBy = "" }: { courseId?: string; mode: "admin" | "instructor"; revisionMode?: boolean; basePath?: string; selfPublish?: boolean; defaultCertifiedBy?: string }) {  const router = useRouter();
   const qc = useQueryClient();
   const backHref = basePath ?? `/${mode}/courses`;
 
@@ -34,7 +34,8 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
   const [category, setCategory] = useState("");
   const [isoStandard, setIsoStandard] = useState("");
   const [customIsoStandard, setCustomIsoStandard] = useState("");
-  const [certifiedBy, setCertifiedBy] = useState("");
+  // New courses can start with a suggested certifying body; editing loads the saved one.
+  const [certifiedBy, setCertifiedBy] = useState(courseId ? "" : defaultCertifiedBy);
   const [certifiedFor, setCertifiedFor] = useState("");
   const [level, setLevel] = useState<keyof typeof LEVEL_TO_API>("Beginner");
   const [description, setDescription] = useState("");
