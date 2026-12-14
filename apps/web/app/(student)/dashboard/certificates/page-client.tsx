@@ -222,29 +222,7 @@ export default function CertificatesPage() {
             <div className="certificate-dialog-scroll w-full">
               <div className="certificate-dialog-preview w-full sm:w-[210mm]">
                 <CertificateDialogPreview cert={active} />
-                <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">
-                  <p className="font-semibold">Share this certificate for verification</p>
-                  <p className="mt-1 text-muted-foreground">
-                    Anyone with this link can verify that this certificate was issued by GRS Learning.
-                  </p>
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <a
-                      href={verificationUrl(active)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-w-0 flex-1 break-all rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-primary underline-offset-2 hover:underline"
-                    >
-                      {verificationUrl(active)}
-                    </a>
-                    <Button variant="outline" onClick={() => copyVerificationLink(active)}>
-                      Copy verification link
-                    </Button>
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Send this link to an employer, client, or anyone who needs to verify your certificate.
-                  </p>
-                </div>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
                   <Button
                     variant="outline"
                     render={<a href={`/verify/${active.serial}`} />}

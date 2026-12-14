@@ -100,12 +100,14 @@ type CertificateTemplateProps = {
  * overlaid at the source PDF's measured coordinates. */
 export function CertificateTemplate({ data, variant = "preview" }: CertificateTemplateProps) {
   const courseDates = formatCourseDates(data.courseStartDate, data.courseEndDate);
-  const certifiedBy = data.certifiedBy?.trim();
+  const issuer = data.issuer ?? null;
+  // Organization certificates are certified by the organization itself (its
+  // branding name), not by the course's free-text "Certified by" field.
+  const certifiedBy = (issuer ? issuer.name : data.certifiedBy)?.trim();
   const certifiedFor = data.certifiedFor?.trim();
   const websiteLabel = CERTIFICATE_WEBSITE
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
-  const issuer = data.issuer ?? null;
   const certificationLine = certifiedBy && certifiedFor ? (
     <p className="certificate-template__certification">
       This Course is certified by <strong>{certifiedBy}</strong> for Training of {certifiedFor}.
