@@ -192,8 +192,9 @@ function BrandingEditor({ slug, state }: { slug: string; state: OrgCertificateBr
           certificates issued after you save; earlier certificates keep the branding they were issued with.
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          The &ldquo;certified by &hellip; for Training of &hellip;&rdquo; line uses your organization name
-          above; the training area comes from each course&apos;s Certificate fields in the course builder.
+          The &ldquo;certified by &hellip; for Training of &hellip;&rdquo; line comes from each course&apos;s
+          Certificate fields in the course builder. New courses start with your organization&apos;s name as
+          &ldquo;Certified by&rdquo;; change it if a course is accredited by another body.
         </p>
         {!state.current && (
           <p className="mt-2 text-sm text-warning">

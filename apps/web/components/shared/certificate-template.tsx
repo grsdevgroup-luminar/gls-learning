@@ -101,9 +101,10 @@ type CertificateTemplateProps = {
 export function CertificateTemplate({ data, variant = "preview" }: CertificateTemplateProps) {
   const courseDates = formatCourseDates(data.courseStartDate, data.courseEndDate);
   const issuer = data.issuer ?? null;
-  // Organization certificates are certified by the organization itself (its
-  // branding name), not by the course's free-text "Certified by" field.
-  const certifiedBy = (issuer ? issuer.name : data.certifiedBy)?.trim();
+  // The course's "Certified by" (an accrediting body, or the organization for
+  // its own courses, which the course builder fills in for new org courses).
+  // An org certificate falls back to the organization's name if it's empty.
+  const certifiedBy = data.certifiedBy?.trim() || issuer?.name.trim();
   const certifiedFor = data.certifiedFor?.trim();
   const websiteLabel = CERTIFICATE_WEBSITE
     .replace(/^https?:\/\//, "")

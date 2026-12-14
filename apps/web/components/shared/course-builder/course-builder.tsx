@@ -37,7 +37,11 @@ export function CourseBuilder({
   approvingRevision = false,
   basePath,
   selfPublish = false,
+  defaultCertifiedBy,
 }: {
+  /** Starting value of "Certified by" for a new course (organizations: their
+   *  own name). The author can change it, e.g. to an accrediting body. */
+  defaultCertifiedBy?: string;
   /** Organization admins: publish directly, no GRS review; the course stays
    *  private to their organization. */
   selfPublish?: boolean;
@@ -63,7 +67,7 @@ export function CourseBuilder({
     submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, onBack,
-  } = useCourseBuilder({ courseId, mode, revisionMode, basePath, selfPublish });
+  } = useCourseBuilder({ courseId, mode, revisionMode, basePath, selfPublish, defaultCertifiedBy });
   if (courseId && isLoading) {
     return (
       <div className="space-y-6 p-6 md:p-8">
