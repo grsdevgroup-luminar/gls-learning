@@ -124,7 +124,7 @@ export function AdminStudentCourseAccess({ studentId }: { studentId: string }) {
                       checked={!!selected[course.id]}
                       onCheckedChange={() => toggle(course.id, course.title)}
                     />
-                    <span className="min-w-0 flex-1 truncate">{course.title}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{course.title}</span>
                     {course.visibility === "PRIVATE" && (
                       <span className="shrink-0 text-xs text-muted-foreground">Private</span>
                     )}
@@ -135,7 +135,7 @@ export function AdminStudentCourseAccess({ studentId }: { studentId: string }) {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">
             {selectedIds.length ? `${selectedIds.length} selected` : "Select one or more courses"}
           </span>
@@ -165,9 +165,12 @@ export function AdminStudentCourseAccess({ studentId }: { studentId: string }) {
         ) : (
           <ul className="space-y-2">
             {grants.data.map((g) => (
-              <li key={g.courseId} className="flex items-center gap-3 rounded-lg border p-3">
+              <li
+                key={g.courseId}
+                className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:gap-3"
+              >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{g.courseTitle}</div>
+                  <div className="text-sm font-medium [overflow-wrap:anywhere]">{g.courseTitle}</div>
                   <div className="text-xs text-muted-foreground">
                     Given {new Date(g.grantedAt).toLocaleDateString()}
                     {g.grantedBy ? ` by ${g.grantedBy.name}` : ""}
@@ -181,7 +184,7 @@ export function AdminStudentCourseAccess({ studentId }: { studentId: string }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="shrink-0"
+                  className="shrink-0 self-start sm:self-auto"
                   disabled={!!g.removeBlockedReason || remove.isPending}
                   onClick={() => {
                     if (
