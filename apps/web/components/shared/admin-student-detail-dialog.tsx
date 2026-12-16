@@ -5,6 +5,7 @@ import type { AdminMembershipEntryDto } from "@grslearning/shared";
 import { adminApi, type AdminStudentProfileDto } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { ProfileDetails, ProfileSkeleton } from "@/components/shared/student-profile-dialog";
+import { AdminStudentCourseAccess } from "@/components/shared/admin-student-course-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CountrySelect } from "@/components/shared/country-select";
@@ -14,7 +15,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Building2, Handshake, History, RotateCcw, UserCircle,
+  BookOpen, Building2, Handshake, History, RotateCcw, UserCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -95,6 +96,7 @@ export function AdminStudentDetailDialog({
         <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
           <TabsList className="shrink-0">
             <TabsTrigger value="overview"><UserCircle className="h-3.5 w-3.5" /> Overview</TabsTrigger>
+            <TabsTrigger value="courses"><BookOpen className="h-3.5 w-3.5" /> Courses</TabsTrigger>
             <TabsTrigger value="memberships"><Building2 className="h-3.5 w-3.5" /> Memberships</TabsTrigger>
             <TabsTrigger value="activity"><History className="h-3.5 w-3.5" /> Activity</TabsTrigger>
           </TabsList>
@@ -120,6 +122,10 @@ export function AdminStudentDetailDialog({
                   </div>
                 </>
               ) : null}
+            </TabsContent>
+
+            <TabsContent value="courses">
+              {studentId && <AdminStudentCourseAccess studentId={studentId} />}
             </TabsContent>
 
             <TabsContent value="memberships" className="space-y-6">
@@ -164,7 +170,10 @@ export function AdminStudentDetailDialog({
                     <li key={event.id} className="flex items-start gap-3 rounded-lg border p-3">
                       <History className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium">{formatAction(event.action)}</div>
+                        <div className="text-sm font-medium">
+                          {formatAction(event.action)}
+                          {typeof event.metadata.courseTitle === "string" ? `: ${event.metadata.courseTitle}` : ""}
+                        </div>
                         <div className="text-xs text-muted-foreground">
                           {event.actor ? `By ${event.actor.name} · ` : ""}
                           {new Date(event.createdAt).toLocaleString()}

@@ -1,5 +1,7 @@
 import type {
   AdminAnalyticsDto,
+  AdminCourseAccessGrantDto,
+  AdminGrantCourseAccessResultDto,
   AdminCourseStatsDto,
   AdminCourseOrganizationDto,
   AdminOrderStatsDto,
@@ -416,6 +418,17 @@ export const api = {
       `/admin/students/${id}/partner-courses/${courseAssignmentId}/restore`,
       { method: "POST" },
     ),
+  adminStudentCourseAccess: (id: string) =>
+    apiFetch<AdminCourseAccessGrantDto[]>(`/admin/students/${id}/course-access`),
+  adminGrantCourseAccess: (id: string, courseIds: string[]) =>
+    apiFetch<AdminGrantCourseAccessResultDto>(`/admin/students/${id}/course-access`, {
+      method: "POST",
+      body: { courseIds },
+    }),
+  adminRemoveCourseAccess: (id: string, courseId: string) =>
+    apiFetch<{ ok: true }>(`/admin/students/${id}/course-access/${courseId}`, {
+      method: "DELETE",
+    }),
   adminOrders: (params: Record<string, string | number | undefined> = {}) =>
     apiFetch<Paginated<OrderDto>>(`/admin/orders${qs(params)}`),
   adminOrderStats: () =>
@@ -1077,6 +1090,9 @@ export const adminApi = {
     api.adminRestoreOrgMembership(id, orgId),
   restorePartnerMembership: (id: string, courseAssignmentId: string) =>
     api.adminRestorePartnerMembership(id, courseAssignmentId),
+  studentCourseAccess: (id: string) => api.adminStudentCourseAccess(id),
+  grantCourseAccess: (id: string, courseIds: string[]) => api.adminGrantCourseAccess(id, courseIds),
+  removeCourseAccess: (id: string, courseId: string) => api.adminRemoveCourseAccess(id, courseId),
   orders: (params: Record<string, string | number | undefined> = {}) =>
     api.adminOrders(params),
   orderStats: () => api.adminOrderStats(),

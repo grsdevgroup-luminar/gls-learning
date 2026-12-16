@@ -14,6 +14,7 @@ import {
   adminCourseQuerySchema,
   adminOrderQuerySchema,
   adminReviewQuerySchema,
+  adminGrantCourseAccessSchema,
   adminSetStudentCountrySchema,
   patchCouponSchema,
   refundOrderSchema,
@@ -25,6 +26,7 @@ import {
   upsertEmailTemplateSchema,
   previewEmailTemplateSchema,
   type AdminCourseQuery,
+  type AdminGrantCourseAccessInput,
   type AutomationScheduleDto,
   type AdminOrderQuery,
   type AdminReviewQuery,
@@ -42,6 +44,7 @@ import {
 import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/decorators";
 import { ZodBody, ZodQuery } from "../../common/utils/swagger";
 import { AdminService } from "./admin.service";
+import { AdminCourseAccessService } from "./course-access.service";
 import { EmailService } from "../email/email.service";
 import { EmailTemplatesService } from "../email/email-templates.service";
 import { ReviewsService } from "../reviews/reviews.service";
@@ -53,6 +56,7 @@ import { ReviewsService } from "../reviews/reviews.service";
 export class AdminController {
   constructor(
     private readonly admin: AdminService,
+    private readonly courseAccess: AdminCourseAccessService,
     private readonly reviews: ReviewsService,
     private readonly emailTemplates: EmailTemplatesService,
     private readonly email: EmailService,
@@ -119,6 +123,30 @@ export class AdminController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.admin.restorePartnerMembership(id, courseAssignmentId, user.id);
+  }
+
+  /** Courses an admin gave this student directly (no order). */
+  @Get("students/:id/course-access")
+  studentCourseAccess(@Param("id") id: string) {
+    return this.courseAccess.list(id);
+  }
+
+  @Post("students/:id/course-access")
+  grantCourseAccess(
+    @Param("id") id: string,
+    @ZodBody(adminGrantCourseAccessSchema) body: AdminGrantCourseAccessInput,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.courseAccess.grant(id, body.courseIds, user.id);
+  }
+
+  @Delete("students/:id/course-access/:courseId")
+  removeCourseAccess(
+    @Param("id") id: string,
+    @Param("courseId") courseId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.courseAccess.remove(id, courseId, user.id);
   }
 
   @Get("courses")

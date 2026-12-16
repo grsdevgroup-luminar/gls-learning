@@ -280,6 +280,7 @@ enum NotificationEvent {
   CERTIFICATE_REVOKED
   CERTIFICATE_RESTORED
   ORG_COURSE_PUBLISHED
+  COURSE_ACCESS_GRANTED
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
