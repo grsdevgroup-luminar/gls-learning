@@ -97,7 +97,7 @@ export default function AdminStudents() {
     : [];
 
   return (
-    <div className="space-y-6 p-6 md:p-8 flex flex-col h-screen lg:overflow-hidden">
+    <div className="flex flex-col space-y-6 p-6 md:p-8 lg:h-screen lg:overflow-hidden">
       <div className="shrink-0">
         <h1 className="text-2xl font-bold tracking-tight">Students</h1>
         <p className="text-muted-foreground">Monitor student engagement.</p>
@@ -168,7 +168,7 @@ export default function AdminStudents() {
         <p className="text-sm text-destructive shrink-0">Failed to load students.</p>
       )}
 
-      <AdminTableCard className="min-h-0 flex-1" scrollClassName="h-full max-h-none">
+      <AdminTableCard className="lg:min-h-0 lg:flex-1" scrollClassName="max-h-[70vh] lg:h-full lg:max-h-none">
           <Table>
             <TableHeader>
               <TableRow className={stickyHeaderRowClass}>
@@ -273,7 +273,7 @@ function StudentRow({
           <Avatar className="h-9 w-9">
             <AvatarFallback className="text-xs">{initials(student.name)}</AvatarFallback>
           </Avatar>
-          <div>
+          <div className="min-w-0">
             <div className="font-medium">{student.name}</div>
             <div className="text-xs text-muted-foreground">{student.email}</div>
           </div>

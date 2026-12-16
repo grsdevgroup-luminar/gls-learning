@@ -85,7 +85,7 @@ export function AdminStudentDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(800px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] sm:min-w-[680px]">
+      <DialogContent className="flex max-h-[min(800px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] md:min-w-[680px]">
         <DialogHeader>
           <DialogTitle>Student detail</DialogTitle>
           <DialogDescription>
@@ -94,11 +94,12 @@ export function AdminStudentDetailDialog({
         </DialogHeader>
 
         <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="shrink-0">
-            <TabsTrigger value="overview"><UserCircle className="h-3.5 w-3.5" /> Overview</TabsTrigger>
-            <TabsTrigger value="courses"><BookOpen className="h-3.5 w-3.5" /> Courses</TabsTrigger>
-            <TabsTrigger value="memberships"><Building2 className="h-3.5 w-3.5" /> Memberships</TabsTrigger>
-            <TabsTrigger value="activity"><History className="h-3.5 w-3.5" /> Activity</TabsTrigger>
+          {/* Phones: a 2×2 grid so all four tabs stay inside the dialog; one row from sm up. */}
+          <TabsList className="grid w-full shrink-0 grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:inline-flex sm:w-fit sm:gap-0 sm:group-data-horizontal/tabs:h-8">
+            <TabsTrigger value="overview" className={TAB_TRIGGER}><UserCircle className="h-3.5 w-3.5" /> Overview</TabsTrigger>
+            <TabsTrigger value="courses" className={TAB_TRIGGER}><BookOpen className="h-3.5 w-3.5" /> Courses</TabsTrigger>
+            <TabsTrigger value="memberships" className={TAB_TRIGGER}><Building2 className="h-3.5 w-3.5" /> Memberships</TabsTrigger>
+            <TabsTrigger value="activity" className={TAB_TRIGGER}><History className="h-3.5 w-3.5" /> Activity</TabsTrigger>
           </TabsList>
 
           <div className="min-h-0 flex-1 overflow-auto pr-1 pt-4">
@@ -220,10 +221,10 @@ function MembershipSection({
       ) : (
         <div className="space-y-2">
           {entries.map((e) => (
-            <div key={`${e.id}-${e.joinedAt}`} className="flex items-center gap-3 rounded-lg border p-3">
+            <div key={`${e.id}-${e.joinedAt}`} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{label(e)}</span>
+                  <span className="text-sm font-medium [overflow-wrap:anywhere]">{label(e)}</span>
                   {sublabel(e) && <span className="text-xs text-muted-foreground">{sublabel(e)}</span>}
                   {e.removedAt ? (
                     <Badge variant="outline" className="text-destructive">Removed</Badge>
@@ -246,7 +247,7 @@ function MembershipSection({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 shrink-0 text-xs"
+                  className="h-7 shrink-0 self-start text-xs sm:self-auto"
                   disabled={restoring === e.id}
                   onClick={() => onRestore(e.id)}
                 >
@@ -260,6 +261,8 @@ function MembershipSection({
     </section>
   );
 }
+
+const TAB_TRIGGER = "h-8 sm:h-[calc(100%-1px)]";
 
 function formatAction(action: string): string {
   // "ORG_MEMBER_REMOVED" -> "Org member removed"
