@@ -440,6 +440,15 @@ export class AdminService {
       ...(query.unassignedToPartnerId
         ? { deliveryPartnerAssignments: { none: { partnerId: query.unassignedToPartnerId } } }
         : {}),
+      ...(query.grantableToUserId
+        ? {
+            status: "PUBLISHED" as const,
+            archivedAt: null,
+            ownerOrgId: null,
+            enrollments: { none: { userId: query.grantableToUserId } },
+            instructorId: { not: query.grantableToUserId },
+          }
+        : {}),
       ...(q
         ? {
             OR: [

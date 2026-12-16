@@ -199,6 +199,7 @@ export const NotificationEvent = {
   CERTIFICATE_REVOKED: "CERTIFICATE_REVOKED",
   CERTIFICATE_RESTORED: "CERTIFICATE_RESTORED",
   ORG_COURSE_PUBLISHED: "ORG_COURSE_PUBLISHED",
+  COURSE_ACCESS_GRANTED: "COURSE_ACCESS_GRANTED",
 } as const;
 export type NotificationEvent =
   (typeof NotificationEvent)[keyof typeof NotificationEvent];
