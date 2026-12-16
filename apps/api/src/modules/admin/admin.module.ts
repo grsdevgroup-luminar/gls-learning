@@ -7,6 +7,9 @@ import { AdminRepository } from "./admin.repository";
 import { CategoriesModule } from "../categories/categories.module";
 import { OrganizationsModule } from "../organizations/organizations.module";
 import { DeliveryPartnerModule } from "../delivery-partner/delivery-partner.module";
+import { EnrollmentModule } from "../enrollment/enrollment.module";
+import { AdminCourseAccessService } from "./course-access.service";
+import { CourseAccessRepository } from "./course-access.repository";
 
 @Module({
   // forwardRef on OrganizationsModule: it already imports AdminModule (for
@@ -18,9 +21,10 @@ import { DeliveryPartnerModule } from "../delivery-partner/delivery-partner.modu
     CategoriesModule,
     forwardRef(() => OrganizationsModule),
     DeliveryPartnerModule,
+    EnrollmentModule,
   ],
   controllers: [AdminController],
-  providers: [AdminService, AdminRepository],
+  providers: [AdminService, AdminRepository, AdminCourseAccessService, CourseAccessRepository],
   exports: [AdminService],
 })
 export class AdminModule {}

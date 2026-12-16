@@ -90,6 +90,10 @@ export const adminCourseQuerySchema = searchQuerySchema.extend({
   category: z.string().optional(),
   unassignedToOrgId: z.string().optional(),
   unassignedToPartnerId: z.string().optional(),
+  /** Backs the student "Give course access" picker: published, unarchived
+   *  GRS courses (no organization-owned ones) this student isn't enrolled in
+   *  and doesn't instruct. */
+  grantableToUserId: z.string().optional(),
 });
 export type AdminCourseQuery = z.infer<typeof adminCourseQuerySchema>;
 
@@ -176,6 +180,31 @@ export interface AdminStudentActivityEntryDto {
   actor: { id: string; name: string } | null;
   metadata: Record<string, unknown>;
   createdAt: string;
+}
+
+/** A platform admin gives a student access to courses directly, without an
+ *  order. */
+export const adminGrantCourseAccessSchema = z.object({
+  courseIds: z.array(z.string().min(1)).min(1, "Pick at least one course").max(50),
+});
+export type AdminGrantCourseAccessInput = z.infer<typeof adminGrantCourseAccessSchema>;
+
+export interface AdminGrantCourseAccessResultDto {
+  granted: { courseId: string; courseTitle: string }[];
+  /** Courses left out, each with the reason (already enrolled, not
+   *  available, access revoked by an organization, ...). */
+  skipped: { courseId: string; courseTitle: string | null; reason: string }[];
+}
+
+/** A course a platform admin gave this student that they still have. */
+export interface AdminCourseAccessGrantDto {
+  courseId: string;
+  courseTitle: string;
+  grantedAt: string;
+  grantedBy: { id: string; name: string } | null;
+  /** Why "Remove access" isn't allowed (they paid for it, have it through an
+   *  organization or delivery partner, or hold a certificate), or null. */
+  removeBlockedReason: string | null;
 }
 
 export const upsertCouponSchema = z.object({

@@ -454,6 +454,23 @@ export class EnrollmentService {
     return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase) !== null;
   }
 
+  /** Why a platform admin's direct grant of this course wouldn't give the
+   *  learner working access, or null. The access check above would still
+   *  block them when an organization or delivery partner removed them from
+   *  the course, or every org/partner path they have is suspended, so
+   *  AdminCourseAccessService checks this first and never creates an
+   *  enrollment the learner can't open. */
+  async adminGrantBlockReason(userId: string, courseId: string): Promise<string | null> {
+    const course = await this.repo.findCourseAccessContext(courseId, userId);
+    if (!course) return "Course not found";
+    return this.resolveCourseAccessBlock(course, false);
+  }
+
+  /** True if the learner paid for this course and it wasn't fully refunded. */
+  hasUnrefundedPurchase(userId: string, courseId: string): Promise<boolean> {
+    return this.repo.hasUnrefundedPurchase(userId, courseId);
+  }
+
   /** Throws unless enrolled and each preceding lesson is done or awaits written review. */
   async assertLessonAccessible(userId: string, lessonId: string): Promise<void> {
     const lesson = await this.repo.findLessonAccessContext(lessonId, userId);
