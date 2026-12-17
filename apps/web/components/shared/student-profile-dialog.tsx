@@ -35,7 +35,7 @@ export function StudentProfileDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="student-profile-dialog flex max-h-[min(760px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none min-w-0 flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))]">
+      <DialogContent className="student-profile-dialog flex max-h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] !max-w-none min-w-0 flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))]">
         <DialogHeader>
           <DialogTitle>Student profile</DialogTitle>
           <DialogDescription>Contact details, learning interests, and engagement overview.</DialogDescription>

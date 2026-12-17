@@ -29,7 +29,7 @@ export function CredentialsPanel({
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>{result.name} is ready</DialogTitle>
         </DialogHeader>

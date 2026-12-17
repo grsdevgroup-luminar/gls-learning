@@ -68,6 +68,7 @@ import type {
   QuizResultDto,
   QuizSubmissionSummaryDto,
   QuizSubmissionDetailDto,
+  AdminQuizSubmissionPageDto,
   QuoteDto,
   PricingContextDto,
   ReminderLogDto,
@@ -394,6 +395,8 @@ export const api = {
   // admin overview & management
   adminOverview: () => apiFetch<AdminOverviewDto>("/admin/overview"),
   adminAnalytics: () => apiFetch<AdminAnalyticsDto>("/admin/analytics"),
+  adminQuizSubmissions: (params: Record<string, string | number | undefined> = {}) =>
+    apiFetch<AdminQuizSubmissionPageDto>(`/admin/quiz-submissions${qs(params)}`),
   adminStudents: (params: Record<string, string | number | undefined> = {}) =>
     apiFetch<Paginated<AdminStudentDto>>(`/admin/students${qs(params)}`),
   adminStudentStats: () =>
@@ -1081,6 +1084,8 @@ export const adminApi = {
   analytics: () => api.adminAnalytics(),
   students: (params: Record<string, string | number | undefined> = {}) =>
     api.adminStudents(params),
+  quizSubmissions: (params: Record<string, string | number | undefined> = {}) =>
+    api.adminQuizSubmissions(params),
   studentStats: () => api.adminStudentStats(),
   studentProfile: (id: string) => api.adminStudentProfile(id),
   studentMemberships: (id: string) => api.adminStudentMemberships(id),

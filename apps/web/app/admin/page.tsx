@@ -110,7 +110,7 @@ export default function AdminOverview() {
                   live
                 </span>
               </div>
-              <div className="mt-3 text-2xl font-bold tracking-tight tabular-nums">{k.value}</div>
+              <div className="mt-3 text-xl font-bold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{k.value}</div>
               <div className="mt-1.5 text-xs text-muted-foreground">{k.label}</div>
             </div>
           ))}

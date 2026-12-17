@@ -116,7 +116,7 @@ export function EmailTemplateEditor({
 
   return (
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
-      <DialogContent className="sm:max-w-6xl max-h-[90vh] overflow-y-auto" showCloseButton>
+      <DialogContent className="sm:max-w-6xl max-h-[90dvh] overflow-y-auto" showCloseButton>
         <DialogHeader>
           <DialogTitle>Edit template — {template.label}</DialogTitle>
           <p className="text-sm text-muted-foreground">

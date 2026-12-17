@@ -125,7 +125,7 @@ export default function AdminOrganizations() {
           <DialogTrigger render={<Button />}>
             <Plus className="h-4 w-4" /> New organization
           </DialogTrigger>
-          <DialogContent className="max-w-sm">
+          <DialogContent className="sm:max-w-sm">
             <DialogHeader>
               <DialogTitle>Create organization</DialogTitle>
             </DialogHeader>

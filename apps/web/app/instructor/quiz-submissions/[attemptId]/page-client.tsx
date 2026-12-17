@@ -21,12 +21,12 @@ export default function QuizSubmissionClient({ admin = false }: { admin?: boolea
   const { data: submission, isLoading, error } = useQuery({ queryKey: ["instructor", "quiz-submission", attemptId], queryFn: () => instructorApi.quizSubmission(attemptId) });
   const gradeMutation = useMutation({
     mutationFn: ({ answerId, score, feedback }: { answerId: string; score: number; feedback?: string }) => instructorApi.gradeWrittenAnswer(attemptId, answerId, { score, feedback }),
-    onSuccess: (updated) => { qc.setQueryData(["instructor", "quiz-submission", attemptId], updated); void qc.invalidateQueries({ queryKey: ["instructor", "quiz-submissions", updated.courseId] }); toast.success("Answer grade saved"); },
+    onSuccess: (updated) => { qc.setQueryData(["instructor", "quiz-submission", attemptId], updated); void qc.invalidateQueries({ queryKey: ["instructor", "quiz-submissions", updated.courseId] }); if (admin) void qc.invalidateQueries({ queryKey: ["admin", "quiz-submissions"] }); toast.success("Answer grade saved"); },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
 
   const content = <div className="space-y-6 p-6 md:p-8">
-    <Button variant="ghost" size="sm" render={<Link href={submission ? `${admin ? "/admin" : "/instructor"}/courses/${submission.courseId}/quiz-submissions` : admin ? "/admin/courses" : "/instructor/courses"} />}><ArrowLeft /> Back to submissions</Button>
+    <Button variant="ghost" size="sm" render={<Link href={admin ? "/admin/courses?tab=quiz-reviews" : submission ? `/instructor/courses/${submission.courseId}/quiz-submissions` : "/instructor/courses"} />}><ArrowLeft /> {admin ? "Back to quiz reviews" : "Back to submissions"}</Button>
     {isLoading ? <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">Loading submission…</CardContent></Card> : error || !submission ? <p className="text-sm text-destructive">Failed to load this submission.</p> : <>
       <header><h1 className="font-heading text-2xl font-bold tracking-tight">Review submission</h1><p className="text-sm text-muted-foreground">{submission.studentName} · {submission.quizTitle}</p><div className="mt-2 flex flex-wrap gap-2"><Badge variant="outline">{submission.reviewStatus === "PENDING_REVIEW" ? "Auto-graded score so far" : "Final score"}: {submission.score}%</Badge><Badge variant="outline">{submission.reviewStatus === "PENDING_REVIEW" ? "Pending review" : "Graded"}</Badge></div></header>
       <div className="space-y-4">{submission.answers.map((answer) => <AnswerCard key={answer.id} answer={answer} pending={gradeMutation.isPending} onSave={(score, feedback) => gradeMutation.mutate({ answerId: answer.id, score, feedback })} />)}</div>

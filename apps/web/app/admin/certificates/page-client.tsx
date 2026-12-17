@@ -112,7 +112,7 @@ export default function CertificatesAdminPage() {
         </p>
       </div>
       <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="space-y-4">
-        <TabsList>
+        <TabsList className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
           <TabsTrigger value="issued">Issued certificates</TabsTrigger>
           <TabsTrigger value="legacy">Legacy certificates</TabsTrigger>
           <TabsTrigger value="add">Add legacy certificate</TabsTrigger>
@@ -452,7 +452,7 @@ function EditCertificateDialog({ certificate, onClose }: { certificate: LegacyCe
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit certificate</DialogTitle>
           <DialogDescription>
