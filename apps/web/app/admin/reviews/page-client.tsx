@@ -164,7 +164,7 @@ export default function AdminReviews() {
       </div>
 
       {focusedReviewId && (
-        <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-sm">
           <span>Showing the review from your notification.</span>
           <Button size="sm" variant="ghost" onClick={() => router.push("/admin/reviews")}>
             <X /> Clear filter

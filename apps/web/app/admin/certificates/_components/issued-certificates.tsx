@@ -253,7 +253,7 @@ function EditDialog({ certificate, onClose }: { certificate: IssuedCertificate; 
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit certificate</DialogTitle>
           <DialogDescription>

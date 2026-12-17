@@ -12,6 +12,8 @@ import {
   type QuizPlayDto,
   type QuizResultDto,
   type QuizSubmissionDetailDto,
+  type AdminQuizSubmissionPageDto,
+  type AdminQuizSubmissionQuery,
   type QuizSubmissionSummaryDto,
   type GradeWrittenAnswerInput,
 } from "@grslearning/shared";
@@ -237,6 +239,37 @@ export class QuizService {
       pendingAnswerCount: row.writtenAnswers.filter((a) => a.score == null).length,
       createdAt: row.createdAt.toISOString(),
     }));
+  }
+
+  /** Admin → Quiz reviews. Read-only; grading still goes through
+   *  gradeWrittenAnswer. Only platform admins reach this (controller @Roles). */
+  async adminListSubmissions(query: AdminQuizSubmissionQuery): Promise<AdminQuizSubmissionPageDto> {
+    const statuses: Array<"PENDING_REVIEW" | "GRADED"> =
+      query.status === "ALL" ? ["PENDING_REVIEW", "GRADED"] : [query.status];
+    const [{ rows, total }, pendingCount] = await Promise.all([
+      this.repo.findAdminQuizSubmissions({
+        statuses,
+        q: query.q || undefined,
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.repo.countPendingQuizReviews(),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id, studentName: row.user.name, studentEmail: row.user.email,
+        courseId: row.lesson.section.courseId, courseTitle: row.lesson.section.course.title,
+        lessonId: row.lesson.id, quizTitle: row.lesson.title, score: row.score, passed: row.passed,
+        reviewStatus: row.reviewStatus, writtenAnswerCount: row.writtenAnswers.length,
+        pendingAnswerCount: row.writtenAnswers.filter((a) => a.score == null).length,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+      pendingCount,
+    };
   }
 
   async getSubmission(user: RequestUser, attemptId: string): Promise<QuizSubmissionDetailDto> {

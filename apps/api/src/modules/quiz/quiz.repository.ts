@@ -140,6 +140,50 @@ export class QuizRepository {
     });
   }
 
+  /** Written-answer submissions across all courses, for the admin queue.
+   *  Pending ones come oldest first (a queue); otherwise newest first. */
+  async findAdminQuizSubmissions(input: {
+    statuses: Array<"PENDING_REVIEW" | "GRADED">;
+    q?: string;
+    skip: number;
+    take: number;
+  }) {
+    const contains = input.q ? { contains: input.q, mode: "insensitive" as const } : undefined;
+    const where = {
+      reviewStatus: { in: input.statuses },
+      ...(contains
+        ? {
+            OR: [
+              { user: { name: contains } },
+              { user: { email: contains } },
+              { lesson: { title: contains } },
+              { lesson: { section: { course: { title: contains } } } },
+            ],
+          }
+        : {}),
+    };
+    const pendingOnly = input.statuses.length === 1 && input.statuses[0] === "PENDING_REVIEW";
+    const [rows, total] = await Promise.all([
+      this.prisma.quizAttempt.findMany({
+        where,
+        orderBy: { createdAt: pendingOnly ? "asc" : "desc" },
+        skip: input.skip,
+        take: input.take,
+        include: {
+          user: { select: { name: true, email: true } },
+          lesson: { select: { id: true, title: true, section: { select: { courseId: true, course: { select: { title: true } } } } } },
+          writtenAnswers: { select: { id: true, score: true } },
+        },
+      }),
+      this.prisma.quizAttempt.count({ where }),
+    ]);
+    return { rows, total };
+  }
+
+  countPendingQuizReviews() {
+    return this.prisma.quizAttempt.count({ where: { reviewStatus: "PENDING_REVIEW" } });
+  }
+
   findQuizSubmission(attemptId: string, tx?: Db) {
     return this.db(tx).quizAttempt.findUnique({
       where: { id: attemptId },

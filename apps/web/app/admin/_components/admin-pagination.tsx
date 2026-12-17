@@ -96,8 +96,10 @@ export function AdminPagination({
           size="sm"
           disabled={page <= 1}
           onClick={() => onPageChange(Math.max(1, page - 1))}
+          aria-label="Previous page"
         >
-          <ChevronLeft className="h-4 w-4" /> Previous
+          {/* Arrow only on phones so the row fits next to the page numbers. */}
+          <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Previous</span>
         </Button>
         <div className="mx-1 flex items-center gap-1">
           {paginationNumbers(page, totalPages).map((n, i) =>
@@ -123,8 +125,9 @@ export function AdminPagination({
           size="sm"
           disabled={page >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+          aria-label="Next page"
         >
-          Next <ChevronRight className="h-4 w-4" />
+          <span className="hidden sm:inline">Next</span> <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
     </div>

@@ -97,7 +97,7 @@ export function PartnerCampaignsListDialog({
         <DialogTrigger render={<Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" />}>
           <Megaphone className="h-3 w-3" /> Campaigns
         </DialogTrigger>
-        <DialogContent className="flex h-[min(680px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(680px,calc(100vw-3rem))] sm:min-w-[560px]">
+        <DialogContent className="flex h-[min(680px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(680px,calc(100vw-3rem))] sm:min-w-[560px]">
           <DialogHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">

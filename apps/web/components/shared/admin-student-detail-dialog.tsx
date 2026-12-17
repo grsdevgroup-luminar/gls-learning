@@ -85,7 +85,7 @@ export function AdminStudentDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(800px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] md:min-w-[680px]">
+      <DialogContent className="flex max-h-[min(800px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col overflow-visible sm:w-[min(760px,calc(100vw-3rem))] md:min-w-[680px]">
         <DialogHeader>
           <DialogTitle>Student detail</DialogTitle>
           <DialogDescription>

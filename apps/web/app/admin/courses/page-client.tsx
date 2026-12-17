@@ -22,6 +22,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeletionRequestsTab } from "./_components/deletion-requests-tab";
 import { RevisionRequestsTab } from "./_components/revision-requests-tab";
+import { QuizReviewsTab } from "./_components/quiz-reviews-tab";
 import { formatAud, compactNumber, relativeDate } from "@/lib/format";
 import {
   Plus, Search, MoreHorizontal, Pencil, Eye, Trash2, Rocket, Lock, Globe, ClipboardCheck, Archive, RotateCcw,
@@ -48,7 +49,7 @@ const statusStyle: Record<ApiStatus, string> = {
   REVIEW: "text-warning",
 };
 
-const VALID_TABS = ["all", "deletion-requests", "revision-requests"] as const;
+const VALID_TABS = ["all", "deletion-requests", "revision-requests", "quiz-reviews"] as const;
 type CoursesTab = (typeof VALID_TABS)[number];
 
 export default function AdminCourses() {
@@ -102,6 +103,13 @@ export default function AdminCourses() {
     queryFn: () => authoringApi.courseRevisionRequests("PENDING"),
     refetchInterval: 30_000,
   });
+  // Only pendingCount is used here, for the tab's count.
+  const { data: quizReviewSummary } = useQuery({
+    queryKey: ["admin", "quiz-submissions", "summary"],
+    queryFn: () => adminApi.quizSubmissions({ pageSize: 1 }),
+    refetchInterval: 30_000,
+  });
+  const pendingQuizReviews = quizReviewSummary?.pendingCount ?? 0;
   const courses = coursePage?.items ?? [];
   const totalPages = coursePage?.totalPages ?? 1;
 
@@ -148,7 +156,7 @@ export default function AdminCourses() {
   });
 
   return (
-    <div className="flex h-screen flex-col space-y-6 p-6 md:p-8">
+    <div className="flex flex-col space-y-6 p-6 md:p-8 lg:h-screen">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Courses</h1>
@@ -169,10 +177,11 @@ export default function AdminCourses() {
         }}
         className="flex min-h-0 flex-1 flex-col gap-4"
       >
-      <TabsList className="shrink-0">
+      <TabsList className="shrink-0 max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
         <TabsTrigger value="all">All courses</TabsTrigger>
         <TabsTrigger value="deletion-requests">Deletion requests</TabsTrigger>
         <TabsTrigger value="revision-requests">Course changes {pendingRevisionRequests.length > 0 && <Badge variant="outline" className="ml-1 border-warning/40 text-warning">{pendingRevisionRequests.length}</Badge>}</TabsTrigger>
+        <TabsTrigger value="quiz-reviews">Quiz reviews {pendingQuizReviews > 0 && <Badge variant="outline" className="ml-1 border-warning/40 text-warning">{pendingQuizReviews}</Badge>}</TabsTrigger>
       </TabsList>
       <TabsContent value="all" className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -355,6 +364,7 @@ export default function AdminCourses() {
       </TabsContent>
 
       <TabsContent value="revision-requests" className="min-h-0 flex-1 overflow-y-auto"><RevisionRequestsTab /></TabsContent>
+      <TabsContent value="quiz-reviews" className="min-h-0 flex-1 overflow-y-auto"><QuizReviewsTab /></TabsContent>
       <TabsContent value="deletion-requests" className="flex min-h-0 flex-1 flex-col gap-4">
         <DeletionRequestsTab
           onMutated={() => {

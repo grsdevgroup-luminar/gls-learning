@@ -211,7 +211,7 @@ export default function CertificatesPage() {
       )}
 
       <Dialog open={!!active} onOpenChange={(open) => !open && setActive(null)}>
-        <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100vh-2rem)] max-w-[calc(100vw-1rem)] overflow-hidden sm:w-fit sm:max-w-[calc(100vw-2rem)]">
+        <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-1rem)] overflow-hidden sm:w-fit sm:max-w-[calc(100vw-2rem)]">
           <DialogTitle className="sr-only">
             {active ? `Certificate — ${active.courseTitle}` : 'Certificate'}
           </DialogTitle>

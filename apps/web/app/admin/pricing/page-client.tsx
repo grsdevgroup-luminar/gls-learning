@@ -144,7 +144,7 @@ export default function AdminPricing() {
 
       {/* Regions table — tier assignment + overrides live here */}
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+        <CardHeader className="flex flex-col items-start justify-between gap-3 space-y-0 sm:flex-row">
           <div className="space-y-1.5">
             <CardTitle className="flex items-center gap-2 text-base"><MapPin className="h-4 w-4 text-primary" /> Countries</CardTitle>
             <CardDescription>Assign each country to a tier, or set a custom override that beats the tier.</CardDescription>
@@ -181,7 +181,7 @@ export default function AdminPricing() {
                         items={tiers.map((t) => ({ value: t.id, label: t.name }))}
                         onValueChange={(tierId) => { if (tierId) saveRegion.mutate({ code: r.code, tierId }); }}
                       >
-                        <SelectTrigger className="h-8 w-40">
+                        <SelectTrigger className="h-8 w-44 sm:w-52">
                           <SelectValue placeholder="Unassigned">
                             {(selected: string | null) =>
                               selected ? tiers.find((t) => t.id === selected)?.name ?? "Missing tier" : "Unassigned"
@@ -292,7 +292,7 @@ function TierDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={trigger as React.ReactElement} />
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>{tier ? "Edit tier" : "New tier"}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1">
@@ -422,7 +422,7 @@ function CreateRegionDialog({
       }}
     >
       <DialogTrigger render={trigger as React.ReactElement} />
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Add country</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1">
@@ -541,7 +541,7 @@ function RegionDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={trigger as React.ReactElement} />
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>{region.flag} {region.country}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           {isBase && <p className="text-sm text-muted-foreground">Base region — full price in AUD</p>}

@@ -107,7 +107,7 @@ export default function OrgMembers() {
           <DialogTrigger render={<Button />}>
             <UserPlus /> Invite member
           </DialogTrigger>
-          <DialogContent className="max-w-sm">
+          <DialogContent className="sm:max-w-sm">
             <DialogHeader>
               <DialogTitle>Invite a member</DialogTitle>
             </DialogHeader>

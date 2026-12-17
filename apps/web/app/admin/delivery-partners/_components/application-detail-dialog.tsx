@@ -24,7 +24,7 @@ export function ApplicationDetailDialog({
 }) {
   return (
     <Dialog open={!!a} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         {a && (
           <>
             <DialogHeader>
