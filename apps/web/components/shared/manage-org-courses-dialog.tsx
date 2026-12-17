@@ -184,7 +184,7 @@ export function ManageOrgCoursesDialog({ orgId, orgName }: { orgId: string; orgN
         <DialogTrigger render={<Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" />}>
           <BookOpenCheck className="h-3 w-3" /> Courses
         </DialogTrigger>
-        <DialogContent className="flex h-[min(760px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(640px,calc(100vw-3rem))] sm:min-w-[560px] lg:w-[min(960px,calc(100vw-4rem))] lg:min-w-[880px]">
+        <DialogContent className="flex h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(640px,calc(100vw-3rem))] sm:min-w-[560px] lg:w-[min(960px,calc(100vw-4rem))] lg:min-w-[880px]">
           <DialogHeader>
             <DialogTitle>{orgName} — courses</DialogTitle>
             <DialogDescription>

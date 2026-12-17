@@ -144,7 +144,7 @@ export function ManageMembersDialog({
         <Users className="h-3.5 w-3.5" />
         {unlimited ? `${assignment.usedSeats} members` : `${assignment.usedSeats}/${assignment.memberCap} members`}
       </DialogTrigger>
-      <DialogContent className="flex h-[min(700px,calc(100vh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(760px,calc(100vw-3rem))] sm:min-w-0">
+      <DialogContent className="flex h-[min(700px,calc(100dvh-2rem))] w-[calc(100vw-2rem)] !max-w-none flex-col sm:w-[min(760px,calc(100vw-3rem))] sm:min-w-0">
         <DialogHeader>
           <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center">
             <div className="flex min-w-0 items-center gap-1.5">

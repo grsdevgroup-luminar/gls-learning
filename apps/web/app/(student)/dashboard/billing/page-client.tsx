@@ -437,7 +437,7 @@ export default function BillingPage() {
           if (!open) setSelectedOrder(null);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Purchase details</DialogTitle>
             <DialogDescription>

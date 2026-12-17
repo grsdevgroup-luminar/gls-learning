@@ -1,8 +1,15 @@
 import { Controller, Get, Param, Patch, Post } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { gradeWrittenAnswerSchema, quizAttemptSchema, type QuizAttemptInput, type GradeWrittenAnswerInput } from "@grslearning/shared";
+import {
+  adminQuizSubmissionQuerySchema,
+  gradeWrittenAnswerSchema,
+  quizAttemptSchema,
+  type AdminQuizSubmissionQuery,
+  type QuizAttemptInput,
+  type GradeWrittenAnswerInput,
+} from "@grslearning/shared";
 import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/decorators";
-import { ZodBody } from "../../common/utils/swagger";
+import { ZodBody, ZodQuery } from "../../common/utils/swagger";
 import { QuizService } from "./quiz.service";
 
 @ApiTags("quiz")
@@ -62,5 +69,19 @@ export class QuizReviewController {
     @ZodBody(gradeWrittenAnswerSchema) body: GradeWrittenAnswerInput,
   ) {
     return this.quiz.gradeWrittenAnswer(user, attemptId, answerId, body);
+  }
+}
+
+/** Admin → Quiz reviews: written-answer submissions across every course. */
+@ApiTags("quiz-review")
+@ApiBearerAuth()
+@Roles("ADMIN")
+@Controller("admin")
+export class AdminQuizReviewController {
+  constructor(private readonly quiz: QuizService) {}
+
+  @Get("quiz-submissions")
+  list(@ZodQuery(adminQuizSubmissionQuerySchema) query: AdminQuizSubmissionQuery) {
+    return this.quiz.adminListSubmissions(query);
   }
 }

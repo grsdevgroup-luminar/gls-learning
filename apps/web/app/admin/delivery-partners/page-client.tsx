@@ -16,14 +16,14 @@ export default function AdminDeliveryPartners() {
   });
 
   return (
-    <div className="flex h-screen flex-col space-y-6 p-6 md:p-8">
+    <div className="flex flex-col space-y-6 p-6 md:p-8 lg:h-screen">
       <div className="shrink-0">
         <h1 className="text-2xl font-bold tracking-tight">Delivery Partners</h1>
         <p className="text-muted-foreground">Review applications and manage your worldwide delivery partner network.</p>
       </div>
 
       <Tabs defaultValue="applications" className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="shrink-0">
+        <TabsList className="shrink-0 max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
           <TabsTrigger value="applications">
             Applications
             {!!stats?.pending && (

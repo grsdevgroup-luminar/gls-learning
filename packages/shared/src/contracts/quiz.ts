@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { searchQuerySchema, type Paginated } from "./common.js";
 
 export const QuizQuestionType = {
   MCQ: "MCQ",
@@ -116,6 +117,18 @@ export interface QuizSubmissionSummaryDto {
   writtenAnswerCount: number;
   pendingAnswerCount: number;
   createdAt: string;
+}
+
+/** Admin → Quiz reviews: written-answer submissions across every course.
+ *  Auto-graded attempts (no written answers) are never listed. */
+export const adminQuizSubmissionQuerySchema = searchQuerySchema.extend({
+  status: z.enum(["PENDING_REVIEW", "GRADED", "ALL"]).default("PENDING_REVIEW"),
+});
+export type AdminQuizSubmissionQuery = z.infer<typeof adminQuizSubmissionQuerySchema>;
+
+export interface AdminQuizSubmissionPageDto extends Paginated<QuizSubmissionSummaryDto> {
+  /** Submissions still waiting for review, whatever the filter. */
+  pendingCount: number;
 }
 
 export interface QuizSubmissionDetailDto extends QuizSubmissionSummaryDto {
