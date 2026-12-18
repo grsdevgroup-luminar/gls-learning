@@ -33,9 +33,6 @@ export type CertificateTemplateData = {
   issuer?: CertificateIssuerDto | null;
 };
 
-/** Printed on GRS certificates; the QR code still links the exact certificate. */
-const VERIFY_PAGE_URL = "https://grslearning.com/verify";
-
 /** left | center | right; anything else falls back to `fallback`. */
 function position(value: string | undefined, fallback: "left" | "center" | "right") {
   return value === "left" || value === "center" || value === "right" ? value : fallback;
@@ -100,6 +97,7 @@ type CertificateTemplateProps = {
  * overlaid at the source PDF's measured coordinates. */
 export function CertificateTemplate({ data, variant = "preview" }: CertificateTemplateProps) {
   const courseDates = formatCourseDates(data.courseStartDate, data.courseEndDate);
+  const verifyPageUrl = new URL("/verify", data.verificationUrl).toString();
   const issuer = data.issuer ?? null;
   // The course's "Certified by" (an accrediting body, or the organization for
   // its own courses, which the course builder fills in for new org courses).
@@ -184,7 +182,7 @@ export function CertificateTemplate({ data, variant = "preview" }: CertificateTe
         {!issuer && (
           <span className="certificate-template__footer-verify">
             Verify this certificate at:{" "}
-            <a href={VERIFY_PAGE_URL} target="_blank" rel="noopener noreferrer">{VERIFY_PAGE_URL}</a>
+            <a href={verifyPageUrl} target="_blank" rel="noopener noreferrer">{verifyPageUrl}</a>
           </span>
         )}
       </div>
