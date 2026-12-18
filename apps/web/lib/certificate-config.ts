@@ -9,7 +9,12 @@ const configuredBaseUrl =
 const configuredWebsite =
   process.env.NEXT_PUBLIC_CERTIFICATE_WEBSITE?.trim();
 
-export const CERTIFICATE_WEBSITE = configuredWebsite || "https://www.grslearning.com";
+// Use the public site for production certificates, including server-rendered PDFs.
+// Keep local development links on localhost unless explicitly configured.
+const productionVerificationBaseUrl =
+  "https://grslearning.com";
+
+export const CERTIFICATE_WEBSITE = configuredWebsite || "https://grslearning.com";
 export const CERTIFICATE_CONTACT_EMAIL =
   process.env.NEXT_PUBLIC_CERTIFICATE_CONTACT_EMAIL?.trim() ||
   "training@grslearning.com";
@@ -17,6 +22,8 @@ export const CERTIFICATE_CONTACT_EMAIL =
 export function certificateVerificationUrl(serial: string): string {
   const baseUrl =
     configuredBaseUrl ||
-    (typeof window !== "undefined" ? window.location.origin : CERTIFICATE_WEBSITE);
+    (process.env.NODE_ENV === "development"
+      ? (typeof window !== "undefined" ? window.location.origin : "http://localhost:3001")
+      : productionVerificationBaseUrl);
   return `${baseUrl.replace(/\/+$/, "")}/verify/${encodeURIComponent(serial)}`;
 }
