@@ -25,6 +25,20 @@ export function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
+/** Inbox preview text (the grey line under the subject). Without it, Gmail and
+ *  Apple Mail preview the first visible text in the email — the "G" logo tile
+ *  and "GRS Learning" header — so every email previewed as "G GRS Learning …".
+ *  Built from the body's own text (already HTML-safe), then padded with
+ *  invisible spacers so the client doesn't run on into the header text. */
+function preheaderFrom(bodyHtml: string): string {
+  const text = bodyHtml
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 150);
+  return text + "&#847;&zwnj;&nbsp;".repeat(60);
+}
+
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "Georgia,'Times New Roman',Times,serif";
 const BRAND = "#5b2bd6";
@@ -50,6 +64,7 @@ export function renderEmailLayout({
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${headline}</title></head>
 <body style="margin:0;padding:0;background:#f3f1ec;font-family:${FONT};-webkit-font-smoothing:antialiased">
+  <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#f3f1ec">${preheaderFrom(bodyHtml)}</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f3f1ec" style="background:#f3f1ec;padding:48px 16px">
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
