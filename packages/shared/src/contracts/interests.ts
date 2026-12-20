@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { learningCategorySchema } from "./catalog.js";
 
-/** Learners must save at least three catalog categories. */
-export const REQUIRED_INTEREST_CATEGORY_COUNT = 3;
+/** Learning interests are optional: learners may skip them, pick one, several
+ *  or every category. Saving an empty list clears them. */
 export const MAX_INTEREST_KEYWORDS = 12;
 
 const keywordSchema = z.string().trim().min(1).max(48);
@@ -10,12 +10,8 @@ const keywordSchema = z.string().trim().min(1).max(48);
 export const updateLearningPreferencesSchema = z.object({
   categories: z
     .array(learningCategorySchema)
-    .min(
-      REQUIRED_INTEREST_CATEGORY_COUNT,
-      `Choose at least ${REQUIRED_INTEREST_CATEGORY_COUNT} learning areas`,
-    )
     .refine((categories) => new Set(categories).size === categories.length, {
-      message: "Choose three different learning areas",
+      message: "Each learning area can only be chosen once",
     }),
   keywords: z
     .array(keywordSchema)

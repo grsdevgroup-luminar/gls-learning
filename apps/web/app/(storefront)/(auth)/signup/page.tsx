@@ -184,6 +184,7 @@ function SignupForm() {
     <CoursePreferencesModal
       open={preferenceOpen}
       onSaved={() => { window.location.href = next || "/dashboard"; }}
+      onSkip={() => { window.location.href = next || "/dashboard"; }}
     />
     </>
   );

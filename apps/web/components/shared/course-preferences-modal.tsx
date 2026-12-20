@@ -48,6 +48,8 @@ interface CoursePreferencesModalProps {
   initialCategories?: readonly LearningCategory[];
   onOpenChange?: (open: boolean) => void;
   onSaved: () => void;
+  /** Shown as "Skip for now" (sign-up), so choosing interests is optional. */
+  onSkip?: () => void;
   studentOnly?: boolean;
 }
 
@@ -57,6 +59,7 @@ export function CoursePreferencesModal({
   initialCategories = EMPTY_CATEGORIES,
   onOpenChange,
   onSaved,
+  onSkip,
   studentOnly = false,
 }: CoursePreferencesModalProps) {
   const { role, isLoading: sessionLoading } = useSession();
@@ -95,8 +98,22 @@ export function CoursePreferencesModal({
     });
   }
 
+  const allSelected =
+    categories.length > 0 &&
+    categories.every((category) => selectedCategories.includes(category));
+
+  function toggleAll() {
+    setSelectedCategories(allSelected ? [] : [...categories]);
+  }
+
+  // Sign-up has "Skip for now" for an empty choice; the dashboard may save an
+  // empty list to clear previously saved interests.
+  const canSave =
+    !savePreferences.isPending &&
+    (selectedCategories.length > 0 || !onSkip);
+
   async function save() {
-    if (selectedCategories.length < 3) {
+    if (!canSave) {
       return;
     }
 
@@ -149,8 +166,8 @@ export function CoursePreferencesModal({
             </DialogTitle>
 
             <DialogDescription className="w-full max-w-xl text-center text-sm sm:text-base">
-              Choose at least three categories to personalize your course
-              recommendations.
+              Pick any categories you like to personalize your course
+              recommendations. This is optional, and you can change it later.
             </DialogDescription>
           </DialogHeader>
 
@@ -199,6 +216,7 @@ export function CoursePreferencesModal({
             flex
             min-w-0
             shrink-0
+            flex-wrap
             items-center
             justify-between
             gap-3
@@ -211,18 +229,43 @@ export function CoursePreferencesModal({
             sm:py-4
           "
         >
-          <span
-            className={
-              selectedCategories.length >= 3
-                ? "shrink-0 text-sm font-medium text-primary sm:text-base"
-                : "shrink-0 text-sm text-muted-foreground sm:text-base"
-            }
-          >
-            {studentOnly
-              ? `${selectedCategories.length} selected${selectedCategories.length < 3 ? ` · choose ${3 - selectedCategories.length} more` : ""}`
-              : `${selectedCategories.length} selected`}
-          </span>
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className={
+                selectedCategories.length > 0
+                  ? "shrink-0 text-sm font-medium text-primary sm:text-base"
+                  : "shrink-0 text-sm text-muted-foreground sm:text-base"
+              }
+            >
+              {selectedCategories.length} selected
+            </span>
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto px-0 text-sm"
+              disabled={
+                savePreferences.isPending ||
+                categoriesLoading ||
+                categories.length === 0
+              }
+              onClick={toggleAll}
+            >
+              {allSelected ? "Clear all" : "Select all"}
+            </Button>
+          </div>
 
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+          {onSkip && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 px-3 text-sm sm:h-11 sm:text-base"
+              disabled={savePreferences.isPending}
+              onClick={onSkip}
+            >
+              Skip for now
+            </Button>
+          )}
           <Button
             type="button"
             className="
@@ -236,9 +279,7 @@ export function CoursePreferencesModal({
               sm:px-4
               sm:text-base
             "
-            disabled={
-              selectedCategories.length < 3 || savePreferences.isPending
-            }
+            disabled={!canSave}
             onClick={() => void save()}
           >
             {savePreferences.isPending ? (
@@ -252,6 +293,7 @@ export function CoursePreferencesModal({
               "Show recommendations"
             )}
           </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

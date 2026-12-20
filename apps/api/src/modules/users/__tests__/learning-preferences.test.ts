@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  REQUIRED_INTEREST_CATEGORY_COUNT,
   LEARNING_CATEGORIES,
   updateLearningPreferencesSchema,
 } from "@grslearning/shared";
@@ -21,7 +20,7 @@ describe("updateLearningPreferencesSchema", () => {
     ]);
   });
 
-  it("accepts three or more distinct areas without an upper limit and defaults optional keywords", () => {
+  it("accepts any number of distinct areas, including all of them, and defaults optional keywords", () => {
     const parsed = updateLearningPreferencesSchema.parse({
       categories: [
         "Development",
@@ -35,11 +34,14 @@ describe("updateLearningPreferencesSchema", () => {
     expect(parsed.keywords).toEqual([]);
   });
 
-  it("rejects fewer than three areas", () => {
+  it("accepts a single area, every area, or none (clears saved interests)", () => {
     expect(updateLearningPreferencesSchema.safeParse({
-      categories: ["Development", "Design"],
-    }).success).toBe(false);
-    expect(updateLearningPreferencesSchema.safeParse({ categories: [] }).success).toBe(false);
+      categories: ["Development"],
+    }).success).toBe(true);
+    expect(updateLearningPreferencesSchema.safeParse({
+      categories: [...LEARNING_CATEGORIES],
+    }).success).toBe(true);
+    expect(updateLearningPreferencesSchema.safeParse({ categories: [] }).success).toBe(true);
   });
 
   it("rejects duplicate areas and case-insensitive duplicate keywords", () => {
