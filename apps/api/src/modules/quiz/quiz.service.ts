@@ -95,6 +95,9 @@ export class QuizService {
       }
     }
     const writtenQuestions = lesson.quiz.questions.filter((q) => q.questionType === "WRITTEN");
+    // No pass mark: nothing to gain from copying it on a retake, so the model
+    // answer is shown straight away. With a pass mark it waits for grading.
+    const revealModelAnswers = lesson.quiz.passScore <= 0;
     const reviewerCourse = writtenQuestions.length
       ? await this.repo.findCourseReviewerContext(courseId)
       : null;
@@ -116,6 +119,7 @@ export class QuizService {
         explanation: q.explanation ?? undefined,
         questionType: q.questionType,
         writtenAnswer: answer?.writtenAnswer,
+        modelAnswer: q.questionType === "WRITTEN" && revealModelAnswers ? q.modelAnswer ?? undefined : undefined,
         pendingReview: q.questionType === "WRITTEN",
       };
     });
@@ -123,7 +127,10 @@ export class QuizService {
     const earnedMarks = lesson.quiz.questions.reduce((sum, q, i) => sum + (results[i].correct ? q.marks : 0), 0);
     const hasWritten = writtenQuestions.length > 0;
     const score = totalMarks ? Math.round((earnedMarks / totalMarks) * 100) : 0;
-    const passed = !hasWritten && quizPassed(score, lesson.quiz.passScore);
+    // Pass score 0 = no pass mark: submitting completes the lesson at any
+    // score, including quizzes with written answers (still sent for review).
+    const noPassMark = lesson.quiz.passScore <= 0;
+    const passed = noPassMark || (!hasWritten && quizPassed(score, lesson.quiz.passScore));
 
     const prev = await this.repo.findQuizResult(userId, lessonId);
     // Written answers have not been graded yet, so this is only a provisional score.
@@ -192,12 +199,14 @@ export class QuizService {
     const r = await this.repo.findQuizResult(userId, lessonId);
     if (!r) return null;
     const latest = await this.repo.findLatestStudentAttempt(userId, lessonId);
+    const noPassMark = ((await this.repo.findLessonContext(lessonId))?.quiz?.passScore ?? 70) <= 0;
     return {
       lessonId,
+      noPassMark,
       bestScore: r.bestScore,
       lastScore: latest?.score ?? r.lastScore,
       attempts: r.attempts,
-      passed: r.passed,
+      passed: r.passed || noPassMark,
       lastAttemptAt: (latest?.createdAt ?? r.lastAttemptAt).toISOString(),
       reviewStatus: latest?.reviewStatus ?? r.reviewStatus,
       latestAttempt: latest ? {
@@ -213,6 +222,9 @@ export class QuizService {
             score: answer.score,
             marks: answer.question.marks,
             feedback: answer.feedback,
+            modelAnswer: latest.reviewStatus === "GRADED" || noPassMark
+              ? answer.question.modelAnswer ?? undefined
+              : undefined,
             order: answer.question.order,
           }))
           .sort((a, b) => a.order - b.order)
@@ -331,6 +343,46 @@ export class QuizService {
     }
     if (review?.passed) {
       await this.enrollment.markLessonComplete(review.userId, review.courseId, review.lessonId);
+    }
+    return this.getSubmission(user, attemptId);
+  }
+
+  /**
+   * Closes a "Pending review" submission that has no written answers left
+   * (they were deleted when the quiz was edited before in-place saving), so it
+   * stops waiting for a review that can never happen. The score keeps only the
+   * marks already earned on auto-graded questions, and the student is told to
+   * retake the quiz.
+   */
+  async closeEmptySubmission(user: RequestUser, attemptId: string) {
+    const row = await this.repo.findQuizSubmission(attemptId);
+    if (!row) throw new NotFoundException("Quiz submission not found");
+    await this.assertReviewer(user, row.lesson.section.course.id);
+    const result = await this.repo.withLockedAttempt(attemptId, async (tx) => {
+      const current = await this.repo.findQuizSubmission(attemptId, tx);
+      if (!current) throw new NotFoundException("Quiz submission not found");
+      if (current.reviewStatus !== "PENDING_REVIEW") throw new BadRequestException("This submission has already been reviewed");
+      if (current.writtenAnswers.length > 0) throw new BadRequestException("This submission still has answers to grade");
+      const earnedMarks = current.earnedMarks ?? 0;
+      const totalMarks = current.totalMarks ?? earnedMarks;
+      const score = totalMarks ? Math.round((earnedMarks / totalMarks) * 100) : 0;
+      const passScore = (await this.repo.findLessonContext(current.lessonId))?.quiz?.passScore ?? 70;
+      const passed = passScore <= 0 || quizPassed(score, passScore);
+      await this.repo.finalizeAttempt(attemptId, score, passed, earnedMarks, totalMarks, tx);
+      const notification: NotifyInput = {
+        userId: current.userId,
+        event: "QUIZ_REVIEW_COMPLETED",
+        title: "Please retake your quiz",
+        body: `Your written answers for ${current.lesson.title} in ${current.lesson.section.course.title} couldn't be reviewed because the quiz was updated. Please open the lesson and submit the quiz again.`,
+        href: `/learn/${encodeURIComponent(current.lesson.section.course.slug)}?lesson=${encodeURIComponent(current.lessonId)}`,
+      };
+      await this.notifications.notify(notification, tx);
+      return { notification, passed, userId: current.userId, courseId: current.lesson.section.course.id, lessonId: current.lessonId };
+    });
+    void this.notifications.notifyEmailAfterCommit(result.notification)
+      .catch((error: unknown) => this.logger.error("Could not queue quiz review email", error));
+    if (result.passed) {
+      await this.enrollment.markLessonComplete(result.userId, result.courseId, result.lessonId);
     }
     return this.getSubmission(user, attemptId);
   }

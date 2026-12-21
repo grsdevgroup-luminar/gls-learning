@@ -703,9 +703,11 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
               lessonServerId,
               l.quiz.passScore,
             );
-            for (const q of quiz.questions) {
-              await authoringApi.deleteQuizQuestion(q.id);
-            }
+            // Update existing questions in place and only delete the ones the
+            // author removed. Deleting every question on save also deleted
+            // students' written answers to them (database cascade).
+            const existingIds = new Set(quiz.questions.map((q) => q.id));
+            const keptIds = new Set<string>();
             await authoringApi.clearQuizGroups(quiz.id);
             for (const [qi, item] of flattenQuizQuestions(l.quiz).entries()) {
               const { question: q, scenario, groupLabel, groupTitle, groupScenario, groupMarks, groupOrder } = item;
@@ -717,12 +719,35 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
                   order: oi,
                 }));
               if (!q.prompt.trim() || (q.questionType === "MCQ" && options.length < 2)) continue;
+              if (existingIds.has(q.id)) {
+                keptIds.add(q.id);
+                await authoringApi.updateQuizQuestion(q.id, {
+                  questionType: q.questionType,
+                  marks: q.marks,
+                  wordLimitMin: q.wordLimitMin ?? null,
+                  wordLimitMax: q.wordLimitMax ?? null,
+                  gradingRubric: q.gradingRubric || null,
+                  modelAnswer: q.modelAnswer?.trim() || null,
+                  scenario: scenario || null,
+                  groupLabel: groupLabel || null,
+                  groupTitle: groupTitle || null,
+                  groupScenario: groupScenario || null,
+                  groupMarks: groupMarks ?? null,
+                  groupOrder,
+                  prompt: q.prompt,
+                  explanation: q.explanation || null,
+                  order: qi,
+                  options: q.questionType === "MCQ" ? options : [],
+                });
+                continue;
+              }
               await authoringApi.addQuizQuestion(quiz.id, {
                 questionType: q.questionType,
                 marks: q.marks,
                 wordLimitMin: q.wordLimitMin,
                 wordLimitMax: q.wordLimitMax,
                 gradingRubric: q.gradingRubric || undefined,
+                modelAnswer: q.modelAnswer?.trim() || undefined,
                 scenario: scenario || undefined,
                 groupLabel: groupLabel || undefined,
                 groupTitle: groupTitle || undefined,
@@ -734,6 +759,9 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
                 order: qi,
                 options: q.questionType === "MCQ" ? options : [],
               });
+            }
+            for (const id of existingIds) {
+              if (!keptIds.has(id)) await authoringApi.deleteQuizQuestion(id);
             }
           }
         }

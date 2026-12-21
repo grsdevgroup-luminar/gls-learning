@@ -70,6 +70,12 @@ export class QuizReviewController {
   ) {
     return this.quiz.gradeWrittenAnswer(user, attemptId, answerId, body);
   }
+
+  /** Closes a pending submission whose written answers no longer exist. */
+  @Post("instructor/quiz-submissions/:attemptId/close")
+  close(@CurrentUser() user: RequestUser, @Param("attemptId") attemptId: string) {
+    return this.quiz.closeEmptySubmission(user, attemptId);
+  }
 }
 
 /** Admin → Quiz reviews: written-answer submissions across every course. */

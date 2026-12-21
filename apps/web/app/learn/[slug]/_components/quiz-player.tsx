@@ -55,10 +55,16 @@ export function QuizPlayer({
       if (courseId) void qc.invalidateQueries({ queryKey: ["learning-course", courseId] });
       if (result.reviewStatus === "PENDING_REVIEW") {
         toast.info("Quiz submitted for review", {
-          description: "You can continue to the next lesson. Your score and course completion will update after grading.",
+          description: quiz && quiz.passScore <= 0
+            ? "Lesson complete. Your written answers were sent for review; marks and feedback will appear here."
+            : "You can continue to the next lesson. Your score and course completion will update after grading.",
         });
       } else if (result.passed) {
-        toast.success("Quiz passed!", { description: `Scored ${result.score}%` });
+        toast.success(quiz && quiz.passScore <= 0 ? "Quiz submitted" : "Quiz passed!", {
+          description: quiz && quiz.passScore <= 0
+            ? `Scored ${result.score}%. You can continue to the next lesson.`
+            : `Scored ${result.score}%`,
+        });
         onPassed?.();
       } else {
         toast.error("Not quite — give it another shot", {
@@ -138,6 +144,7 @@ export function QuizPlayer({
               <p className="font-medium">{review.prompt}</p>
               <p className="mt-2 text-xs text-muted-foreground">Your answer</p>
               <p className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-sm">{review.answer}</p>
+              {review.modelAnswer && <ModelAnswer text={review.modelAnswer} />}
               <p className="mt-3 text-sm font-medium">Marks: {review.score ?? "Pending"}/{review.marks}</p>
               {review.feedback ? (
                 <div className="mt-3 rounded-md border border-primary/20 bg-primary/5 p-3">
@@ -159,6 +166,7 @@ export function QuizPlayer({
 
   if (attempt) {
     const passed = attempt.passed;
+    const noPassMark = quiz.passScore <= 0;
     const pendingReview = attempt.reviewStatus === "PENDING_REVIEW";
     const mcqQuestions = quiz.questions.filter((q) => q.questionType === "MCQ");
     const correctCount = attempt.results?.filter((r) => r.questionType === "MCQ" && r.correct).length ?? 0;
@@ -167,16 +175,22 @@ export function QuizPlayer({
       <div className="mx-auto w-full max-w-2xl p-6 text-center">
         <div
           className={`mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full ${
-            pendingReview ? "bg-primary/10 text-primary" : passed ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
+            pendingReview ? "bg-primary/10 text-primary" : noPassMark ? "bg-primary/10 text-primary" : passed ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
           }`}
         >
-          {pendingReview ? <Clock3 className="h-8 w-8" /> : passed ? <PartyPopper className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
+          {pendingReview ? <Clock3 className="h-8 w-8" /> : noPassMark ? <CheckCircle2 className="h-8 w-8" /> : passed ? <PartyPopper className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
         </div>
-        <h2 className="text-xl font-bold">{pendingReview ? "Submitted for review" : passed ? "You passed!" : "Almost there"}</h2>
+        <h2 className="text-xl font-bold">{pendingReview ? "Submitted for review" : noPassMark ? "Quiz submitted" : passed ? "You passed!" : "Almost there"}</h2>
         {pendingReview ? (
           <p className="mt-1 text-sm text-muted-foreground">
             {mcqQuestions.length > 0 && <>MCQ: {correctCount}/{mcqQuestions.length} correct. </>}
-            Written answers are awaiting instructor or admin grading. Your final score and pass result will appear after review.
+            {noPassMark
+              ? "Written answers are sent for review. You can continue to the next lesson."
+              : "Written answers are awaiting instructor or admin grading. Your final score and pass result will appear after review."}
+          </p>
+        ) : noPassMark ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            You scored {attempt.score}%{mcqQuestions.length > 0 ? ` (${correctCount}/${mcqQuestions.length} correct)` : ""}. Review the answers below, then continue to the next lesson or retake the quiz.
           </p>
         ) : (
           <p className="mt-1 text-sm text-muted-foreground">
@@ -218,14 +232,44 @@ export function QuizPlayer({
                       <div className="mt-2 text-xs text-muted-foreground">
                         <span className="font-medium">Your answer · Awaiting review</span>
                         <p className="mt-1 whitespace-pre-wrap rounded-md bg-muted/50 p-2">{fb?.writtenAnswer}</p>
+                        {fb?.modelAnswer && <ModelAnswer text={fb.modelAnswer} />}
                       </div>
-                    ) : !correct && fb && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Correct answer: {q.options
-                          ?.filter((o) => fb.correctOptionIds.includes(o.id))
-                          .map((o) => o.text)
-                          .join(", ")}
-                      </p>
+                    ) : fb && (
+                      <ul className="mt-2 space-y-1.5" aria-label="Answer options">
+                        {q.options?.map((o) => {
+                          const isCorrect = fb.correctOptionIds.includes(o.id);
+                          const isChosen = fb.selectedOptionIds.includes(o.id);
+                          return (
+                            <li
+                              key={o.id}
+                              className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm ${
+                                isCorrect
+                                  ? "border-success/40 bg-success/10"
+                                  : isChosen
+                                    ? "border-destructive/40 bg-destructive/10"
+                                    : "border-transparent"
+                              }`}
+                            >
+                              {isCorrect ? (
+                                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                              ) : isChosen ? (
+                                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                              ) : (
+                                <span className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                              )}
+                              <span className="min-w-0 flex-1 break-words">{o.text}</span>
+                              {(isCorrect || isChosen) && (
+                                <span className={`shrink-0 text-xs font-medium ${isCorrect ? "text-success" : "text-destructive"}`}>
+                                  {isCorrect && isChosen ? "Your answer · Correct" : isCorrect ? "Correct answer" : "Your answer"}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                        {fb.selectedOptionIds.length === 0 && (
+                          <li className="text-xs text-muted-foreground">You didn&apos;t answer this question.</li>
+                        )}
+                      </ul>
                     )}
                     {q.questionType === "MCQ" && fb?.explanation && (
                       <p className="mt-1 text-xs text-muted-foreground">{fb.explanation}</p>
@@ -238,7 +282,7 @@ export function QuizPlayer({
         </div>
 
         {!pendingReview && (
-          <Button className="mt-6" variant={passed ? "outline" : "default"} onClick={retake}>
+          <Button className="mt-6" variant={passed || noPassMark ? "outline" : "default"} onClick={retake}>
             <RotateCcw /> Retake quiz
           </Button>
         )}
@@ -254,6 +298,18 @@ export function QuizPlayer({
         <p className="mt-2 text-sm text-muted-foreground">
           Your written answers are awaiting instructor or admin grading. Your final score and pass result will appear after review.
         </p>
+        {existing.latestAttempt?.writtenReviews.some((review) => review.modelAnswer) && (
+          <div className="mt-6 space-y-3 text-left">
+            {existing.latestAttempt.writtenReviews.filter((review) => review.modelAnswer).map((review) => (
+              <div key={review.questionId} className="rounded-lg border p-4">
+                <p className="text-sm font-medium">{review.prompt}</p>
+                <p className="mt-2 text-xs text-muted-foreground">Your answer</p>
+                <p className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-sm">{review.answer}</p>
+                <ModelAnswer text={review.modelAnswer!} />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -265,7 +321,7 @@ export function QuizPlayer({
       </Badge>
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold">Knowledge check</h2>
-        <Badge variant="outline">{quiz.questions.length} questions · {quiz.passScore}% to pass</Badge>
+        <Badge variant="outline">{quiz.questions.length} questions · {quiz.passScore > 0 ? `${quiz.passScore}% to pass` : "No pass mark"}</Badge>
       </div>
       {existing && (
         <p className="mt-1 text-xs text-muted-foreground">
@@ -356,6 +412,15 @@ export function QuizPlayer({
           "Submit quiz"
         )}
       </Button>
+    </div>
+  );
+}
+
+function ModelAnswer({ text }: { text: string }) {
+  return (
+    <div className="mt-3 rounded-md border border-success/30 bg-success/5 p-3 text-left">
+      <p className="text-xs font-semibold text-success">Model answer</p>
+      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">{text}</p>
     </div>
   );
 }

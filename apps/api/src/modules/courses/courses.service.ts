@@ -259,6 +259,9 @@ export class CoursesService {
     if (await this.enrollment.isCourseAccessRevoked(userId, courseId)) {
       throw new ForbiddenException("Access to this course was revoked");
     }
+    // A course can become complete without new progress (a quiz's pass mark
+    // set to 0 after the learner submitted it); issue the certificate now.
+    await this.enrollment.reconcileCompletion(userId, courseId);
     const row = await this.repo.findById(courseId);
     if (!row) throw new NotFoundException("Course not found");
 

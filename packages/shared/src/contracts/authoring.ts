@@ -204,7 +204,9 @@ export const quizOptionInputSchema = z.object({
 export type QuizOptionInput = z.infer<typeof quizOptionInputSchema>;
 
 export const createQuizSchema = z.object({
-  passScore: z.number().int().min(0).max(100).default(70),
+  // 0 = no pass mark (students continue after submitting); set a pass mark
+  // only on quizzes that must be passed, such as a final exam.
+  passScore: z.number().int().min(0).max(100).default(0),
 });
 export type CreateQuizInput = z.infer<typeof createQuizSchema>;
 
