@@ -717,7 +717,19 @@ export class AuthoringService {
                 passScore: revisionLesson.quiz.passScore,
               },
             });
-            await tx.quizQuestion.deleteMany({ where: { quizId: quiz.id } });
+            // Keep live questions (and the students' written answers that
+            // hang off them) by updating them in place. Deleting and
+            // re-creating every question cascaded away all written answers.
+            const liveQuestions = await tx.quizQuestion.findMany({
+              where: { quizId: quiz.id },
+              orderBy: { order: "asc" },
+              select: { id: true, prompt: true, questionType: true },
+            });
+            const matchedLiveIds = matchRevisionQuestions(
+              liveQuestions,
+              revisionLesson.quiz.questions,
+            );
+            await tx.quizGroup.deleteMany({ where: { quizId: quiz.id } });
             const groupIds = new Map<string, string>();
             for (const group of revisionLesson.quiz.groups) {
               const createdGroup = await tx.quizGroup.create({
@@ -732,7 +744,37 @@ export class AuthoringService {
               });
               groupIds.set(group.id, createdGroup.id);
             }
-            for (const question of revisionLesson.quiz.questions) {
+            for (const [index, question] of revisionLesson.quiz.questions.entries()) {
+              const questionData = {
+                groupId:
+                  question.groupId && groupIds.has(question.groupId)
+                    ? groupIds.get(question.groupId)!
+                    : null,
+                scenario: question.scenario,
+                questionType: question.questionType,
+                marks: question.marks,
+                wordLimitMin: question.wordLimitMin,
+                wordLimitMax: question.wordLimitMax,
+                modelAnswer: question.modelAnswer,
+                gradingRubric: question.gradingRubric,
+                prompt: question.prompt,
+                explanation: question.explanation,
+                order: question.order,
+              };
+              const optionRows = question.options.map((option) => ({
+                text: option.text,
+                isCorrect: option.isCorrect,
+                order: option.order,
+              }));
+              const liveId = matchedLiveIds[index];
+              if (liveId) {
+                await tx.quizQuestion.update({ where: { id: liveId }, data: questionData });
+                await tx.quizOption.deleteMany({ where: { questionId: liveId } });
+                await tx.quizOption.createMany({
+                  data: optionRows.map((o) => ({ ...o, questionId: liveId })),
+                });
+                continue;
+              }
               await tx.quizQuestion.create({
                 data: {
                   quizId: quiz.id,
@@ -758,6 +800,11 @@ export class AuthoringService {
                   },
                 },
               });
+            }
+            const keptIds = new Set(matchedLiveIds.filter(Boolean));
+            const removedIds = liveQuestions.map((q) => q.id).filter((id) => !keptIds.has(id));
+            if (removedIds.length > 0) {
+              await tx.quizQuestion.deleteMany({ where: { id: { in: removedIds } } });
             }
           } else {
             await tx.quiz.deleteMany({ where: { lessonId: targetLesson.id } });
@@ -1695,19 +1742,38 @@ export class AuthoringService {
       .findQuestionQuizIdOrThrow(questionId)
       .then((r) => r.quizId);
 
+    // groupLabel: a string moves the question into that group (created if
+    // needed), null takes it out of any group, undefined leaves it alone.
+    const group =
+      typeof input.groupLabel === "string"
+        ? await this.repo.upsertQuizGroup(quizId, {
+            label: input.groupLabel,
+            title: input.groupTitle || null,
+            scenario: input.groupScenario || null,
+            marks: input.groupMarks ?? null,
+            order: input.groupOrder ?? 0,
+          })
+        : null;
+
+    // null clears a field, undefined leaves it unchanged.
     await this.repo.updateQuestionWithOptions(
       questionId,
       {
-        scenario: input.scenario ?? undefined,
+        scenario: input.scenario,
         questionType: input.questionType,
         marks: input.marks,
-        wordLimitMin: input.wordLimitMin ?? undefined,
-        wordLimitMax: input.wordLimitMax ?? undefined,
-        modelAnswer: input.modelAnswer ?? undefined,
-        gradingRubric: input.gradingRubric ?? undefined,
+        wordLimitMin: input.wordLimitMin,
+        wordLimitMax: input.wordLimitMax,
+        modelAnswer: input.modelAnswer,
+        gradingRubric: input.gradingRubric,
         prompt: input.prompt,
-        explanation: input.explanation ?? undefined,
+        explanation: input.explanation,
         order: input.order,
+        ...(group
+          ? { group: { connect: { id: group.id } } }
+          : input.groupLabel === null
+            ? { group: { disconnect: true } }
+            : {}),
       },
       input.options?.map((o, i) => ({
         text: o.text,
@@ -1750,4 +1816,35 @@ export class AuthoringService {
     }
     return this.quizDetail(quizId);
   }
+}
+
+/**
+ * Pairs each revision question with the live question it came from, so
+ * approving course changes updates questions in place instead of deleting
+ * them (which would cascade-delete students' written answers). Revisions
+ * don't store a source question id, so match an unused live question of the
+ * same type with the same prompt first, then fall back to the one at the same
+ * position. Returns the live id per revision question, or null to create one.
+ */
+export function matchRevisionQuestions(
+  live: { id: string; prompt: string; questionType: string }[],
+  revision: { prompt: string; questionType: string }[],
+): (string | null)[] {
+  const used = new Set<string>();
+  const result: (string | null)[] = revision.map((q) => {
+    const exact = live.find(
+      (l) => !used.has(l.id) && l.questionType === q.questionType && l.prompt === q.prompt,
+    );
+    if (exact) used.add(exact.id);
+    return exact?.id ?? null;
+  });
+  revision.forEach((q, i) => {
+    if (result[i]) return;
+    const samePosition = live[i];
+    if (samePosition && !used.has(samePosition.id) && samePosition.questionType === q.questionType) {
+      used.add(samePosition.id);
+      result[i] = samePosition.id;
+    }
+  });
+  return result;
 }

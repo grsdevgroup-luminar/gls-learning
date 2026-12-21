@@ -346,4 +346,44 @@ export class QuizService {
     }
     return this.getSubmission(user, attemptId);
   }
+
+  /**
+   * Closes a "Pending review" submission that has no written answers left
+   * (they were deleted when the quiz was edited before in-place saving), so it
+   * stops waiting for a review that can never happen. The score keeps only the
+   * marks already earned on auto-graded questions, and the student is told to
+   * retake the quiz.
+   */
+  async closeEmptySubmission(user: RequestUser, attemptId: string) {
+    const row = await this.repo.findQuizSubmission(attemptId);
+    if (!row) throw new NotFoundException("Quiz submission not found");
+    await this.assertReviewer(user, row.lesson.section.course.id);
+    const result = await this.repo.withLockedAttempt(attemptId, async (tx) => {
+      const current = await this.repo.findQuizSubmission(attemptId, tx);
+      if (!current) throw new NotFoundException("Quiz submission not found");
+      if (current.reviewStatus !== "PENDING_REVIEW") throw new BadRequestException("This submission has already been reviewed");
+      if (current.writtenAnswers.length > 0) throw new BadRequestException("This submission still has answers to grade");
+      const earnedMarks = current.earnedMarks ?? 0;
+      const totalMarks = current.totalMarks ?? earnedMarks;
+      const score = totalMarks ? Math.round((earnedMarks / totalMarks) * 100) : 0;
+      const passScore = (await this.repo.findLessonContext(current.lessonId))?.quiz?.passScore ?? 70;
+      const passed = passScore <= 0 || quizPassed(score, passScore);
+      await this.repo.finalizeAttempt(attemptId, score, passed, earnedMarks, totalMarks, tx);
+      const notification: NotifyInput = {
+        userId: current.userId,
+        event: "QUIZ_REVIEW_COMPLETED",
+        title: "Please retake your quiz",
+        body: `Your written answers for ${current.lesson.title} in ${current.lesson.section.course.title} couldn't be reviewed because the quiz was updated. Please open the lesson and submit the quiz again.`,
+        href: `/learn/${encodeURIComponent(current.lesson.section.course.slug)}?lesson=${encodeURIComponent(current.lessonId)}`,
+      };
+      await this.notifications.notify(notification, tx);
+      return { notification, passed, userId: current.userId, courseId: current.lesson.section.course.id, lessonId: current.lessonId };
+    });
+    void this.notifications.notifyEmailAfterCommit(result.notification)
+      .catch((error: unknown) => this.logger.error("Could not queue quiz review email", error));
+    if (result.passed) {
+      await this.enrollment.markLessonComplete(result.userId, result.courseId, result.lessonId);
+    }
+    return this.getSubmission(user, attemptId);
+  }
 }

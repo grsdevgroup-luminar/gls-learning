@@ -1023,6 +1023,33 @@ export const authoringApi = {
       method: "POST",
       body,
     }),
+  /** Updates a question in place, keeping students' written answers to it.
+   *  null clears a field; leaving a field out keeps it unchanged. */
+  updateQuizQuestion: (
+    questionId: string,
+    body: {
+      scenario?: string | null;
+      questionType?: "MCQ" | "WRITTEN";
+      marks?: number;
+      wordLimitMin?: number | null;
+      wordLimitMax?: number | null;
+      modelAnswer?: string | null;
+      gradingRubric?: string | null;
+      groupLabel?: string | null;
+      groupTitle?: string | null;
+      groupScenario?: string | null;
+      groupMarks?: number | null;
+      groupOrder?: number;
+      prompt?: string;
+      explanation?: string | null;
+      order?: number;
+      options?: { text: string; isCorrect: boolean; order?: number }[];
+    },
+  ) =>
+    apiFetch<AuthoringQuizDto>(`/quiz-questions/${questionId}`, {
+      method: "PATCH",
+      body,
+    }),
   deleteQuizQuestion: (questionId: string) =>
     apiFetch<AuthoringQuizDto>(`/quiz-questions/${questionId}`, {
       method: "DELETE",
@@ -1186,4 +1213,6 @@ export const instructorApi = {
     apiFetch<QuizSubmissionDetailDto>(`/instructor/quiz-submissions/${attemptId}`),
   gradeWrittenAnswer: (attemptId: string, answerId: string, body: { score: number; feedback?: string }) =>
     apiFetch<QuizSubmissionDetailDto>(`/instructor/quiz-submissions/${attemptId}/answers/${answerId}`, { method: "PATCH", body }),
+  closeEmptyQuizSubmission: (attemptId: string) =>
+    apiFetch<QuizSubmissionDetailDto>(`/instructor/quiz-submissions/${attemptId}/close`, { method: "POST" }),
 };
