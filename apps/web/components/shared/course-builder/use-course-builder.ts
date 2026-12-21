@@ -723,6 +723,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
                 wordLimitMin: q.wordLimitMin,
                 wordLimitMax: q.wordLimitMax,
                 gradingRubric: q.gradingRubric || undefined,
+                modelAnswer: q.modelAnswer?.trim() || undefined,
                 scenario: scenario || undefined,
                 groupLabel: groupLabel || undefined,
                 groupTitle: groupTitle || undefined,

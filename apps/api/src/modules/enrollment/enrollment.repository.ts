@@ -327,11 +327,14 @@ export class EnrollmentRepository {
 
   /** A quiz counts as complete only after a passing result, including when a
    *  later retake is awaiting written review. Ignore legacy manual quiz flags. */
+  /** Quiz lessons that count as complete: passed, or submitted at least once
+   *  when the quiz has no pass mark (pass score 0) — so a student who failed
+   *  a quiz before its pass mark was removed is unlocked without retaking. */
   findPassedQuizLessons(userId: string, courseIds: string[]) {
     return this.prisma.quizResult.findMany({
       where: {
         userId,
-        passed: true,
+        OR: [{ passed: true }, { lesson: { quiz: { passScore: { lte: 0 } } } }],
         lesson: {
           type: "QUIZ",
           archivedAt: null,

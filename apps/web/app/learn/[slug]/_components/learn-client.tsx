@@ -237,7 +237,7 @@ export function LearnClient({ course }: { course: CourseDetailDto }) {
               {current.type === "QUIZ" ? (
                 quizResult?.passed ? (
                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-success/10 px-3 py-1.5 text-sm font-medium text-success">
-                    <CheckCircle2 className="h-4 w-4" /> Passed · {quizResult.bestScore}%
+                    <CheckCircle2 className="h-4 w-4" /> {quizResult.noPassMark ? "Completed" : "Passed"} · {quizResult.noPassMark ? `Best score ${quizResult.bestScore}%` : `${quizResult.bestScore}%`}
                   </span>
                 ) : (
                   <span className="text-sm text-muted-foreground">

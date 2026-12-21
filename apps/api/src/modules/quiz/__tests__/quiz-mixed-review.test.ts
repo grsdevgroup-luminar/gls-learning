@@ -34,6 +34,7 @@ function makeService(repo: Record<string, unknown>) {
 describe("mixed quiz review", () => {
   it("returns only the student's latest reviewed written answers and feedback", async () => {
     const repo = {
+      findLessonContext: vi.fn().mockResolvedValue({ quiz: { passScore: 70 } }),
       findQuizResult: vi.fn().mockResolvedValue({
         bestScore: 90,
         lastScore: 90,
@@ -169,6 +170,73 @@ describe("mixed quiz review", () => {
     );
     expect(notifications.notify).not.toHaveBeenCalled();
     expect(notifications.notifyAdmins).not.toHaveBeenCalled();
+  });
+
+  it("completes a quiz with no pass mark (pass score 0) at any score, but not one with a pass mark", async () => {
+    const mcq = (passScore: number) => ({
+      findLessonContext: vi.fn().mockResolvedValue({
+        title: "Quiz", section: { courseId: "course_1" },
+        quiz: { passScore, questions: [{ id: "mcq_1", questionType: "MCQ", marks: 10, options: [{ id: "o1", isCorrect: true }, { id: "o2", isCorrect: false }] }] },
+      }),
+      findQuizResult: vi.fn().mockResolvedValue(null),
+      saveAttempt: vi.fn().mockResolvedValue({ id: "attempt_x" }),
+    });
+
+    const open = makeService(mcq(0));
+    const wrong = { answers: [{ questionId: "mcq_1", optionIds: ["o2"] }] };
+    const result = await open.service.submitAttempt("student_1", "lesson_1", wrong);
+    expect(result.score).toBe(0);
+    expect(result.passed).toBe(true);
+    expect(open.enrollment.markLessonComplete).toHaveBeenCalledWith("student_1", "course_1", "lesson_1");
+
+    const gated = makeService(mcq(70));
+    const failed = await gated.service.submitAttempt("student_1", "lesson_1", wrong);
+    expect(failed.passed).toBe(false);
+    expect(gated.enrollment.markLessonComplete).not.toHaveBeenCalled();
+  });
+
+  it("completes a written quiz with no pass mark on submit while still sending it for review", async () => {
+    const repo = {
+      findLessonContext: vi.fn().mockResolvedValue({
+        title: "Reflection", section: { courseId: "course_1" },
+        quiz: { passScore: 0, questions: [{ id: "written_1", questionType: "WRITTEN", marks: 10, options: [] }] },
+      }),
+      findQuizResult: vi.fn().mockResolvedValue(null),
+      findCourseReviewerContext: vi.fn().mockResolvedValue({
+        id: "course_1", title: "Course", instructorId: "admin_1", instructor: { role: "ADMIN" },
+      }),
+      saveAttempt: vi.fn().mockResolvedValue({ id: "attempt_w" }),
+    };
+    const { service, enrollment } = makeService(repo);
+
+    const result = await service.submitAttempt("student_1", "lesson_1", {
+      answers: [{ questionId: "written_1", writtenAnswer: "Answer" }],
+    });
+
+    expect(result.passed).toBe(true);
+    expect(result.reviewStatus).toBe("PENDING_REVIEW");
+    expect(enrollment.markLessonComplete).toHaveBeenCalled();
+  });
+
+  it("shows the model answer right after submitting only when the quiz has no pass mark", async () => {
+    const written = (passScore: number) => ({
+      findLessonContext: vi.fn().mockResolvedValue({
+        title: "Reflection", section: { courseId: "course_1" },
+        quiz: { passScore, questions: [{ id: "written_1", questionType: "WRITTEN", marks: 10, modelAnswer: "The ideal answer", options: [] }] },
+      }),
+      findQuizResult: vi.fn().mockResolvedValue(null),
+      findCourseReviewerContext: vi.fn().mockResolvedValue({
+        id: "course_1", title: "Course", instructorId: "admin_1", instructor: { role: "ADMIN" },
+      }),
+      saveAttempt: vi.fn().mockResolvedValue({ id: "attempt_m" }),
+    });
+    const input = { answers: [{ questionId: "written_1", writtenAnswer: "Mine" }] };
+
+    const open = await makeService(written(0)).service.submitAttempt("student_1", "lesson_1", input);
+    expect(open.results[0].modelAnswer).toBe("The ideal answer");
+
+    const exam = await makeService(written(70)).service.submitAttempt("student_1", "lesson_1", input);
+    expect(exam.results[0].modelAnswer).toBeUndefined();
   });
 
   it("recalculates a revised written grade without counting the old grade twice", async () => {

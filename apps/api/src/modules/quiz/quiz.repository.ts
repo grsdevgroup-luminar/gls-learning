@@ -53,7 +53,7 @@ export class QuizRepository {
             answer: true,
             score: true,
             feedback: true,
-            question: { select: { prompt: true, marks: true, order: true } },
+            question: { select: { prompt: true, marks: true, order: true, modelAnswer: true } },
           },
         },
       },
