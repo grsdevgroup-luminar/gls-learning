@@ -59,7 +59,7 @@ export function emptyQuestion(): BuilderQuizQuestion {
 }
 
 export function emptyQuiz(): BuilderQuiz {
-  return { passScore: 70, minutesPerQuestion: 1, groups: [{ id: nextId("g"), label: "", title: "", scenario: "", questions: [emptyQuestion()] }] };
+  return { passScore: 0, minutesPerQuestion: 1, groups: [{ id: nextId("g"), label: "", title: "", scenario: "", questions: [emptyQuestion()] }] };
 }
 
 export function flattenQuizQuestions(quiz: BuilderQuiz) {
@@ -196,7 +196,7 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1.5 text-sm font-medium"><HelpCircle className="h-3.5 w-3.5 text-primary" /> Quiz questions</div>
         <div className="flex flex-wrap items-center justify-start gap-3 sm:justify-end">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5"><Label className="text-xs text-muted-foreground">Pass score</Label><Input type="number" min={0} max={100} value={quiz.passScore} onChange={(e) => onChange({ ...quiz, passScore: Number(e.target.value) || 0 })} className="h-7 w-16" /><span className="text-xs text-muted-foreground">%</span></div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5"><Label className="text-xs text-muted-foreground">Pass score</Label><Input type="number" min={0} max={100} value={quiz.passScore} onChange={(e) => onChange({ ...quiz, passScore: Number(e.target.value) || 0 })} className="h-7 w-16" /><span className="text-xs text-muted-foreground">%</span><span className="basis-full text-[11px] text-muted-foreground">{quiz.passScore > 0 ? "Students must reach this score to continue and for the certificate." : "0 = no pass mark: students continue after submitting."}</span></div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5"><Label className="text-xs text-muted-foreground">Time / question</Label><Input type="number" min={1} value={quiz.minutesPerQuestion} onChange={(e) => onChange({ ...quiz, minutesPerQuestion: Math.max(1, Number(e.target.value) || 1) })} className="h-7 w-16" /><span className="text-xs text-muted-foreground">min · {totalQuestions * quiz.minutesPerQuestion} min total</span></div>
         </div>
       </div>
@@ -239,6 +239,7 @@ export function QuizEditor({ quiz, onChange }: { quiz: BuilderQuiz; onChange: (n
                 {q.questionType === "WRITTEN" ? (
                   <div className="mt-2 space-y-2">
                     <div className="grid gap-2 sm:grid-cols-2"><Input type="number" min={0} value={q.wordLimitMin ?? ""} onChange={(e) => patchQuestion(group.id, q.id, { wordLimitMin: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder="Minimum words (optional)" /><Input type="number" min={1} value={q.wordLimitMax ?? ""} onChange={(e) => patchQuestion(group.id, q.id, { wordLimitMax: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder="Maximum words (optional)" /></div>
+                    <Textarea value={q.modelAnswer ?? ""} onChange={(e) => patchQuestion(group.id, q.id, { modelAnswer: e.target.value })} placeholder="Model answer (optional). Shown to students after submitting, or after grading when the quiz has a pass mark" aria-label="Model answer" className="min-h-16 text-sm" />
                     <Textarea value={q.gradingRubric ?? ""} onChange={(e) => patchQuestion(group.id, q.id, { gradingRubric: e.target.value })} placeholder="Optional grading rubric for the instructor" className="min-h-16 text-sm" />
                   </div>
                 ) : <div className="mt-2 space-y-2">

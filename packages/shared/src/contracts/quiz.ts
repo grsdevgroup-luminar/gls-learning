@@ -64,6 +64,9 @@ export interface QuizQuestionResultDto {
   explanation?: string;
   questionType?: QuizQuestionType;
   writtenAnswer?: string;
+  /** Written questions only: the author's model answer. Revealed right after
+   *  submitting when the quiz has no pass mark; otherwise only once graded. */
+  modelAnswer?: string;
   pendingReview?: boolean;
 }
 export interface QuizAttemptResultDto {
@@ -84,7 +87,10 @@ export interface QuizResultDto {
   bestScore: number;
   lastScore: number;
   attempts: number;
+  /** True once passed — or, for a quiz with no pass mark, once submitted. */
   passed: boolean;
+  /** The quiz has no pass mark (pass score 0): submitting completes it. */
+  noPassMark?: boolean;
   lastAttemptAt: string;
   reviewStatus?: "AUTO_GRADED" | "PENDING_REVIEW" | "GRADED";
   latestAttempt?: {
@@ -99,6 +105,8 @@ export interface QuizResultDto {
       score: number | null;
       marks: number;
       feedback: string | null;
+      /** Revealed once graded, or straight away when the quiz has no pass mark. */
+      modelAnswer?: string;
     }>;
   };
 }

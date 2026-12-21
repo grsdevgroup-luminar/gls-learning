@@ -95,6 +95,9 @@ export class QuizService {
       }
     }
     const writtenQuestions = lesson.quiz.questions.filter((q) => q.questionType === "WRITTEN");
+    // No pass mark: nothing to gain from copying it on a retake, so the model
+    // answer is shown straight away. With a pass mark it waits for grading.
+    const revealModelAnswers = lesson.quiz.passScore <= 0;
     const reviewerCourse = writtenQuestions.length
       ? await this.repo.findCourseReviewerContext(courseId)
       : null;
@@ -116,6 +119,7 @@ export class QuizService {
         explanation: q.explanation ?? undefined,
         questionType: q.questionType,
         writtenAnswer: answer?.writtenAnswer,
+        modelAnswer: q.questionType === "WRITTEN" && revealModelAnswers ? q.modelAnswer ?? undefined : undefined,
         pendingReview: q.questionType === "WRITTEN",
       };
     });
@@ -123,7 +127,10 @@ export class QuizService {
     const earnedMarks = lesson.quiz.questions.reduce((sum, q, i) => sum + (results[i].correct ? q.marks : 0), 0);
     const hasWritten = writtenQuestions.length > 0;
     const score = totalMarks ? Math.round((earnedMarks / totalMarks) * 100) : 0;
-    const passed = !hasWritten && quizPassed(score, lesson.quiz.passScore);
+    // Pass score 0 = no pass mark: submitting completes the lesson at any
+    // score, including quizzes with written answers (still sent for review).
+    const noPassMark = lesson.quiz.passScore <= 0;
+    const passed = noPassMark || (!hasWritten && quizPassed(score, lesson.quiz.passScore));
 
     const prev = await this.repo.findQuizResult(userId, lessonId);
     // Written answers have not been graded yet, so this is only a provisional score.
@@ -192,12 +199,14 @@ export class QuizService {
     const r = await this.repo.findQuizResult(userId, lessonId);
     if (!r) return null;
     const latest = await this.repo.findLatestStudentAttempt(userId, lessonId);
+    const noPassMark = ((await this.repo.findLessonContext(lessonId))?.quiz?.passScore ?? 70) <= 0;
     return {
       lessonId,
+      noPassMark,
       bestScore: r.bestScore,
       lastScore: latest?.score ?? r.lastScore,
       attempts: r.attempts,
-      passed: r.passed,
+      passed: r.passed || noPassMark,
       lastAttemptAt: (latest?.createdAt ?? r.lastAttemptAt).toISOString(),
       reviewStatus: latest?.reviewStatus ?? r.reviewStatus,
       latestAttempt: latest ? {
@@ -213,6 +222,9 @@ export class QuizService {
             score: answer.score,
             marks: answer.question.marks,
             feedback: answer.feedback,
+            modelAnswer: latest.reviewStatus === "GRADED" || noPassMark
+              ? answer.question.modelAnswer ?? undefined
+              : undefined,
             order: answer.question.order,
           }))
           .sort((a, b) => a.order - b.order)

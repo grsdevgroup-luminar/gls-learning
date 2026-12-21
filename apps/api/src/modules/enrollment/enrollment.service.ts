@@ -667,6 +667,21 @@ export class EnrollmentService {
     return { watchTimeSec };
   }
 
+  /** Issues the completion status and certificate for a learner whose course
+   *  became complete without them completing anything new — e.g. a quiz's
+   *  pass mark was removed after they had already submitted it. Called when
+   *  the learner opens the course; writes nothing when there's nothing to do. */
+  async reconcileCompletion(userId: string, courseId: string): Promise<void> {
+    const enrollment = await this.repo.findIdByUserAndCourse(userId, courseId);
+    if (!enrollment) return;
+    if (await this.repo.findCertificateByEnrollment(enrollment.id)) return;
+    const [lessonCount] = await this.repo.countLessonsAndCompleted(courseId, enrollment.id);
+    const completedCount = (await this.completedLessonIds(userId, courseId)).length;
+    if (!isCourseComplete(completedCount, lessonCount)) return;
+    await this.updateStatus(enrollment.id, true);
+    await this.manageCertificate(userId, enrollment.id, courseId, true);
+  }
+
   /** Mark a lesson complete (used when a quiz is passed). Idempotent. */
   async markLessonComplete(
     userId: string,
