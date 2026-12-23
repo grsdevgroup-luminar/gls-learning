@@ -8,6 +8,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { OrganizationsService } from "../organizations/organizations.service";
 import { StreamCleanupService } from "../media/stream-cleanup.service";
 import { MediaService } from "../media/media.service";
+import { OrgBillingService } from "../billing/org-billing.service";
 import { MAINTENANCE_QUEUE } from "./jobs.constants";
 import { MaintenanceRepository } from "./maintenance.repository";
 import { NotificationsRepository } from "./notifications.repository";
@@ -31,6 +32,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly organizations: OrganizationsService,
     private readonly streamCleanup: StreamCleanupService,
     private readonly media: MediaService,
+    private readonly orgBilling: OrgBillingService,
   ) {
     super();
   }
@@ -43,6 +45,8 @@ export class MaintenanceProcessor extends WorkerHost {
       await this.alerts.dailyRevenue();
       return { ok: true };
     }
+    if (job.name === "org-plan-sweep") return this.orgBilling.sweep();
+    if (job.name === "org-usage-sync") return this.orgBilling.syncStreamingUsage();
     if (job.name === "org-invite-expiry") {
       await this.organizations.checkExpiredInvitations();
       return { ok: true };

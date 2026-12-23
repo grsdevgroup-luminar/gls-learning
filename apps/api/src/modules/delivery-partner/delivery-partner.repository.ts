@@ -424,7 +424,7 @@ export class DeliveryPartnerRepository {
   findCourseStatus(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { status: true, archivedAt: true },
+      select: { status: true, archivedAt: true, ownerOrgId: true },
     });
   }
 

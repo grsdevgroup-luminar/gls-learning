@@ -15,7 +15,7 @@ import type {
   WebhookInput,
   WebhookResult,
 } from "../../interfaces/payment-gateway.interface";
-import type { OrderRow } from "../../types";
+import { orderLabel, type OrderRow } from "../../types";
 import { GATEWAY_TIMEOUT_MS } from "../gateway-timeout";
 
 @Injectable()
@@ -65,10 +65,7 @@ export class StripeGateway implements PaymentGateway {
               currency: order.currency.toLowerCase(),
               unit_amount: order.totalCents,
               product_data: {
-                name:
-                  order.items.length === 1
-                    ? order.items[0].titleSnapshot
-                    : `${order.items.length} courses`,
+                name: orderLabel(order),
               },
             },
           },

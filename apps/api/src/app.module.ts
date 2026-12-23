@@ -28,6 +28,7 @@ import { AdminModule } from "./modules/admin/admin.module";
 import { DeliveryPartnerModule } from "./modules/delivery-partner/delivery-partner.module";
 import { PayoutsModule } from "./modules/payouts/payouts.module";
 import { OrganizationsModule } from "./modules/organizations/organizations.module";
+import { OrgBillingModule } from "./modules/billing/org-billing.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { CreditsModule } from "./modules/credits/credits.module";
 import { JobsModule } from "./modules/jobs/jobs.module";
@@ -86,6 +87,7 @@ import { RequestLoggingMiddleware } from "./logging/request-logging.middleware";
     DeliveryPartnerModule,
     PayoutsModule,
     OrganizationsModule,
+    OrgBillingModule,
     NotificationsModule,
     CreditsModule,
     JobsModule,

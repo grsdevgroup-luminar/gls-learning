@@ -31,5 +31,6 @@ export * from "./contracts/automation-params.js";
 export * from "./contracts/delivery-partner.js";
 export * from "./contracts/payouts.js";
 export * from "./contracts/organizations.js";
+export * from "./contracts/billing.js";
 export * from "./contracts/pricing.js";
 export * from "./contracts/credits.js";

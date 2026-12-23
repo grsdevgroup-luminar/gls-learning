@@ -8,7 +8,8 @@ const staffUser: RequestUser = { id: "staff_1", email: "mgr@techcorp.io", role: 
 const owner: RequestUser = { id: "owner_1", email: "owner@techcorp.io", role: "ORG_ADMIN" };
 const org = {
   id: "org_1", slug: "techcorp", name: "TechCorp", status: "ACTIVE", accessLocksAt: null,
-  seatCount: 1, usedSeats: 1, createdAt: new Date(), members: [], _count: { courseAssignments: 0 },
+  seatCount: 1, usedSeats: 1, staffLimit: 5, createdAt: new Date(), members: [], _count: { courseAssignments: 0 },
+  planId: "plan_free", plan: { name: "Free" }, planPeriodEnd: null,
 } as unknown as OrgRow;
 
 function makeService(repo: Partial<OrganizationsRepository>) {
@@ -23,12 +24,20 @@ function makeService(repo: Partial<OrganizationsRepository>) {
     incrementTotalInvitesSent: vi.fn(),
     upsertOrgMember: vi.fn(),
     incrementUsedSeats: vi.fn(),
-    markInvitationClaimed: vi.fn(),
+    markInvitationClaimed: vi.fn().mockResolvedValue(true),
+    takeSeat: vi.fn().mockResolvedValue(true),
+    countPendingInvites: vi.fn().mockResolvedValue(0),
     updateUserRole: vi.fn(),
     ...repo,
   } as unknown as OrganizationsRepository;
   const service = new OrganizationsService(
-    { $transaction: vi.fn(async (fn: (tx: object) => unknown) => fn({})), $queryRaw: vi.fn().mockResolvedValue([]) } as never,
+    {
+      $transaction: vi.fn(async (fn: (tx: object) => unknown) => fn({
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
+        orgMember: { count: vi.fn().mockResolvedValue(0) },
+      })),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+    } as never,
     fullRepo,
     { sendOrgInvite: vi.fn().mockResolvedValue(undefined) } as never,
     { notify: vi.fn().mockResolvedValue(undefined), notifyEmailAfterCommit: vi.fn() } as never,
@@ -61,7 +70,7 @@ describe("org STAFF roles", () => {
     });
     await service.invite(owner, "org_1", { email: "mgr@techcorp.io", role: "STAFF", title: "Manager" });
     expect(repo.createInvitation).toHaveBeenCalledWith(
-      expect.objectContaining({ role: "STAFF", title: "Manager" }), {},
+      expect.objectContaining({ role: "STAFF", title: "Manager" }), expect.anything(),
     );
 
     vi.mocked(repo.countStaff).mockResolvedValue(5);
@@ -80,9 +89,9 @@ describe("org STAFF roles", () => {
       findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: "staff_1", email: "mgr@techcorp.io", name: "Mo", role: "STUDENT" }),
     });
     await service.claimInvitation(staffUser, "tok");
-    expect(repo.upsertOrgMember).toHaveBeenCalledWith("org_1", "staff_1", "mgr@techcorp.io", "Mo", "STAFF", {}, "Manager");
-    expect(repo.incrementUsedSeats).not.toHaveBeenCalled();
-    expect(repo.updateUserRole).toHaveBeenCalledWith("staff_1", "ORG_ADMIN", {});
+    expect(repo.upsertOrgMember).toHaveBeenCalledWith("org_1", "staff_1", "mgr@techcorp.io", "Mo", "STAFF", expect.anything(), "Manager");
+    expect(repo.takeSeat).not.toHaveBeenCalled();
+    expect(repo.updateUserRole).toHaveBeenCalledWith("staff_1", "ORG_ADMIN", expect.anything());
   });
 
   it("a STAFF invite can't overwrite a partner/platform account", async () => {
@@ -95,4 +104,42 @@ describe("org STAFF roles", () => {
     });
     await expect(service.claimInvitation(staffUser, "tok")).rejects.toThrow(ForbiddenException);
   });
+
+  it("counts pending member invites against the plan's seats", async () => {
+    const { service, repo } = makeService({
+      findAdminMembership: ownerMembership,
+      findOrgBySlugOrId: vi.fn().mockResolvedValue({ ...org, seatCount: 15, usedSeats: 10 }),
+      countPendingInvites: vi.fn().mockResolvedValue(5),
+    });
+    await expect(service.invite(owner, "org_1", { email: "a@b.io", role: "MEMBER" })).rejects.toThrow(BadRequestException);
+    expect(repo.createInvitation).not.toHaveBeenCalled();
+  });
+
+  it("refuses a member claim when the atomic seat take finds the org full", async () => {
+    const invite = {
+      orgId: "org_1", email: "l@techcorp.io", role: "MEMBER", title: null,
+      claimedAt: null, declinedAt: null, expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service } = makeService({
+      findInvitationByTokenPlain: vi.fn().mockResolvedValue(invite),
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: "u", email: "l@techcorp.io", name: "L", role: "STUDENT" }),
+      takeSeat: vi.fn().mockResolvedValue(false),
+    });
+    await expect(service.claimInvitation({ id: "u", email: "l@techcorp.io", role: "STUDENT" }, "tok")).rejects.toThrow("Organization is full");
+  });
+
+  it("re-checks the plan's team-user limit when an invite is claimed", async () => {
+    const invite = {
+      orgId: "org_1", email: "mgr@techcorp.io", role: "STAFF", title: "Manager",
+      claimedAt: null, declinedAt: null, expiresAt: new Date(Date.now() + 60_000),
+    };
+    const { service, repo } = makeService({
+      findInvitationByTokenPlain: vi.fn().mockResolvedValue(invite),
+      findOrgByIdOrThrow: vi.fn().mockResolvedValue({ ...org, staffLimit: 0 }),
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: "staff_1", email: "mgr@techcorp.io", name: "Mo", role: "STUDENT" }),
+    });
+    await expect(service.claimInvitation(staffUser, "tok")).rejects.toThrow(BadRequestException);
+    expect(repo.updateUserRole).not.toHaveBeenCalled();
+  });
 });
+

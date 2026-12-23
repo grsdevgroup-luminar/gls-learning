@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { regionalPriceCents } from "@grslearning/shared";
 import type { UsersService } from "../../users/users.service";
@@ -119,5 +119,22 @@ describe("CheckoutService money guards", () => {
     await service.createSession("u1", { courseIds: ["c1"], gateway: "STRIPE", expectedTotalCents: 5999 }, null);
     expect(repo.markFailedIfPending).toHaveBeenCalledWith("old", "u1");
     expect(orders.createPending).toHaveBeenCalledWith(expect.objectContaining({ totalCents: 5999 }));
+  });
+
+  it("never resumes an org subscription order through course checkout", async () => {
+    const sub = { id: "sub", userId: "u1", status: "PENDING", purpose: "ORG_SUBSCRIPTION", gateway: "STRIPE", items: [] };
+    const { service } = makeService({ findById: vi.fn().mockResolvedValue(sub) });
+    await expect(service.resumeSession("u1", "sub")).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("refuses an Idempotency-Key replay that resolves to an org subscription order", async () => {
+    const sub = { id: "sub", userId: "u1", status: "PENDING", purpose: "ORG_SUBSCRIPTION", gateway: "STRIPE",
+      totalCents: 5999, currency: "AUD", creditAppliedCents: 0, couponCode: null, campaignCode: null,
+      items: [{ courseId: "c1" }] };
+    const { service, orders } = makeService({ findOrderByIdempotencyKey: vi.fn().mockResolvedValue(sub) });
+    await expect(
+      service.createSession("u1", { courseIds: ["c1"], gateway: "STRIPE" }, null, "key-123456789"),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(orders.createPending).not.toHaveBeenCalled();
   });
 });

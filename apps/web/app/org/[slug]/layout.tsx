@@ -42,6 +42,7 @@ export default async function OrgLayout({
       ? [{ href: `/org/${slug}/certificates`, label: "Certificates", icon: "Award" } satisfies NavItem]
       : []),
     { href: `/org/${slug}/members`, label: "Members", icon: "Users" },
+    ...(!staff ? [{ href: `/org/${slug}/billing`, label: "Billing", icon: "Receipt" } satisfies NavItem] : []),
     { href: `/org/${slug}/account`, label: "Account", icon: "Settings" },
   ];
 

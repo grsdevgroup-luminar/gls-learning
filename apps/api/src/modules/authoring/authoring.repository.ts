@@ -183,8 +183,8 @@ export class AuthoringRepository {
     });
   }
 
-  createCourse(data: Prisma.CourseCreateInput) {
-    return this.prisma.course.create({ data });
+  createCourse(data: Prisma.CourseCreateInput, tx?: Db) {
+    return (tx ?? this.prisma).course.create({ data });
   }
 
   updateCourse(id: string, data: Prisma.CourseUpdateInput) {

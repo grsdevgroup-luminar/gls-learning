@@ -127,7 +127,7 @@ describe("resolveBunnyVideoState", () => {
   });
 
   it("maps Finished to ready with a rounded duration", () => {
-    expect(resolveBunnyVideoState(video())).toEqual({ kind: "ready", durationSec: 600 });
+    expect(resolveBunnyVideoState(video())).toEqual({ kind: "ready", durationSec: 600, storageBytes: null });
   });
 
   it("is ready early once the first rendition is playable", () => {
@@ -162,6 +162,7 @@ describe("resolveBunnyVideoState", () => {
     expect(resolveBunnyVideoState(video({ length: 0 }))).toEqual({
       kind: "ready",
       durationSec: null,
+      storageBytes: null,
     });
   });
 });

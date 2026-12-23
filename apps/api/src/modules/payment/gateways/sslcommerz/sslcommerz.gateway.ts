@@ -13,7 +13,7 @@ import type {
   WebhookInput,
   WebhookResult,
 } from "../../interfaces/payment-gateway.interface";
-import { toCents, type OrderRow } from "../../types";
+import { orderLabel, toCents, type OrderRow } from "../../types";
 import { gatewaySignal } from "../gateway-timeout";
 
 /** Session-init response (relevant fields). */
@@ -115,8 +115,8 @@ export class SslcommerzGateway implements PaymentGateway {
     );
     // Product / customer fields are required by their schema; snapshot enough
     // to satisfy the validator without leaking anything sensitive.
-    params.set("product_name", order.items[0]?.titleSnapshot ?? "Course");
-    params.set("product_category", "course");
+    params.set("product_name", orderLabel(order));
+    params.set("product_category", order.purpose === "ORG_SUBSCRIPTION" ? "subscription" : "course");
     params.set("product_profile", "general");
     params.set("cus_name", "Learner");
     params.set("cus_email", "learner@example.com");
@@ -125,7 +125,7 @@ export class SslcommerzGateway implements PaymentGateway {
     params.set("cus_city", "N/A");
     params.set("cus_country", "N/A");
     params.set("shipping_method", "NO");
-    params.set("num_of_item", String(order.items.length));
+    params.set("num_of_item", String(Math.max(1, order.items.length)));
 
     const res = await fetch(
       `${this.baseUrl()}/gwprocess/v4/api.php`,
@@ -172,6 +172,13 @@ export class SslcommerzGateway implements PaymentGateway {
     if (!res.ok) {
       throw new BadRequestException(
         `SSLCommerz refund failed: ${await res.text()}`,
+      );
+    }
+    // SSLCommerz reports refund failures inside an HTTP 200.
+    const json = (await res.json().catch(() => null)) as { APIConnect?: string; status?: string; errorReason?: string } | null;
+    if (json?.APIConnect !== "DONE" || (json.status !== "success" && json.status !== "processing")) {
+      throw new BadRequestException(
+        `SSLCommerz refund failed: ${json?.errorReason ?? json?.status ?? "unexpected response"}`,
       );
     }
   }

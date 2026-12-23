@@ -25,8 +25,8 @@
     "infra:down": "docker compose down"
   },
   "devDependencies": {
-    "turbo": "^2.3.3",
-    "typescript": "^5.7.2",
-    "prettier": "^3.4.2"
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "^5.9.3"
   }
 }

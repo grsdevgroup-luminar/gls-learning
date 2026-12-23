@@ -264,12 +264,25 @@ export class UploadRepository {
     cloudflareUid: string,
     lessonId: string,
     courseId: string,
+    orgId: string | null,
     tx?: Db,
   ) {
     return this.db(tx).upload.update({
       where: { cloudflareUid },
-      data: { lessonId, courseId },
+      data: { lessonId, courseId, ...(orgId ? { orgId } : {}) },
     });
+  }
+
+  /** Bunny-reported size and length (null leaves the stored value). */
+  recordVideoFacts(uploadId: string, storageBytes: number | null, durationSec: number | null, tx?: Db) {
+    if (storageBytes === null && durationSec === null) return Promise.resolve();
+    return this.db(tx).upload.update({
+      where: { id: uploadId },
+      data: {
+        ...(storageBytes !== null ? { storageBytes: BigInt(storageBytes) } : {}),
+        ...(durationSec !== null ? { durationSec } : {}),
+      },
+    }).then(() => undefined);
   }
 
   detachFromLesson(cloudflareUid: string, tx?: Db, expectedLessonId?: string) {

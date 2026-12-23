@@ -102,6 +102,7 @@ function makeService(overrides: {
     findByCloudflareUid: vi.fn(),
     findByIdAndOwner: vi.fn(),
     markReadyFromEncoding: vi.fn().mockResolvedValue(true),
+    recordVideoFacts: vi.fn().mockResolvedValue(undefined),
     markFailedFromEncoding: vi.fn().mockResolvedValue(true),
     markProcessingFromUploading: vi.fn().mockResolvedValue(true),
     markFailed: vi.fn(async (id: string, reason: string) =>
@@ -131,7 +132,10 @@ function makeService(overrides: {
   } as unknown as EnrollmentService;
 
   return {
-    service: new MediaService(config, repo, uploads, enrollment, streamCleanup, bunny),
+    service: new MediaService(config, repo, uploads, enrollment, streamCleanup, bunny, {
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn({ course: { findUnique: vi.fn().mockResolvedValue(null) } })),
+      upload: { findUnique: vi.fn().mockResolvedValue(null) },
+    } as never),
     repo,
     uploads,
     enrollment,

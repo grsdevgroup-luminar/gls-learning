@@ -9,7 +9,8 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { ORG_STAFF_LIMIT, isOrgAccessLocked } from "@grslearning/shared";
+import { isOrgAccessLocked } from "@grslearning/shared";
+import { findFreePlan, lockOrg, planLimitsData } from "../billing/org-plan";
 import type {
   AdminMembershipEntryDto,
   AssignOrgCourseInput,
@@ -95,6 +96,13 @@ export class OrganizationsService {
       courseLimit: o.courseLimit,
       courseMinutesLimit: o.courseMinutesLimit,
       customCertificatesEnabled: o.customCertificatesEnabled,
+      staffLimit: o.staffLimit,
+      storageGbLimit: o.storageGbLimit,
+      streamingGbMonthly: o.streamingGbMonthly,
+      uploadMinutesMonthly: o.uploadMinutesMonthly,
+      planId: o.planId,
+      planName: o.plan.name,
+      planPeriodEnd: o.planPeriodEnd?.toISOString() ?? null,
     };
   }
 
@@ -198,14 +206,18 @@ export class OrganizationsService {
         const { count } = await this.repo.reviewOrganizationApplication(input.applicationId, "APPROVED", reviewerId ?? null, null, tx);
         if (!count) throw new ConflictException("This application was already reviewed");
       }
+      // Every new org starts on the Free plan (limits copied from it).
+      const free = await findFreePlan(tx);
       const created = await this.repo.createOrganizationWithAdmin(
         {
           name: input.name,
           slug,
           domain: input.domain,
           adminEmail,
-          seatCount: input.seatCount,
           status: "TRIAL",
+          ...planLimitsData(free),
+          plan: { connect: { id: free.id } },
+          planChangedAt: new Date(),
         },
         { email: adminEmail, name: adminName },
         tx,
@@ -256,7 +268,11 @@ export class OrganizationsService {
    *  courses, branded certificates) — suspend those orgs instead. */
   async remove(idOrSlug: string): Promise<{ ok: true }> {
     const org = await this.getRow(idOrSlug);
-    const [courses, certificates] = await this.repo.countDeletionBlockers(org.id);
+    const [courses, certificates, subscriptionOrders] = await this.repo.countDeletionBlockers(org.id);
+    if (subscriptionOrders)
+      throw new ConflictException(
+        `${org.name} has subscription payments on record — suspend the organization instead of deleting it`,
+      );
     if (courses)
       throw new ConflictException(
         `${org.name} owns ${courses} course${courses === 1 ? "" : "s"} — suspend the organization instead of deleting it`,
@@ -306,10 +322,10 @@ export class OrganizationsService {
   }
 
   /**
-   * Org admins may edit their own branding (name, domain, logo). `seatCount`
-   * and `status` are commercial fields — letting a customer raise their own
-   * seat count or lift a suspension would be self-serve entitlement — so those
-   * are platform-admin only.
+   * Org admins may edit only their own branding (name, domain, logo) — an
+   * allowlist, so a new commercial field can never become self-serve by
+   * omission. Status/suspension are platform-admin only; seats, course quotas
+   * and certificates come solely from the org's plan (billing module).
    */
   async update(
     user: RequestUser,
@@ -317,25 +333,15 @@ export class OrganizationsService {
     input: UpdateOrganizationInput,
   ): Promise<OrganizationDto> {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
-    if (
-      user.role !== "ADMIN" &&
-      (input.seatCount !== undefined ||
-        input.status !== undefined ||
-        input.suspensionMode !== undefined ||
-        input.graceDays !== undefined ||
-        input.courseUploadEnabled !== undefined ||
-        input.courseLimit !== undefined ||
-        input.courseMinutesLimit !== undefined ||
-        input.customCertificatesEnabled !== undefined)
-    )
+    const SELF_SERVE = new Set(["name", "domain", "logoUrl"]);
+    if (user.role !== "ADMIN" && Object.keys(input).some((k) => !SELF_SERVE.has(k)))
       throw new ForbiddenException(
-        "Seat count and status are managed by GRS Learning — contact support",
+        "Plan limits and status are managed by GRS Learning — see Billing to change your plan",
       );
 
-    const { suspensionMode, graceDays, ...rest } = input;
-    const previousOrg =
-      input.status || input.seatCount !== undefined ? await this.getRow(orgId) : null;
-    const data: Prisma.OrganizationUpdateInput = { ...rest };
+    const { suspensionMode, graceDays, name, domain, logoUrl, status } = input;
+    const previousOrg = status ? await this.getRow(orgId) : null;
+    const data: Prisma.OrganizationUpdateInput = { name, domain, logoUrl, status };
     if (input.status === "SUSPENDED") {
       const mode = suspensionMode ?? "LOCK_NOW";
       if (mode === "GRACE_PERIOD" && !graceDays)
@@ -353,19 +359,6 @@ export class OrganizationsService {
     const notifications = await this.prisma.$transaction(async (tx) => {
       await this.repo.updateOrganization(orgId, data, tx);
       const sent: NotifyInput[] = [];
-      if (
-        previousOrg &&
-        input.seatCount !== undefined &&
-        input.seatCount !== previousOrg.seatCount
-      ) {
-        const raised = input.seatCount > previousOrg.seatCount;
-        sent.push(...(await this.notifyOrgAdmins(orgId, {
-          event: "ORG_SEATS_CHANGED",
-          title: raised ? "Seats increased" : "Seats decreased",
-          body: `${input.name ?? previousOrg.name} now has ${input.seatCount} seats (was ${previousOrg.seatCount}). ${previousOrg.usedSeats} ${previousOrg.usedSeats === 1 ? "is" : "are"} in use.`,
-          href: `/org/${previousOrg.slug}/members`,
-        }, tx)));
-      }
       if (!input.status || input.status === previousOrg?.status) return sent;
       const statusCopy = input.status === "SUSPENDED"
         ? {
@@ -397,10 +390,11 @@ export class OrganizationsService {
     if (user.role !== "ADMIN" && input.role === "ADMIN")
       throw new BadRequestException("Org admins can only invite members or team users");
     const title = input.role === "STAFF" ? input.title! : null;
-    if (input.role === "MEMBER" && org.usedSeats >= org.seatCount)
-      throw new BadRequestException("No seats remaining");
-    if (input.role === "STAFF" && (await this.repo.countStaff(orgId)) >= ORG_STAFF_LIMIT)
-      throw new BadRequestException(`An organization can have up to ${ORG_STAFF_LIMIT} team users`);
+    // Pending invites hold a seat too, so a plan's seats can't be over-invited.
+    if (input.role === "MEMBER" && org.usedSeats + (await this.repo.countPendingInvites(orgId, "MEMBER")) >= org.seatCount)
+      throw new BadRequestException("No seats remaining — remove a member, cancel a pending invite, or upgrade your plan");
+    if (input.role === "STAFF" && (await this.repo.countStaff(orgId)) >= org.staffLimit)
+      throw new BadRequestException(`Your plan allows up to ${org.staffLimit} team users`);
     const email = input.email.toLowerCase();
     if (await this.repo.findActiveMemberByEmail(orgId, email))
       throw new ConflictException("This student is already a member.");
@@ -506,8 +500,20 @@ export class OrganizationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const org = await this.repo.findOrgByIdOrThrow(invite.orgId, tx);
-      if (invite.role === "MEMBER" && org.usedSeats >= org.seatCount)
+      // Both are conditional writes, so two concurrent claims can't both
+      // take the last seat or reuse one token.
+      if (!(await this.repo.markInvitationClaimed(token, tx)))
+        throw new BadRequestException("Invalid or expired invitation");
+      if (invite.role === "MEMBER" && !(await this.repo.takeSeat(invite.orgId, tx)))
         throw new BadRequestException("Organization is full");
+      // Team users: re-checked here under the org lock, so parallel invites or
+      // invites sent before a downgrade can't exceed the plan.
+      if (invite.role === "STAFF") {
+        await lockOrg(tx, invite.orgId);
+        const staff = await tx.orgMember.count({ where: { orgId: invite.orgId, role: "STAFF", removedAt: null } });
+        if (staff >= org.staffLimit)
+          throw new BadRequestException("This organization's plan has no room for another team user");
+      }
 
       await this.repo.upsertOrgMember(
         invite.orgId,
@@ -518,9 +524,6 @@ export class OrganizationsService {
         tx,
         invite.title,
       );
-      if (invite.role === "MEMBER")
-        await this.repo.incrementUsedSeats(invite.orgId, tx);
-      await this.repo.markInvitationClaimed(token, tx);
       if (invite.role !== "MEMBER")
         await this.repo.updateUserRole(user.id, "ORG_ADMIN", tx);
 
@@ -638,9 +641,10 @@ export class OrganizationsService {
         throw new BadRequestException("An organization must keep one admin");
     }
     const org = await this.getRow(orgId);
-    await this.repo.softRemoveMember(memberId, user.id, reason);
-    if (member.role === "MEMBER")
-      await this.repo.decrementUsedSeats(orgId);
+    await this.prisma.$transaction(async (tx) => {
+      await this.repo.softRemoveMember(memberId, user.id, reason, tx);
+      if (member.role === "MEMBER") await this.repo.decrementUsedSeats(orgId, tx);
+    });
     if (member.role === "STAFF" && member.userId)
       await this.repo.revertStaffRole(member.userId);
     void this.audit.record({

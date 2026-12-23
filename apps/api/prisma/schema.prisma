@@ -80,6 +80,18 @@ enum OrgMemberRole {
   STAFF
 }
 
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+/// What an Order pays for. ORG_SUBSCRIPTION orders have no OrderItems and are
+/// activated by OrgSubscriptionActivator, never by the course fulfilment path.
+enum OrderPurpose {
+  COURSE
+  ORG_SUBSCRIPTION
+}
+
 enum OrgSuspensionMode {
   LOCK_NOW
   GRACE_PERIOD
@@ -147,11 +159,13 @@ enum NameChangeRequestStatus {
   APPROVED
   REJECTED
 }
+
 enum CourseDeletionRequestStatus {
   PENDING
   APPROVED
   REJECTED
 }
+
 /// IN_PERSON: the class ran outside the platform; the enrollment only carries
 /// the certificate and never opens the online course.
 enum EnrollmentType {
@@ -294,18 +308,22 @@ enum NotificationEvent {
   CERTIFICATE_RESTORED
   ORG_COURSE_PUBLISHED
   COURSE_ACCESS_GRANTED
+  ORG_PLAN_CHANGED
+  ORG_PLAN_EXPIRING
+  ORG_PLAN_EXPIRED
+  ORG_USAGE_LIMIT
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
 
 model User {
-  id                 String   @id @default(cuid())
-  email              String   @unique
+  id                 String    @id @default(cuid())
+  email              String    @unique
   /// Legacy — sign-in is passwordless (email OTP). Kept nullable and unused
   /// so a rollback can still read old hashes; new accounts leave it null.
   passwordHash       String?
   name               String
-  nameChangeCount    Int      @default(0)
+  nameChangeCount    Int       @default(0)
   avatar             String?
   /// Internal storage key for a platform-uploaded avatar (e.g.
   /// `avatars/{userId}/{ulid}.jpg`). Null when the user set an external URL.
@@ -314,36 +332,36 @@ model User {
   country            String?
   /// E.164, e.g. +8801712345678. Optional: SMS reminders are skipped without it.
   phone              String?
-  role               UserRole @default(STUDENT)
-  emailVerified      Boolean  @default(false)
+  role               UserRole  @default(STUDENT)
+  emailVerified      Boolean   @default(false)
   /// Legacy (password era) — unused since passwordless sign-in.
-  mustChangePassword Boolean  @default(false)
+  mustChangePassword Boolean   @default(false)
   /// Set by a platform admin to block sign-in and every authenticated request.
   /// Null = not suspended.
   suspendedAt        DateTime?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  studentProfile             StudentProfile?
-  instructorProfile          InstructorProfile?
+  studentProfile    StudentProfile?
+  instructorProfile InstructorProfile?
 
-  nameChangeRequests      InstructorNameChangeRequest[]
-  expertiseChangeRequests InstructorExpertiseChangeRequest[]
+  nameChangeRequests         InstructorNameChangeRequest[]
+  expertiseChangeRequests    InstructorExpertiseChangeRequest[]
   refreshTokens              RefreshToken[]
   passwordResetTokens        PasswordResetToken[]
   enrollments                Enrollment[]
   quizResults                QuizResult[]
   lessonNotes                LessonNote[]
   quizAttempts               QuizAttempt[]
-  gradedWrittenAnswers       WrittenAnswerSubmission[] @relation("WrittenAnswerGrader")
+  gradedWrittenAnswers       WrittenAnswerSubmission[]          @relation("WrittenAnswerGrader")
   reviews                    Review[]
   comments                   Comment[]
   helpfulReviewVotes         ReviewHelpful[]
   orders                     Order[]
   reminderLogs               ReminderLog[]
   couponRedemptions          CouponRedemption[]
-  authoredCourses            Course[]                @relation("InstructorCourses")
-  categoryProposals          Category[]              @relation("CategoryProposals")
+  authoredCourses            Course[]                           @relation("InstructorCourses")
+  categoryProposals          Category[]                         @relation("CategoryProposals")
   deliveryPartner            DeliveryPartner?
   deliveryPartnerMemberships DeliveryPartnerMember[]
   orgMemberships             OrgMember[]
@@ -351,16 +369,16 @@ model User {
   payouts                    Payout[]
   cart                       Cart?
   notifications              Notification[]
-  creditLedger               StudentCreditLedger[]   @relation("CreditLedgerOwner")
-  creditGrants               StudentCreditLedger[]   @relation("CreditLedgerAdmin")
+  creditLedger               StudentCreditLedger[]              @relation("CreditLedgerOwner")
+  creditGrants               StudentCreditLedger[]              @relation("CreditLedgerAdmin")
   /// Denormalized — kept in sync transactionally on notification create/read,
   /// never derived from a live COUNT(*). See NOTIFICATION_SYSTEM_PLAN.md.
-  unreadNotificationCount    Int                     @default(0)
+  unreadNotificationCount    Int                                @default(0)
   uploads                    Upload[]
   editedEmailTemplates       EmailTemplate[]
   courseDeletionRequests     CourseDeletionRequest[]
 
-  submittedCourseRevisions   CourseRevisionRequest[] @relation("RevisionSubmitter")
+  submittedCourseRevisions CourseRevisionRequest[] @relation("RevisionSubmitter")
 
   @@index([role])
 }
@@ -438,13 +456,13 @@ model InstructorProfile {
 }
 
 model InstructorNameChangeRequest {
-  id            String                 @id @default(cuid())
+  id            String                  @id @default(cuid())
   userId        String
-  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   currentName   String
   requestedName String
   status        NameChangeRequestStatus @default(PENDING)
-  requestedAt   DateTime               @default(now())
+  requestedAt   DateTime                @default(now())
   reviewedAt    DateTime?
   reviewedBy    String?
   note          String?
@@ -454,13 +472,13 @@ model InstructorNameChangeRequest {
 }
 
 model InstructorExpertiseChangeRequest {
-  id                 String                 @id @default(cuid())
+  id                 String                  @id @default(cuid())
   userId             String
-  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   currentExpertise   String?
   requestedExpertise String
   status             NameChangeRequestStatus @default(PENDING)
-  requestedAt        DateTime               @default(now())
+  requestedAt        DateTime                @default(now())
   reviewedAt         DateTime?
   reviewedBy         String?
   note               String?
@@ -468,6 +486,7 @@ model InstructorExpertiseChangeRequest {
   @@index([status])
   @@index([userId, status])
 }
+
 /// An instructor's request to delete a course they own — course deletion can
 /// affect enrolled students and revenue, so an instructor can only ever
 /// request it; the course is only actually deleted once an admin approves.
@@ -492,24 +511,26 @@ model CourseDeletionRequest {
   @@index([courseId])
   @@index([instructorId])
 }
+
 model CourseRevisionRequest {
-  id              String               @id @default(cuid())
-  courseId        String
-  course          Course               @relation("CourseEditRequests", fields: [courseId], references: [id], onDelete: Cascade)
+  id               String               @id @default(cuid())
+  courseId         String
+  course           Course               @relation("CourseEditRequests", fields: [courseId], references: [id], onDelete: Cascade)
   revisionCourseId String               @unique
-  revisionCourse  Course               @relation("RevisionEditRequest", fields: [revisionCourseId], references: [id], onDelete: Cascade)
-  instructorId    String
-  instructor      User                 @relation("RevisionSubmitter", fields: [instructorId], references: [id], onDelete: Cascade)
-  status          CourseRevisionStatus @default(PENDING)
-  requestedAt     DateTime             @default(now())
-  reviewedAt      DateTime?
-  reviewedBy      String?
-  reviewNote      String?
+  revisionCourse   Course               @relation("RevisionEditRequest", fields: [revisionCourseId], references: [id], onDelete: Cascade)
+  instructorId     String
+  instructor       User                 @relation("RevisionSubmitter", fields: [instructorId], references: [id], onDelete: Cascade)
+  status           CourseRevisionStatus @default(PENDING)
+  requestedAt      DateTime             @default(now())
+  reviewedAt       DateTime?
+  reviewedBy       String?
+  reviewNote       String?
 
   @@index([status])
   @@index([courseId])
   @@index([instructorId])
 }
+
 model InstructorApplication {
   id          String           @id @default(cuid())
   userId      String?
@@ -552,41 +573,41 @@ model Category {
 // ─── Catalog ──────────────────────────────────────────────────────────────────
 
 model Course {
-  id                 String       @id @default(cuid())
-  courseNumber       String       @unique
-  slug               String       @unique
-  title              String
-  subtitle           String       @default("")
-  description        String       @default("")
-  category           String
-  isoStandard        String       @default("")
+  id                   String       @id @default(cuid())
+  courseNumber         String       @unique
+  slug                 String       @unique
+  title                String
+  subtitle             String       @default("")
+  description          String       @default("")
+  category             String
+  isoStandard          String       @default("")
   /// Certificate line: "This Course is certified by {certifiedBy} for
   /// Training of {certifiedFor}." Required in the course builder.
-  certifiedBy        String       @default("")
-  certifiedFor       String       @default("")
-  level              CourseLevel  @default(ALL_LEVELS)
-  thumbnail          String       @default("")
-  instructorId       String
-  instructor         User         @relation("InstructorCourses", fields: [instructorId], references: [id])
-  basePriceCents     Int
-  originalPriceCents Int?
-  language           String       @default("English")
-  status             CourseStatus @default(DRAFT)
-  bestseller         Boolean      @default(false)
-  whatYouLearn       String[]
-  requirements       String[]
+  certifiedBy          String       @default("")
+  certifiedFor         String       @default("")
+  level                CourseLevel  @default(ALL_LEVELS)
+  thumbnail            String       @default("")
+  instructorId         String
+  instructor           User         @relation("InstructorCourses", fields: [instructorId], references: [id])
+  basePriceCents       Int
+  originalPriceCents   Int?
+  language             String       @default("English")
+  status               CourseStatus @default(DRAFT)
+  bestseller           Boolean      @default(false)
+  whatYouLearn         String[]
+  requirements         String[]
   /// Optional, course-specific public page copy. Empty fields are hidden.
-  pageContent        Json         @default("{}")
-  ratingAvg          Float        @default(0)
-  reviewCount        Int          @default(0)
-  ratingWeightedCount Float       @default(0)
-  completedReviewCount Int        @default(0)
-  studentCount       Int          @default(0)
-  revenueCents       Int          @default(0)
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
-  publishedAt        DateTime?
-  archivedAt         DateTime?
+  pageContent          Json         @default("{}")
+  ratingAvg            Float        @default(0)
+  reviewCount          Int          @default(0)
+  ratingWeightedCount  Float        @default(0)
+  completedReviewCount Int          @default(0)
+  studentCount         Int          @default(0)
+  revenueCents         Int          @default(0)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  publishedAt          DateTime?
+  archivedAt           DateTime?
 
   /// Independent of org assignment — see CourseOrgAssignment. PRIVATE hides a
   /// course from the public catalog/direct-link entirely; org membership (via
@@ -612,11 +633,11 @@ model Course {
   deliveryPartnerAssignments DeliveryPartnerCourseAssignment[]
   campaignCourses            DeliveryPartnerCampaignCourse[]
   deletionRequests           CourseDeletionRequest[]
-  editRequests               CourseRevisionRequest[] @relation("CourseEditRequests")
+  editRequests               CourseRevisionRequest[]           @relation("CourseEditRequests")
   revisionOfId               String?
-  revisionOf                 Course? @relation("CourseRevisions", fields: [revisionOfId], references: [id], onDelete: Cascade)
-  revisions                  Course[] @relation("CourseRevisions")
-  editRequest                CourseRevisionRequest? @relation("RevisionEditRequest")
+  revisionOf                 Course?                           @relation("CourseRevisions", fields: [revisionOfId], references: [id], onDelete: Cascade)
+  revisions                  Course[]                          @relation("CourseRevisions")
+  editRequest                CourseRevisionRequest?            @relation("RevisionEditRequest")
   courseResources            CourseResource[]
 
   @@index([revisionOfId])
@@ -664,14 +685,14 @@ model CourseOrgAssignment {
 }
 
 model Section {
-  id               String   @id @default(cuid())
-  courseId         String
-  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  title            String
-  order            Int      @default(0)
-  sourceSectionId  String?
-  archivedAt       DateTime?
-  lessons  Lesson[]
+  id              String    @id @default(cuid())
+  courseId        String
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title           String
+  order           Int       @default(0)
+  sourceSectionId String?
+  archivedAt      DateTime?
+  lessons         Lesson[]
 
   @@index([courseId])
 }
@@ -679,19 +700,19 @@ model Section {
 model Lesson {
   id              String     @id @default(cuid())
   sectionId       String
-  section        Section    @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  title          String
-  durationSec    Int        @default(0)
-  type           LessonType @default(VIDEO)
-  preview        Boolean    @default(false)
-  order          Int        @default(0)
-  articleContent String?
-  resources      Json       @default("[]")
-  cfVideoUid     String?
-  pptxStorageKey String?
-  pptxName       String?
-  pptxSizeLabel  String?
-  pptxDurationSec Int       @default(0)
+  section         Section    @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  title           String
+  durationSec     Int        @default(0)
+  type            LessonType @default(VIDEO)
+  preview         Boolean    @default(false)
+  order           Int        @default(0)
+  articleContent  String?
+  resources       Json       @default("[]")
+  cfVideoUid      String?
+  pptxStorageKey  String?
+  pptxName        String?
+  pptxSizeLabel   String?
+  pptxDurationSec Int        @default(0)
   createdAt       DateTime   @default(now())
   sourceLessonId  String?
   archivedAt      DateTime?
@@ -704,6 +725,7 @@ model Lesson {
   upload         Upload?
 
   @@index([sectionId])
+  @@index([cfVideoUid])
 }
 
 /// Application-owned Cloudflare Stream upload reservation. Source of truth for
@@ -728,7 +750,17 @@ model Upload {
   expiresAt       DateTime
   completedAt     DateTime?
   readyAt         DateTime?
+  /// Organization whose storage/streaming allowance this video counts against.
+  orgId           String?
+  /// Bunny `storageSize` (all renditions) — server truth, unlike `bytes`.
+  storageBytes    BigInt?
+  /// Bunny `length` in seconds.
+  durationSec     Int?
+  /// Last Bunny `totalWatchTime` (seconds) folded into the org's streaming
+  /// usage. NULL = not seen yet: the first sync records a baseline only.
+  watchTimeSec    BigInt?
 
+  @@index([orgId, status])
   @@index([ownerUserId, status])
   @@index([status, expiresAt])
   @@index([courseId])
@@ -761,22 +793,22 @@ model QuizGroup {
 }
 
 model QuizQuestion {
-  id          String       @id @default(cuid())
-  quizId      String
-  quiz        Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  groupId     String?
-  group       QuizGroup?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  questionType QuizQuestionType @default(MCQ)
-  marks       Int          @default(1)
-  wordLimitMin Int?
-  wordLimitMax Int?
-  modelAnswer String?
-  gradingRubric String?
-  scenario    String?
-  prompt      String
-  explanation String?
-  order       Int          @default(0)
-  options     QuizOption[]
+  id             String                    @id @default(cuid())
+  quizId         String
+  quiz           Quiz                      @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  groupId        String?
+  group          QuizGroup?                @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  questionType   QuizQuestionType          @default(MCQ)
+  marks          Int                       @default(1)
+  wordLimitMin   Int?
+  wordLimitMax   Int?
+  modelAnswer    String?
+  gradingRubric  String?
+  scenario       String?
+  prompt         String
+  explanation    String?
+  order          Int                       @default(0)
+  options        QuizOption[]
   writtenAnswers WrittenAnswerSubmission[]
 
   @@index([quizId])
@@ -824,16 +856,16 @@ model Enrollment {
 }
 
 model LessonProgress {
-  id           String     @id @default(cuid())
-  enrollmentId String
-  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  lessonId     String
-  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  id            String     @id @default(cuid())
+  enrollmentId  String
+  enrollment    Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lessonId      String
+  lesson        Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   // `false` means previously completed then unchecked — the row stays so
   // time learned remains credited. Sequential access and progress % ignore it.
-  completed    Boolean    @default(true)
-  pptxCompleted Boolean   @default(false)
-  completedAt  DateTime   @default(now())
+  completed     Boolean    @default(true)
+  pptxCompleted Boolean    @default(false)
+  completedAt   DateTime   @default(now())
 
   @@unique([enrollmentId, lessonId])
   @@index([lessonId])
@@ -855,34 +887,34 @@ model LessonNote {
 }
 
 model QuizResult {
-  id            String   @id @default(cuid())
+  id            String                  @id @default(cuid())
   userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   lessonId      String
-  lesson        Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  bestScore     Int      @default(0)
-  lastScore     Int      @default(0)
-  attempts      Int      @default(0)
-  passed        Boolean  @default(false)
+  lesson        Lesson                  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  bestScore     Int                     @default(0)
+  lastScore     Int                     @default(0)
+  attempts      Int                     @default(0)
+  passed        Boolean                 @default(false)
   reviewStatus  QuizAttemptReviewStatus @default(AUTO_GRADED)
-  lastAttemptAt DateTime @default(now())
+  lastAttemptAt DateTime                @default(now())
 
   @@unique([userId, lessonId])
   @@index([lessonId])
 }
 
 model QuizAttempt {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lessonId  String
-  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  score     Int
-  passed    Boolean
+  id           String                  @id @default(cuid())
+  userId       String
+  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId     String
+  lesson       Lesson                  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  score        Int
+  passed       Boolean
   reviewStatus QuizAttemptReviewStatus @default(AUTO_GRADED)
-  earnedMarks Int?
-  totalMarks Int?
-  createdAt DateTime @default(now())
+  earnedMarks  Int?
+  totalMarks   Int?
+  createdAt    DateTime                @default(now())
 
   writtenAnswers WrittenAnswerSubmission[]
 
@@ -890,19 +922,19 @@ model QuizAttempt {
 }
 
 model WrittenAnswerSubmission {
-  id          String   @id @default(cuid())
-  attemptId   String
-  attempt     QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  questionId  String
-  question    QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  answer      String
-  score       Int?
-  feedback    String?
-  gradedById  String?
-  gradedBy    User?    @relation("WrittenAnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
-  gradedAt    DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String       @id @default(cuid())
+  attemptId  String
+  attempt    QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId String
+  question   QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answer     String
+  score      Int?
+  feedback   String?
+  gradedById String?
+  gradedBy   User?        @relation("WrittenAnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  gradedAt   DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 
   @@unique([attemptId, questionId])
   @@index([questionId])
@@ -910,17 +942,17 @@ model WrittenAnswerSubmission {
 }
 
 model Certificate {
-  id           String     @id @default(cuid())
-  enrollmentId String     @unique
+  id              String                  @id @default(cuid())
+  enrollmentId    String                  @unique
   /// Cascades with the enrollment. AuthoringService blocks course deletion
   /// whenever a certificate or enrollment exists; archive preserves both.
-  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  serial       String     @unique
-  uniqueId     String     @unique
-  learnerName  String
-  courseNumber String
-  pdfUrl       String?
-  issuedAt     DateTime   @default(now())
+  enrollment      Enrollment              @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  serial          String                  @unique
+  uniqueId        String                  @unique
+  learnerName     String
+  courseNumber    String
+  pdfUrl          String?
+  issuedAt        DateTime                @default(now())
   /// Admin corrections to the printed course dates. Null = use the
   /// enrollment's enrolledAt / completedAt, as before.
   courseStartDate DateTime?
@@ -928,63 +960,63 @@ model Certificate {
   /// Set when an admin revokes the certificate: it stops verifying, leaves the
   /// learner's dashboard and is never re-issued for this enrollment (the row
   /// still exists). Clearing it restores the certificate.
-  revokedAt     DateTime?
-  revokedReason String?
+  revokedAt       DateTime?
+  revokedReason   String?
   /// Set when issued for a course owned by an organization with custom
   /// certificates: the exact branding version printed. Null = GRS template.
-  brandingId String?
-  branding   OrgCertificateBranding? @relation(fields: [brandingId], references: [id], onDelete: Restrict)
+  brandingId      String?
+  branding        OrgCertificateBranding? @relation(fields: [brandingId], references: [id], onDelete: Restrict)
 
   @@index([brandingId])
 }
 
 /// Certificates issued by the previous site have no enrollment on this platform.
 model LegacyCertificate {
-  id                String    @id @default(cuid())
-  serial            String    @unique
+  id              String    @id @default(cuid())
+  serial          String    @unique
   /// Optional: older certificates (e.g. first aid) were printed without one.
   /// Still unique when present; Postgres allows any number of NULLs.
-  uniqueId          String?   @unique
-  learnerName       String
+  uniqueId        String?   @unique
+  learnerName     String
   /// Printed course name, e.g. "FIRST AID TRAINING". When empty, the course is
   /// shown as the standard (the original legacy certificates).
-  courseName        String?
+  courseName      String?
   /// e.g. "Lead Auditor", "Internal Auditor", "1-Day Awareness Training", or any
   /// custom type an admin enters; empty for courses like first aid. Shown as
   /// "Course type" on the verify page.
-  courseType        String?
-  standard          String?
-  courseNumber      String?
-  courseStartDate   DateTime  @db.Date
-  courseEndDate     DateTime  @db.Date
-  issuedAt          DateTime  @db.Date
+  courseType      String?
+  standard        String?
+  courseNumber    String?
+  courseStartDate DateTime  @db.Date
+  courseEndDate   DateTime  @db.Date
+  issuedAt        DateTime  @db.Date
   /// Last day the certificate is valid; verification shows "Expired" after it.
-  expiresAt         DateTime? @db.Date
-  source            String   @default("previous_site")
-  importedById      String
-  importedAt        DateTime @default(now())
+  expiresAt       DateTime? @db.Date
+  source          String    @default("previous_site")
+  importedById    String
+  importedAt      DateTime  @default(now())
 }
 
 // ─── Engagement ───────────────────────────────────────────────────────────────
 
 model Review {
-  id                 String        @id @default(cuid())
+  id                 String          @id @default(cuid())
   courseId           String
-  course             Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course             Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
   userId             String
-  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   rating             Int
-  progressPercent    Int           @default(0)
-  ratingStage        RatingStage   @default(STARTED)
-  ratingWeight       Float         @default(0.35)
+  progressPercent    Int             @default(0)
+  ratingStage        RatingStage     @default(STARTED)
+  ratingWeight       Float           @default(0.35)
   // Legacy storage retained for database compatibility; not exposed in review APIs or UI.
   title              String
   body               String
-  status             ReviewStatus  @default(PENDING)
+  status             ReviewStatus    @default(PENDING)
   // Keeps the moderation state to restore when an admin unhides the review.
   statusBeforeHidden ReviewStatus?
-  helpful            Int           @default(0)
-  createdAt          DateTime      @default(now())
+  helpful            Int             @default(0)
+  createdAt          DateTime        @default(now())
   helpfulVotes       ReviewHelpful[]
 
   @@unique([courseId, userId])
@@ -1054,6 +1086,13 @@ model Order {
   createdAt           DateTime       @default(now())
   paidAt              DateTime?
 
+  purpose      OrderPurpose     @default(COURSE)
+  /// ORG_SUBSCRIPTION only: the org, plan and period length being bought.
+  orgId        String?
+  orgPlanId    String?
+  orgPlan      OrgPlan?         @relation(fields: [orgPlanId], references: [id], onDelete: Restrict)
+  planInterval BillingInterval?
+
   /// Set when the buyer checked out with a delivery-partner campaign code —
   /// the sole attribution path (there is no non-campaign referral). Denormalized
   /// alongside the FK so reporting doesn't need to join DeliveryPartnerReferral.
@@ -1073,26 +1112,27 @@ model Order {
   @@index([status])
   @@index([partnerId])
   @@index([campaignId])
+  @@index([orgId, purpose])
 }
 
 model OrderItem {
-  id            String @id @default(cuid())
-  orderId       String
-  order         Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  courseId      String
-  course        Course @relation(fields: [courseId], references: [id])
-  titleSnapshot String
-  priceCents    Int
+  id                  String @id @default(cuid())
+  orderId             String
+  order               Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courseId            String
+  course              Course @relation(fields: [courseId], references: [id])
+  titleSnapshot       String
+  priceCents          Int
   /// Course value after coupon/campaign discount and before store credit.
   /// Null on older orders that did not record the per-course discount split.
-  netPriceCents Int?
+  netPriceCents       Int?
   /// Portion of the net price paid with store credit (null on older orders).
-  creditPriceCents Int?
+  creditPriceCents    Int?
   /// Original store credit returned when this course is fully refunded.
-  creditRestoredCents Int @default(0)
+  creditRestoredCents Int    @default(0)
   /// Cumulative cash portion refunded against this item.
   /// Access is revoked when its cash portion is refunded and original credit restored.
-  refundedCents Int    @default(0)
+  refundedCents       Int    @default(0)
 
   @@index([orderId])
 }
@@ -1199,19 +1239,19 @@ model Region {
 // ─── Marketing / automation ───────────────────────────────────────────────────
 
 model AutomationRule {
-  id        String            @id @default(cuid())
-  name      String
-  trigger   ReminderTrigger
-  condition String
+  id            String            @id @default(cuid())
+  name          String
+  trigger       ReminderTrigger
+  condition     String
   /// Trigger-specific eligibility thresholds (inactiveDays, pendingHours, etc.).
-  params    Json              @default("{}")
-  channels  ReminderChannel[]
-  template  String
-  active    Boolean           @default(true)
-  sentCount Int               @default(0)
-  cooldownHours Int           @default(168)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  params        Json              @default("{}")
+  channels      ReminderChannel[]
+  template      String
+  active        Boolean           @default(true)
+  sentCount     Int               @default(0)
+  cooldownHours Int               @default(168)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 }
 
 /// Admin-editable override of one email type's subject/body. `key` matches an
@@ -1307,18 +1347,18 @@ model PlatformSettings {
 }
 
 model AuditLog {
-  id          String   @id @default(cuid())
-  actorUserId String?
-  action      String
-  entity      String
-  entityId    String?
+  id             String   @id @default(cuid())
+  actorUserId    String?
+  action         String
+  entity         String
+  entityId       String?
   /// The user this action happened *to*, when that's different from who
   /// performed it (e.g. a student removed from an org/partner) — the generic
   /// interceptor can't populate this (it only sees route params), so it's
   /// only ever set by explicit AuditService.record() calls.
   affectedUserId String?
-  metadata    Json     @default("{}")
-  createdAt   DateTime @default(now())
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
 
   @@index([entity, entityId])
   @@index([affectedUserId])
@@ -1359,46 +1399,46 @@ model DeliveryPartner {
 }
 
 model DeliveryPartnerApplication {
-  id           String                @id @default(cuid())
-  userId       String?
-  name         String
-  email        String
-  country      String?
+  id                        String                @id @default(cuid())
+  userId                    String?
+  name                      String
+  email                     String
+  country                   String?
   /// Applicant-defined label/value pairs, e.g. [{"label":"Company","value":"Acme Inc"}].
-  customFields Json                  @default("[]")
+  customFields              Json                  @default("[]")
   /// Uploaded supporting documents: [{"title","key","name","sizeLabel"}].
-  documents    Json                  @default("[]")
+  documents                 Json                  @default("[]")
   /// The applicant's own requested commission rate — a starting point for the
   /// admin's review, not binding; the admin sets the actual rate on approval.
   expectedCommissionPercent Float?
-  status       DeliveryPartnerStatus @default(PENDING)
-  appliedAt    DateTime              @default(now())
-  reviewedAt   DateTime?
-  reviewedBy   String?
-  note         String?
+  status                    DeliveryPartnerStatus @default(PENDING)
+  appliedAt                 DateTime              @default(now())
+  reviewedAt                DateTime?
+  reviewedBy                String?
+  note                      String?
 
   @@index([status])
 }
 
 model DeliveryPartnerReferral {
-  id              String          @id @default(cuid())
-  partnerId       String
-  partner         DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  orderId         String          @unique
-  order           Order           @relation(fields: [orderId], references: [id])
-  commissionCents Int
+  id                String          @id @default(cuid())
+  partnerId         String
+  partner           DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  orderId           String          @unique
+  order             Order           @relation(fields: [orderId], references: [id])
+  commissionCents   Int
   /// Cumulative amount reversed off `commissionCents` from refunds — lets a
   /// multi-item order be refunded across several admin actions without
   /// over-reversing. Status only flips to REVERSED once this reaches
   /// `commissionCents`.
-  reversedCents   Int             @default(0)
+  reversedCents     Int             @default(0)
   /// When a refund last reduced this commission (null if never).
-  reversedAt      DateTime?
+  reversedAt        DateTime?
   /// Partner's rate when the order was placed. Null on rows created before
   /// it was recorded; the rate can be derived from commissionCents / order total.
   commissionPercent Float?
-  status          ReferralStatus  @default(PENDING)
-  createdAt       DateTime        @default(now())
+  status            ReferralStatus  @default(PENDING)
+  createdAt         DateTime        @default(now())
 
   @@index([partnerId])
 }
@@ -1422,23 +1462,23 @@ enum DeliveryPartnerCampaignScope {
 /// several active ones with overlapping or identical date ranges — each is
 /// redeemed by its own distinct `code`, so there's no ambiguity at checkout.
 model DeliveryPartnerCampaign {
-  id              String          @id @default(cuid())
+  id              String                          @id @default(cuid())
   partnerId       String
-  partner         DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  code            String          @unique
+  partner         DeliveryPartner                 @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  code            String                          @unique
   discountPercent Float
   startDate       DateTime
   endDate         DateTime
-  active          Boolean         @default(true)
+  active          Boolean                         @default(true)
   /// 0 = unlimited. Counts *paid* orders only — incremented alongside
   /// DeliveryPartnerService.confirmReferral (on payment confirmation), not at
   /// checkout-session creation, so an abandoned cart never consumes a seat.
-  usageLimit      Int             @default(0)
-  usageCount      Int             @default(0)
+  usageLimit      Int                             @default(0)
+  usageCount      Int                             @default(0)
   scope           DeliveryPartnerCampaignScope    @default(GLOBAL)
   campaignCourses DeliveryPartnerCampaignCourse[]
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  createdAt       DateTime                        @default(now())
+  updatedAt       DateTime                        @updatedAt
 
   orders Order[]
 
@@ -1470,24 +1510,24 @@ model DeliveryPartnerCampaignCourse {
 /// invite more people than the cap allows (see DeliveryPartnerService.
 /// removeMember).
 model DeliveryPartnerCourseAssignment {
-  id        String          @id @default(cuid())
-  courseId  String
-  course    Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  partnerId String
-  partner   DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  id               String          @id @default(cuid())
+  courseId         String
+  course           Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  partnerId        String
+  partner          DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
   /// 0 = unlimited — same convention as DeliveryPartnerCampaign.usageLimit.
-  memberCap Int             @default(0)
+  memberCap        Int             @default(0)
   /// Lifetime count of accepted invitations — only ever increases (see
   /// DeliveryPartnerService.removeMember/adminRestoreMember).
-  usedSeats Int             @default(0)
+  usedSeats        Int             @default(0)
   /// Lifetime count of invitations ever created against this assignment —
   /// incremented only at invite-creation time, never decremented (not on
   /// revoke, decline, or member removal). Distinct from usedSeats (which only
   /// counts accepted invitations): this counts every invite sent, so "how
   /// many people has this partner ever invited" survives a partner
   /// unilaterally removing someone.
-  totalInvitesSent Int      @default(0)
-  createdAt DateTime        @default(now())
+  totalInvitesSent Int             @default(0)
+  createdAt        DateTime        @default(now())
 
   members     DeliveryPartnerMember[]
   invitations DeliveryPartnerInvitation[]
@@ -1544,44 +1584,106 @@ model DeliveryPartnerInvitation {
 // ─── B2B Organizations ────────────────────────────────────────────────────────
 
 model Organization {
-  id             String             @id @default(cuid())
-  slug           String             @unique
-  name           String
-  domain         String?
-  logoUrl        String?
-  adminEmail     String
-  status         OrgStatus          @default(TRIAL)
-  suspensionMode OrgSuspensionMode?
-  accessLocksAt  DateTime?
-  seatCount      Int                @default(10)
+  id                        String             @id @default(cuid())
+  slug                      String             @unique
+  name                      String
+  domain                    String?
+  logoUrl                   String?
+  adminEmail                String
+  status                    OrgStatus          @default(TRIAL)
+  suspensionMode            OrgSuspensionMode?
+  accessLocksAt             DateTime?
+  seatCount                 Int                @default(10)
   /// Billable member seats in use — OrgMember rows with role MEMBER only.
   /// The provisioned org admin (OrgMember.role ADMIN) does not count.
-  usedSeats      Int                @default(0)
+  usedSeats                 Int                @default(0)
   /// Lifetime count of invitations ever created for this org — incremented
   /// only at invite-creation time, never decremented. See the identical field
   /// on DeliveryPartnerCourseAssignment for why this exists separately from
   /// usedSeats.
-  totalInvitesSent Int              @default(0)
+  totalInvitesSent          Int                @default(0)
   /// Platform-admin controlled: lets the org's admins author their own courses
   /// through the normal instructor builder/review flow.
-  courseUploadEnabled Boolean       @default(false)
+  courseUploadEnabled       Boolean            @default(false)
   /// Max courses the org may own (revision copies don't count).
-  courseLimit         Int           @default(0)
+  courseLimit               Int                @default(0)
   /// Max total lesson minutes across the org's owned courses.
-  courseMinutesLimit  Int           @default(0)
+  courseMinutesLimit        Int                @default(0)
   /// Platform-admin controlled: certificates for courses this org owns carry
   /// the org's own branding (OrgCertificateBranding) instead of GRS's.
-  customCertificatesEnabled Boolean @default(false)
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  customCertificatesEnabled Boolean            @default(false)
+  /// Max STAFF (team) users, counting pending invites.
+  staffLimit                Int                @default(5)
+  /// Bunny storage for the org's own videos; null = unlimited.
+  storageGbLimit            Int?
+  /// Estimated streaming of the org's own videos per calendar month; null = unlimited.
+  streamingGbMonthly        Int?
+  /// Minutes of video uploaded (encoded) per calendar month; null = unlimited.
+  uploadMinutesMonthly      Int?
+  /// Streaming used in `streamingMonth` ("YYYY-MM"); another month means 0.
+  streamingBytesMonth       BigInt             @default(0)
+  streamingMonth            String?
 
-  members           OrgMember[]
-  invitations       OrgInvitation[]
-  courseAssignments CourseOrgAssignment[]
-  ownedCourses      Course[]           @relation("OrgOwnedCourses")
+  /// The plan whose limits are copied onto the columns above (billing/org-plan.ts).
+  planId          String           @default("plan_free")
+  plan            OrgPlan          @relation("OrgCurrentPlan", fields: [planId], references: [id], onDelete: Restrict)
+  planInterval    BillingInterval?
+  planPeriodStart DateTime?
+  /// null = no expiry (Free, or an open-ended admin assignment).
+  planPeriodEnd   DateTime?
+  /// Value (AUD cents) of the current paid period — carried over on a plan
+  /// switch. 0 for Free and admin-assigned periods.
+  planPaidCents   Int              @default(0)
+  /// When the plan last changed. A subscription order created before this is
+  /// stale and may not switch the plan (see OrgSubscriptionActivator).
+  planChangedAt   DateTime?
+  /// The order that bought the current period (null if none / admin-assigned).
+  planOrderId     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  customPlans          OrgPlan[]                @relation("OrgCustomPlans")
+  members              OrgMember[]
+  invitations          OrgInvitation[]
+  courseAssignments    CourseOrgAssignment[]
+  ownedCourses         Course[]                 @relation("OrgOwnedCourses")
   certificateBrandings OrgCertificateBranding[]
 
   @@index([status])
+  @@index([planId, planPeriodEnd])
+}
+
+/// A subscription plan. Its limits are copied onto Organization when applied
+/// (see billing/org-plan.ts). `orgId` makes it a custom plan only that org can
+/// see and buy. Exactly one row has isFree — the fallback every org gets.
+model OrgPlan {
+  id                   String        @id @default(cuid())
+  code                 String        @unique
+  name                 String
+  description          String?
+  orgId                String?
+  org                  Organization? @relation("OrgCustomPlans", fields: [orgId], references: [id], onDelete: Cascade)
+  isFree               Boolean       @default(false)
+  active               Boolean       @default(true)
+  sortOrder            Int           @default(0)
+  monthlyPriceCents    Int           @default(0)
+  /// null = no yearly option.
+  yearlyPriceCents     Int?
+  seatLimit            Int
+  courseLimit          Int
+  courseMinutesLimit   Int
+  staffLimit           Int           @default(5)
+  storageGbLimit       Int?
+  streamingGbMonthly   Int?
+  uploadMinutesMonthly Int?
+  customCertificates   Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  orgs   Organization[] @relation("OrgCurrentPlan")
+  orders Order[]
+
+  @@index([orgId])
 }
 
 /// One saved version of an organization's certificate branding. Rows are
@@ -1589,46 +1691,46 @@ model Organization {
 /// and each Certificate points at the version it was issued with — so a later
 /// logo or signatory change never alters certificates already issued.
 model OrgCertificateBranding {
-  id             String   @id @default(cuid())
-  orgId          String
-  org            Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  id                 String       @id @default(cuid())
+  orgId              String
+  org                Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
   /// Issuer name printed in the footer ("Issued by: …").
-  issuerName     String
+  issuerName         String
   /// Small data: URLs (PNG/JPEG/WebP), like course thumbnails — always
   /// loadable by the PDF renderer, no external storage to expire.
-  logo           String
+  logo               String
   /// Logo position across the top: left | center | right
-  logoAlignment  String   @default("center")
-  signature      String
+  logoAlignment      String       @default("center")
+  signature          String
   /// Signature, signatory name and designation: left | center | right
-  signatureAlignment String @default("left")
+  signatureAlignment String       @default("left")
   /// "Issued by" footer: left | center | right
-  footerAlignment String  @default("left")
-  signatoryName  String
-  signatoryTitle String
-  address        String
-  phone          String   @default("")
-  email          String
-  website        String   @default("")
+  footerAlignment    String       @default("left")
+  signatoryName      String
+  signatoryTitle     String
+  address            String
+  phone              String       @default("")
+  email              String
+  website            String       @default("")
   /// Template style presets (validated in the shared contract).
   /// fontPreset: classic | modern | elegant | formal
-  fontPreset     String   @default("classic")
+  fontPreset         String       @default("classic")
   /// alignment: left | center
-  alignment      String   @default("left")
+  alignment          String       @default("left")
   /// Heading, learner name and course title colour (#rrggbb, contrast-checked).
-  accentColor    String   @default("#303030")
+  accentColor        String       @default("#303030")
   /// Smaller details (everything but heading, name, title and frame), contrast-checked.
-  textColor      String   @default("#303030")
+  textColor          String       @default("#303030")
   /// Page colour (#rrggbb, kept light enough for the body text).
-  paperColor     String   @default("#e9e9e9")
+  paperColor         String       @default("#e9e9e9")
   /// Frame in the accent colour: double | simple | none
-  border         String   @default("double")
+  border             String       @default("double")
   /// watermark: grs | none | logo | custom
-  watermark      String   @default("grs")
+  watermark          String       @default("grs")
   /// data: URL, required when watermark = custom.
-  watermarkImage String   @default("")
-  createdById    String?
-  createdAt      DateTime @default(now())
+  watermarkImage     String       @default("")
+  createdById        String?
+  createdAt          DateTime     @default(now())
 
   certificates Certificate[]
 
@@ -1679,17 +1781,17 @@ model OrgMember {
 }
 
 model OrgInvitation {
-  id        String        @id @default(cuid())
-  orgId     String
-  org       Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  email     String
-  role      OrgMemberRole @default(MEMBER)
-  title     String?
-  token     String        @unique
-  expiresAt DateTime
-  claimedAt DateTime?
+  id         String        @id @default(cuid())
+  orgId      String
+  org        Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email      String
+  role       OrgMemberRole @default(MEMBER)
+  title      String?
+  token      String        @unique
+  expiresAt  DateTime
+  claimedAt  DateTime?
   declinedAt DateTime?
-  createdAt DateTime      @default(now())
+  createdAt  DateTime      @default(now())
 
   @@index([orgId])
   @@index([token])

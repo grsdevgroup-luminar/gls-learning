@@ -221,6 +221,22 @@ export const envSchema = rawEnvSchema
     EMAIL_FROM: env.EMAIL_FROM ?? env.RESEND_FROM_EMAIL,
   }))
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === "production") {
+      if (/change_me|dev_access_secret/i.test(env.JWT_ACCESS_SECRET) || env.JWT_ACCESS_SECRET.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_ACCESS_SECRET"],
+          message: "JWT_ACCESS_SECRET must be a random value of at least 32 characters in production",
+        });
+      }
+      if (env.ALLOW_DEV_SIMULATE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ALLOW_DEV_SIMULATE"],
+          message: "ALLOW_DEV_SIMULATE must not be enabled in production",
+        });
+      }
+    }
     if (env.NODE_ENV === "production" && env.LOG_DESTINATION === "file") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

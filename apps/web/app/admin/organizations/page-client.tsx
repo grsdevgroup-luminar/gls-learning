@@ -23,7 +23,6 @@ import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { PlanDialog } from "./plan-dialog";
-import { CourseUploadDialog } from "./course-upload-dialog";
 import { CredentialsPanel } from "./credentials-panel";
 import { ApplicationsPanel, ORG_APPLICATIONS_KEY } from "./applications-panel";
 import { ManageOrgCoursesDialog } from "@/components/shared/manage-org-courses-dialog";
@@ -36,22 +35,7 @@ const statusColors: Record<string, string> = {
   SUSPENDED: "text-destructive",
 };
 
-const SEAT_COUNT_MAX = 10000;
-
-/** Matches CreateOrganizationSchema: a whole number from 1 to 10,000.
- *  0 used to fall through `parseInt(...) || 10` and silently become 10. */
-function seatCountError(raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return "Enter a seat count.";
-  const n = Number(value);
-  if (!Number.isInteger(n)) return "Seat count must be a whole number.";
-  if (n === 0) return "Seats cannot be 0.";
-  if (n < 1) return "Seat count must be at least 1.";
-  if (n > SEAT_COUNT_MAX) return "Seat count cannot exceed 10,000.";
-  return null;
-}
-
-const EMPTY_FORM = { name: "", domain: "", adminEmail: "", seatCount: "10", adminName: "", applicationId: "" };
+const EMPTY_FORM = { name: "", domain: "", adminEmail: "", adminName: "", applicationId: "" };
 
 export default function AdminOrganizations() {
   const qc = useQueryClient();
@@ -90,8 +74,6 @@ export default function AdminOrganizations() {
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
-
-  const seatsError = seatCountError(form.seatCount);
 
   const filtered = orgs?.filter(
     (o) => !q || `${o.name} ${o.domain ?? ""} ${o.adminEmail}`.toLowerCase().includes(q.toLowerCase()),
@@ -138,41 +120,29 @@ export default function AdminOrganizations() {
                 { id: "name", label: "Organization name", placeholder: "TechCorp Inc." },
                 { id: "domain", label: "Email domain (optional)", placeholder: "techcorp.io" },
                 { id: "adminEmail", label: "Admin email", placeholder: "admin@techcorp.io" },
-                { id: "seatCount", label: "Seats", placeholder: "10", type: "number" },
               ].map((f) => (
                 <div key={f.id} className="space-y-1">
                   <Label htmlFor={f.id}>{f.label}</Label>
                   <Input
                     id={f.id}
-                    type={f.type ?? "text"}
                     placeholder={f.placeholder}
-                    min={f.id === "seatCount" ? 1 : undefined}
-                    max={f.id === "seatCount" ? SEAT_COUNT_MAX : undefined}
-                    aria-invalid={f.id === "seatCount" && !!seatsError}
-                    aria-describedby={f.id === "seatCount" && seatsError ? "seatCount-error" : undefined}
                     value={form[f.id as keyof typeof form]}
                     onChange={(e) => setForm((p) => ({ ...p, [f.id]: e.target.value }))}
                   />
-                  {f.id === "seatCount" && seatsError && (
-                    <p id="seatCount-error" className="text-xs text-destructive">{seatsError}</p>
-                  )}
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
-                The URL slug is generated automatically. The admin signs in with this email using a one-time code — no password to share.
+                New organizations start on the Free plan — change it later under Plan. The URL slug is generated automatically. The admin signs in with this email using a one-time code — no password to share.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
                 <Button
-                  disabled={!form.name.trim() || !form.adminEmail.trim() || !!seatsError || createMutation.isPending}
+                  disabled={!form.name.trim() || !form.adminEmail.trim() || createMutation.isPending}
                   onClick={() => {
-                    const seatCount = Number(form.seatCount);
-                    if (seatCountError(form.seatCount) || !Number.isInteger(seatCount)) return;
                     createMutation.mutate({
                       name: form.name.trim(),
                       domain: form.domain.trim() || undefined,
                       adminEmail: form.adminEmail.trim(),
-                      seatCount,
                       adminName: form.adminName || undefined,
                       applicationId: form.applicationId || undefined,
                     });
@@ -189,7 +159,7 @@ export default function AdminOrganizations() {
 
       <ApplicationsPanel
         onReview={(a) => {
-          setForm({ ...EMPTY_FORM, name: a.orgName, adminEmail: a.email, seatCount: String(a.seatCount), adminName: a.name, applicationId: a.id });
+          setForm({ ...EMPTY_FORM, name: a.orgName, adminEmail: a.email, adminName: a.name, applicationId: a.id });
           setCreateOpen(true);
         }}
       />
@@ -226,6 +196,7 @@ export default function AdminOrganizations() {
               <TableRow>
                 <TableHead>Organization</TableHead>
                 <TableHead>Domain</TableHead>
+                <TableHead>Plan</TableHead>
                 <TableHead>Seats</TableHead>
                 <TableHead>Courses</TableHead>
                 <TableHead>Uploads</TableHead>
@@ -237,7 +208,7 @@ export default function AdminOrganizations() {
             <TableBody>
               {filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">No organizations found.</TableCell>
+                  <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">No organizations found.</TableCell>
                 </TableRow>
               ) : (
                 filtered?.map((o) => (
@@ -257,6 +228,14 @@ export default function AdminOrganizations() {
                       </div>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{o.domain ?? "—"}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.planName}
+                      {o.planPeriodEnd && (
+                        <div className="text-xs text-muted-foreground">
+                          until {new Date(o.planPeriodEnd).toLocaleDateString()}
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell className="text-sm">
                       {o.usedSeats} / {o.seatCount}
                       <span className="ml-1.5 text-xs text-muted-foreground">
@@ -287,7 +266,6 @@ export default function AdminOrganizations() {
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <ManageOrgCoursesDialog orgId={o.id} orgName={o.name} />
-                        <CourseUploadDialog org={o} />
                         <PlanDialog org={o} />
                         <Button
                           variant="ghost"

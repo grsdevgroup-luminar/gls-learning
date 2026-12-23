@@ -16,6 +16,7 @@ import type {
   WebhookInput,
 } from "./interfaces/payment-gateway.interface";
 import { PaymentsRepository } from "./payments.repository";
+import type { PaymentUrls } from "./interfaces/payment-gateway.interface";
 import type { OrderRow } from "./types";
 
 @Injectable()
@@ -46,9 +47,12 @@ export class PaymentsService {
     return `${this.webOrigin}/cart?canceled=${orderId}`;
   }
 
+  /** `urls` overrides the course return pages (org billing builds its own,
+   *  server-side from WEB_ORIGIN — never from client input). */
   async startPayment(
     order: OrderRow,
     gateway: PaymentGatewayName,
+    urls?: PaymentUrls,
   ): Promise<CheckoutSessionDto> {
     const impl = this.factory.getGateway(gateway.toLowerCase());
 
@@ -75,7 +79,7 @@ export class PaymentsService {
       };
     }
 
-    const { redirectUrl, providerRef } = await impl.startPayment(order, {
+    const { redirectUrl, providerRef } = await impl.startPayment(order, urls ?? {
       successUrl: this.successUrl(order.id),
       cancelUrl: this.cancelUrl(order.id),
     });

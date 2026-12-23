@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { instructorApi, orgApi } from "@/lib/api/endpoints";
+import { useSession } from "@/lib/api/session";
 import { CourseArt } from "@/components/shared/course-art";
 import { CourseStatusBadge } from "@/components/shared/course-status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -13,10 +14,11 @@ import { formatDuration, relativeDate } from "@/lib/format";
 import { Eye, Lock, Pencil, Plus, Sparkles } from "lucide-react";
 
 /** Courses this org's admin authors through the shared instructor builder.
- *  Upload access and the course/minute caps are set by GRS Learning. */
+ *  Upload access and the course/minute caps come from the org's plan. */
 export default function OrgAuthoring() {
   const { slug } = useParams<{ slug: string }>();
   const base = `/org/${slug}/authoring`;
+  const { user } = useSession();
 
   const { data: org } = useQuery({
     queryKey: ["org", slug],
@@ -31,6 +33,10 @@ export default function OrgAuthoring() {
   });
 
   if (!org) return null;
+  const owner = org.members.some((m) => m.userId === user?.id && m.role === "ADMIN");
+  const upgrade = owner && (
+    <Button variant="outline" render={<Link href={`/org/${slug}/billing`} />}>Upgrade your plan</Button>
+  );
 
   if (!org.courseUploadEnabled) {
     return (
@@ -40,8 +46,9 @@ export default function OrgAuthoring() {
             <Lock className="size-6 text-muted-foreground" />
             <p className="font-heading font-semibold">Course uploads aren&apos;t enabled</p>
             <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-              Contact GRS Learning to enable course authoring for {org.name}.
+              Your current plan doesn&apos;t include course authoring for {org.name}.
             </p>
+            {upgrade}
           </CardContent>
         </Card>
       </div>
@@ -51,7 +58,10 @@ export default function OrgAuthoring() {
   const usage = org.courseUsage ?? { courses: 0, publishedCourses: 0, minutes: 0 };
   const atLimit = usage.courses >= org.courseLimit;
   const createButton = atLimit ? (
-    <Button disabled><Plus /> Course limit reached</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button disabled><Plus /> Course limit reached</Button>
+      {upgrade}
+    </div>
   ) : (
     <Button render={<Link href={`${base}/new`} />}><Plus /> Create course</Button>
   );
