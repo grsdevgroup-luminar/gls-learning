@@ -1749,6 +1749,10 @@ model OrganizationApplication {
   email      String
   country    String
   seatCount  Int
+  /// ABN for Australia, the local equivalent elsewhere (see businessNumberLabel).
+  businessNumber String       @default("")
+  /// Applicant-defined label/value pairs, same shape as DeliveryPartnerApplication.customFields.
+  customFields Json           @default("[]")
   status     InstructorStatus @default(PENDING)
   appliedAt  DateTime         @default(now())
   reviewedAt DateTime?

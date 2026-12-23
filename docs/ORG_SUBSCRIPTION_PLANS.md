@@ -1,251 +1,283 @@
-# Organization subscription plans: how it works and what Bunny costs
+# Organization subscription plans: a plain-language guide
 
-This document covers the plan model, the payment and limit flows that run in the background, and a worked Bunny.net cost example: 100 learners, 200 GB of courses, and learners watching on every day of the month.
+This guide explains how organization plans work on GRS Learning: what each plan includes, what happens when an organization pays, renews, upgrades, forgets to renew or runs out of something, and what the videos cost us at Bunny. Every rule comes with a worked example.
 
 ---
 
-## 1. The model in one page
+## 1. The idea in one minute
 
-- **Every organization is always on exactly one plan.** `Organization.planId` is required.
-- **Free** is the fallback plan. Every new org starts on it, and paid plans fall back to it.
-- **Standard and Premium** are public paid plans.
-- **Custom plans** are visible to and buyable by one org only (`OrgPlan.orgId`).
-- **Existing orgs** each got a private custom plan named "*Org name* (custom)" in the migration. It copies their old seat, course and minute limits, with video GB and upload limits left unlimited as before. It costs $0, so it can't be bought; an admin assigns or edits it.
-- **Prices:** monthly price plus an optional yearly price, in AUD cents. There is no regional pricing.
-- **Limits per plan:**
+- **Every organization is always on one plan.** A new organization starts on the **Free** plan automatically.
+- **Plans set the limits:** how many learners, courses, video minutes and team users the organization can have, plus how much video storage and streaming it gets.
+- **Organizations pay in advance, for one month or one year.** Nothing is charged automatically. When the time runs out, the organization renews by paying again.
+- **If they don't renew,** they get a **7-day grace period** with their paid limits still in place. After that they move back to Free.
+- **Nothing is ever deleted when an organization moves to a smaller plan.** Their learners, courses and videos stay; they just can't add more than the new plan allows.
+- **Our team can change any plan's price or limits at any time** from the admin panel, and can create a special plan for one organization.
+- **Customers only see plain numbers,** like "50 GB of video storage". They never see the name of our video provider (Bunny).
 
-| Limit | Meaning | Unlimited allowed? |
+---
+
+## 2. The plans
+
+These are the starting plans. Every price and limit can be changed by our admins.
+
+| | Free | Standard | Premium |
+|---|---|---|---|
+| Price (AUD) | Free | $99 a month or $990 a year | $249 a month or $2,490 a year |
+| Learners | 15 | 50 | 200 |
+| Own courses | 3 | 15 | 50 |
+| Video minutes across all courses | 60 | 1,200 (20 hours) | 6,000 (100 hours) |
+| Team users (managers, admins, etc.) | 5 | 5 | 5 |
+| Video storage | 3 GB | 50 GB | 250 GB |
+| Video streaming per month | 20 GB | 300 GB | 1,000 GB |
+| Video uploads per month | 60 minutes | 300 minutes | 1,000 minutes |
+| Own branded certificates | No | Yes | Yes |
+
+Paying yearly costs the same as 10 months, so 2 months are free.
+
+### What each limit means
+
+- **Learners:** how many learners can be in the organization at the same time. An invitation that hasn't been accepted yet also holds a place, so an organization can't send more invitations than it has free places. When a learner is removed, their place becomes free again.
+- **Own courses:** courses the organization creates itself. Courses GRS Learning assigns to them don't count.
+- **Video minutes:** the total length of all videos in the organization's own courses. We use the real length of each video as measured by our video provider, not what the uploader types in.
+- **Team users:** people the organization owner invites to help manage the portal. They can see everything but can't invite, edit or remove people, and can't see billing. An invitation that hasn't been accepted yet also counts.
+- **Video storage:** the space the organization's own videos take up. A video only counts while a lesson still uses it, so removing or replacing a video frees its space.
+- **Video streaming per month:** how much video the organization's learners watch in a month, measured in data. It resets on the 1st of every month.
+- **Video uploads per month:** how many minutes of video the organization can upload in a month. This exists because our video provider charges us every time a video is uploaded and processed, even if it's deleted later. It resets on the 1st of every month.
+- **Branded certificates:** certificates for the organization's own courses carry the organization's logo and signature instead of ours.
+
+---
+
+## 3. How an organization owner uses it
+
+1. The owner opens **Billing** in their organization portal. It shows the current plan, when it ends, how much of each limit is used, the available plans and past payments.
+2. They pick a plan, choose **monthly or yearly**, and choose how to pay: card (Stripe), PayPal or SSLCommerz.
+3. They are sent to the payment page, pay, and are brought back to the Billing page.
+4. As soon as the payment is confirmed, the new limits are active and the owner gets a notification and email.
+
+Only the organization owner can see Billing and pay. Team users cannot.
+
+---
+
+## 4. Examples
+
+Each example uses the starting prices above. Months are counted as calendar months, so "one month from 15 March" is 15 April.
+
+### Example 1: First purchase
+
+Acme is on the Free plan. On **15 March** the owner buys **Standard, monthly**, for $99.
+
+- Acme's limits change straight away: 50 learners, 15 courses, and so on.
+- The plan runs until **15 April**.
+- The owner gets a confirmation: "Acme is on the Standard plan until 15 April."
+
+### Example 2: Renewing early
+
+On **5 April**, 10 days before the plan ends, the owner pays another $99 for Standard monthly.
+
+- The new month is added to the **end** of the current one, so no days are lost.
+- The plan now runs until **15 May**, not 5 May.
+
+### Example 3: Upgrading in the middle of a month
+
+On **31 March**, halfway through the Standard month, Acme grows and the owner buys **Premium monthly** for $249.
+
+- Premium starts **immediately**, so the bigger limits apply right away.
+- The unused half of the Standard month isn't lost. It was worth about **$49.50** (half of $99).
+- That $49.50 is turned into extra Premium time at Premium's price: $49.50 is about a fifth of $249, so about **6 extra days**.
+- Premium therefore runs until about **6 May** (one month plus 6 days).
+
+The same works in reverse. Moving to a cheaper plan turns the unused value into more days on the cheaper plan. Switching back and forth never creates or loses value.
+
+### Example 4: Forgetting to renew
+
+Acme's Standard plan ends on **15 April** and nobody renews.
+
+- **About 12 April:** the owner gets "Your plan ends soon."
+- **15 April:** the plan ends and the owner gets "Your plan has ended. Renew by 22 April to keep your limits." For the next 7 days (the grace period) Acme keeps its Standard limits.
+- **About 22 April:** the grace period is over. Acme moves to the Free plan and the owner gets "Moved to the Free plan."
+
+### Example 5: Renewing during the grace period
+
+The plan ended on 15 April. The owner renews on **19 April** (grace day 4).
+
+- The new month counts from **15 April**, the original end date, so it runs until **15 May**.
+- The grace days are a courtesy to avoid interruption, not extra free time.
+
+### Example 6: Reaching the learner limit
+
+Acme is on Standard (50 learners). It has 48 learners and 2 invitations not yet accepted.
+
+- The owner tries to invite one more person and sees: "No seats remaining. Remove a member, cancel a pending invite, or upgrade your plan."
+- If two people accept invitations at the same moment for the last place, only one gets in. The limit can never be exceeded.
+
+### Example 7: Choosing a plan that's too small
+
+Acme has 80 learners and is on Premium. The owner tries to switch to Standard (50 learners).
+
+- The purchase is refused before any payment, with a clear message: "Your organization uses more than the Standard plan allows: 80 learners (plan allows 50). Remove some first or choose a larger plan."
+- This protects customers from paying for a plan they can't actually use.
+
+### Example 8: Moved back to Free with more than Free allows
+
+Acme had Premium with 40 learners and 8 courses, didn't renew, and is now on Free (15 learners, 3 courses).
+
+- **Nothing is deleted.** All 40 learners keep their access, and all 8 courses stay published and keep working.
+- Acme **can't add** new learners or create new courses until it is back under the Free limits or upgrades.
+- Acme **can still fix and edit** its existing courses. Only changes that would add more video minutes are blocked.
+
+### Example 9: Streaming allowance used up
+
+Acme is on Standard with 300 GB of streaming a month. Its learners watch a lot this month.
+
+- **At 80% (240 GB):** the owner gets a warning.
+- **At 100% (300 GB):** the owner is told the allowance is used, and **videos in Acme's own courses stop playing** until the 1st of next month or until Acme upgrades.
+- Learners see a message explaining that the organization's monthly video allowance is used up.
+- Courses GRS Learning assigned to Acme keep playing; only Acme's own uploaded videos count.
+- We measure streaming about once an hour, so the block can start up to an hour after the limit is reached.
+
+### Example 10: Uploading videos
+
+Acme is on Standard with 300 upload minutes a month.
+
+- **Within the allowance:** Acme uploads 250 minutes of video this month, then deletes a 40-minute video it doesn't like. It has still used **250 minutes**, because our provider already charged us to process the deleted video. It can upload about 50 more minutes this month.
+- **While uploads are still processing:** each one holds back up to 2 hours of the allowance until its real length is known. This stops someone starting many uploads at once to get past the limit. When processing finishes, the real length is counted and the rest is released.
+- **Storage:** if a new video would take Acme over its storage limit, the upload is refused, and the owner is told to remove unused videos or upgrade.
+
+### Example 11: A refund
+
+Acme bought two Standard months ($99 each), so its plan runs until **15 May**. On 20 March it asks for a refund of one of them.
+
+- Our admin refunds that $99 payment through the original payment method.
+- **Only the time that payment bought is taken back.** The plan now ends on **15 April** instead of 15 May.
+- If a refund would remove all the remaining time, the organization moves to Free.
+- If the refunded payment's time was already used up, the plan isn't changed.
+
+### Example 12: An old, unfinished payment completes later
+
+On 1 March the owner started paying for Standard but closed the page. On 3 March they bought Premium instead. On 4 March the old Standard payment unexpectedly goes through.
+
+- The late payment **never switches Acme back** to Standard.
+- Its value is added as **extra time on Premium** at today's Premium price: $99 is about 12 extra days.
+- If the organization is on Free when such a late payment arrives, nothing is changed automatically and our admins are notified to refund it or apply it by hand.
+- The same applies to any payment that takes more than 4 days to be confirmed.
+
+### Example 13: Team users
+
+Acme's plan allows 5 team users, and Acme has 4 plus 1 invitation not yet accepted.
+
+- The owner can't invite another team user until one is removed or the invitation is cancelled.
+- If Acme moves to a plan with fewer team users, invitations sent earlier can't be accepted beyond the new limit.
+
+---
+
+## 5. What our admins can do
+
+From the admin panel (Admin → Plans, and the organization list):
+
+- **Create and edit plans.** Set the name, monthly and yearly price, and every limit. A limit can also be left as **unlimited**.
+- **Changes apply to everyone on the plan straight away.** Lowering a limit never deletes anything; organizations over the new limit simply can't add more.
+- **Create a special plan for one organization.** Only that organization sees it and can buy it. This is useful for large or negotiated deals.
+- **Put an organization on any plan without payment,** for example a deal paid by invoice, with an optional "paid until" date. With no date, the plan doesn't expire.
+- **Hide a plan** (make it inactive) so no new organizations can buy it. Organizations already on it keep it.
+- **Delete a plan,** but only if no organization uses it and nobody has paid for it. Otherwise hide it instead.
+- **Refund a subscription payment.** This works as in Example 11.
+
+The Free plan always stays free and available.
+
+Organizations that existed before plans were introduced were each given their own special plan with exactly the limits they had before, so nothing changed for them. Admins can move them to a normal plan when ready.
+
+---
+
+## 6. What Bunny charges us, and a real example
+
+Bunny is the service that stores and plays our videos. It charges us in US dollars for three things.
+
+### The three costs
+
+| What | When we pay | Price |
 |---|---|---|
-| Seats | Learners (MEMBER) at once, counting pending invites | no |
-| Courses | Org-authored courses, including drafts; revision copies don't count | no |
-| Video minutes | Total minutes across the org's own courses | no |
-| Team users | STAFF users, counting pending invites | no |
-| Storage GB | Bunny storage of the org's own videos | yes (empty) |
-| Streaming GB per month | Estimated delivery of the org's own videos per calendar month (UTC) | yes |
-| Upload minutes per month | Minutes of video uploaded per month. This caps Bunny premium-encoding spend, and re-uploads count | yes |
-| Custom certificates | Org-branded certificates | on/off |
+| **Processing (encoding)** | Once, each time a video is uploaded. Bunny turns it into several qualities (240p up to 1080p) so it plays smoothly on any connection. | $0.05 per minute of video |
+| **Storage** | Every month, for as long as the video is kept | About $0.02 per GB per month (stored in two locations for safety) |
+| **Streaming (delivery)** | Every time someone watches | Per GB watched: $0.03 in Australia and Asia, $0.01 in Europe and North America, or $0.005 on Bunny's "Volume" network |
 
-- **Course authoring** is on whenever the course limit is above 0.
-- **Prepaid only.** An owner pays for 1 month or 1 year up front, and nothing renews automatically. Reminders are sent, then a **7-day grace period** keeps the limits, then the org moves to **Free**.
-- **Downgrading never deletes anything.** Existing learners, courses, videos and certificates stay; only new additions beyond the limits are blocked.
-- **Customers see plain numbers, never "Bunny".**
+### The example organization
 
-### Default plans (all editable in Admin → Plans)
+- **100 learners.**
+- **200 GB of courses.** At the qualities we produce, one minute of video takes about 78 MB to store (all qualities together), so 200 GB is about **2,560 minutes**, or **43 hours**, of video.
+- **The busiest possible month:** every learner watches **1 hour every day for 30 days** in full HD (1080p).
+- One hour of full-HD viewing uses about **2.25 GB** of data.
 
-| Plan | Price (AUD) | Seats | Courses | Video min | Team | Storage | Streaming/mo | Uploads/mo | Certificates |
-|---|---|---|---|---|---|---|---|---|---|
-| Free | $0 | 15 | 3 | 60 | 5 | 3 GB | 20 GB | 60 min | no |
-| Standard | $99 mo / $990 yr | 50 | 15 | 1,200 | 5 | 50 GB | 300 GB | 300 min | yes |
-| Premium | $249 mo / $2,490 yr | 200 | 50 | 6,000 | 5 | 250 GB | 1,000 GB | 1,000 min | yes |
+### Working it out step by step
 
----
+1. **Processing (once):** 2,560 minutes × $0.05 = **$128**. We pay this once, when the courses are uploaded.
+2. **Storage (monthly):** 200 GB × $0.02 = **$4 a month**.
+3. **Viewing hours:** 100 learners × 1 hour × 30 days = **3,000 hours** in the month.
+4. **Data watched:** 3,000 hours × 2.25 GB = **6,750 GB** (about 6.75 TB).
+5. **Streaming cost:** 6,750 GB × the price per GB:
+   - Australia and Asia ($0.03): **$202.50**
+   - Europe and North America ($0.01): **$67.50**
+   - Bunny Volume network ($0.005): **$33.75**
 
-## 2. Where things live
+### Total cost for this organization
 
-| Piece | Location |
-|---|---|
-| Plan math (limits copy, periods, carry-over, lock) | `apps/api/src/modules/billing/org-plan.ts` |
-| Usage queries (storage, uploads, streaming) | `apps/api/src/modules/billing/org-usage.ts` |
-| Admin plans, assign, refund, billing page, checkout, expiry sweep, streaming sync | `apps/api/src/modules/billing/org-billing.service.ts`, `org-billing.controller.ts` |
-| Payment → plan time | `apps/api/src/modules/billing/org-subscription.activator.ts` (provided by CommerceModule) |
-| Contracts | `packages/shared/src/contracts/billing.ts` |
-| Migration and seed plans | `apps/api/prisma/migrations/20261226120000_org_subscription_plans/` |
-| Admin UI | `apps/web/app/admin/plans/`, `apps/web/app/admin/organizations/plan-dialog.tsx` |
-| Owner UI | `apps/web/app/org/[slug]/billing/` |
+| | Australia (standard) | Europe / N. America | Volume network |
+|---|---|---|---|
+| **First month** (processing + storage + streaming) | **$334.50** | **$199.50** | **$165.75** |
+| **Each month after** (storage + streaming) | **$206.50** | **$71.50** | **$37.75** |
 
-### Endpoints
+All amounts are in US dollars. With A$1 at roughly US$0.65 (check the current rate), the Australian case is about **A$515 in the first month and A$318 a month after that**.
 
-| Who | Method and path | Purpose |
-|---|---|---|
-| Platform admin | `GET/POST /admin/org-plans`, `PUT/DELETE /admin/org-plans/:id` | Manage the plan catalogue |
-| Platform admin | `PUT /admin/organizations/:id/plan` | Assign a plan with no payment, optional end date |
-| Platform admin | `POST /admin/org-billing/orders/:id/refund` | Refund a subscription payment |
-| Owner, or platform admin | `GET /organizations/:id/billing` | Billing page data |
-| Owner only | `POST /organizations/:id/billing/checkout` | Start a payment |
+### If learners watch less
 
-"Owner" means an OrgMember with role ADMIN. Team users (STAFF) can't read billing or buy.
-
----
-
-## 3. Hidden flows worth knowing
-
-### 3.1 Limits are copied onto the organization (one write point)
-
-- **Copy on apply.** Applying a plan copies its limits onto the existing `Organization` columns (`seatCount`, `courseLimit`, `courseMinutesLimit`, `staffLimit`, `storageGbLimit`, `streamingGbMonthly`, `uploadMinutesMonthly`, `customCertificatesEnabled`, `courseUploadEnabled`).
-- **Guards read the org row.** Every existing guard reads those columns and never the plan.
-- **The only places that write them:**
-  - **Org creation and signup approval:** Free.
-  - **Payment activation:** the purchased plan.
-  - **Admin assign:** any plan.
-  - **Expiry sweep:** Free.
-  - **Refund that uses up all remaining time:** Free.
-  - **Admin plan edit:** re-applies the new limits to every org on that plan, in the same transaction.
-- **Org owners can't change limits.** `PATCH /organizations/:id` is now an allowlist: owners may change only name, domain and logo.
-
-### 3.2 Checkout (owner)
-
-1. The server loads the org and checks that the caller is an owner.
-   - Platform admins can't buy; they assign plans instead.
-   - A suspended (locked) org can't buy.
-2. The plan must be active, not Free, and either public or this org's own custom plan.
-3. The price is read from the database for the chosen interval and must be at least A$0.50.
-4. The payment gateway must be enabled in Platform settings.
-5. If the client's `expectedTotalCents` doesn't match the database price, the request returns 409 and nothing is charged.
-6. **Idempotency-Key replay** only returns an existing order when the purpose, org, plan, interval, gateway and amount all match. Otherwise it returns 409.
-7. **Plan too small for current usage.** If the org already uses more than the plan allows (seats, courses, minutes, team or storage), the request returns 400 with what to remove first.
-8. **Older unpaid checkouts for this org are cleaned up.**
-   - If the gateway says one is paid, it is fulfilled and this request returns 409 ("a previous payment just completed").
-   - The rest are marked FAILED.
-9. An `Order` is created with `purpose = ORG_SUBSCRIPTION`, the org, plan and interval, no line items, and the paying owner as `userId`.
-10. The existing `PaymentsService.startPayment` runs with return URLs built on the server: `/org/{slug}/billing?order=…` or `?canceled=…`.
-
-### 3.3 Payment confirmation → plan time
-
-- **One funnel.** Every confirmation path ends in `OrdersService.fulfill`: the webhook, settle on return, reconcile, and dev-simulate. The existing amount and currency check runs first.
-- **Never course fulfilment.** A subscription order goes to the activator, never to course fulfilment. Course fulfilment would treat an order with no items as a duplicate and refund it as store credit.
-- **Exactly once.** The activator does an atomic PENDING/FAILED → PAID claim, locks the org row (`FOR UPDATE`) and locks the plan row (`FOR SHARE`).
-- **Fresh order** (created after the plan last changed and less than 4 days old):
-  - **Same plan, active or in grace:** the new period continues from the current end date, so grace days aren't free.
-  - **Different plan:** the new plan starts now. The unused value of the old period (what was paid × the fraction left) becomes extra time on the new plan at its rate.
-  - Value is conserved, so switching back and forth can't create time.
-  - Free and admin-assigned periods carry no value.
-- **Stale order** (created before the plan last changed, or older than 4 days). This happens, for example, when an old abandoned checkout is paid after an upgrade.
-  - The stale order never switches the plan.
-  - If the org is on a paid plan that is active or in grace, the money becomes extra time on the current plan at today's price.
-  - Otherwise the order stays PAID, is audited as `ORG_SUBSCRIPTION_NEEDS_REVIEW`, and platform admins are notified to refund it or assign the plan manually.
-- **Notifications:** owners get `ORG_PLAN_CHANGED` in the app and by email after commit. Admins get an in-app notice.
-
-### 3.4 Expiry (daily job `org-plan-sweep`)
-
-- **3–4 days before the end date:** "Your plan ends soon".
-- **Within 1 day after the end date:** "Your plan has ended — renew by X".
-- **More than 7 days after the end date:** the org moves to Free.
-  - This is a conditional update: if a renewal or admin change happened meanwhile, it is skipped.
-  - Owners get "Moved to the Free plan".
-
-### 3.5 Refunds (admin)
-
-- **Gateway first.** The refund goes through the gateway first; if that fails, nothing changes.
-- **Then the order is marked REFUNDED,** guarded against a double refund.
-- **The time that payment bought is removed:**
-  - The payment's value comes off the end of the current period.
-  - If nothing is left, the org moves to Free.
-  - If the payment's time was already used up or replaced, the plan is not touched.
-
-### 3.6 How usage is measured and enforced
-
-- **Seats.**
-  - Inviting a learner requires `usedSeats + pending learner invites < seatCount`.
-  - Claiming an invite takes the seat atomically (`usedSeats < seatCount`) and is single-use, so two people can't take the last seat.
-- **Team users.** Inviting checks active plus pending against `staffLimit`. Claiming re-checks under the org lock, which covers parallel invites and invites sent before a downgrade.
-- **Courses.** Creation counts under the org lock.
-- **Video minutes.**
-  - A video lesson counts the larger of the declared duration and Bunny's real length, so under-declaring doesn't help.
-  - Submitting or self-publishing an org course requires every video to be READY.
-  - Only changes that add minutes are refused, so an org over its limit after a downgrade can still fix or shorten courses.
-- **Storage.**
-  - Counted as the sum of Bunny `storageSize`, or the declared size until Bunny reports it.
-  - It includes videos still uploading or unattached, plus videos used by a live (non-archived) lesson. Removing or replacing a video frees its space.
-  - Checked at upload start under the org lock.
-  - The upload protocol (TUS) doesn't bind the file size, so a video whose real size is more than 3× the declared size plus 100 MB is failed and deleted when it leaves the org over its limit.
-- **Upload minutes per month.**
-  - Counted as the sum of Bunny lengths for the org's uploads created this month, including deleted ones, because the encoding was already paid for.
-  - Each upload still in progress reserves 120 minutes, the maximum video length, so parallel uploads can't overshoot.
-  - A discarded upload keeps its length if Bunny already has it.
-- **Streaming per month (hourly job `org-usage-sync`).**
-  - The job lists the Bunny library, about 1 API call per 100 videos.
-  - For each org video it adds new watch time × (stored bytes ÷ length ÷ 2), which roughly matches the top (1080p) quality, so the estimate errs high.
-  - The first time a video is seen, only a baseline is recorded, so past views are never billed.
-  - Owners are notified at 80% and 100%.
-  - **At 100%, the org's own course videos stop playing** (playback and author preview) until the 1st of next month (UTC) or an upgrade. Platform admins can always play.
-- **Only the org's own uploaded videos count.** Courses GRS assigns to an org don't use its storage or streaming.
-
-### 3.7 Things deliberately not done (yet)
-
-- **No auto-renew,** and no Stripe/PayPal subscription objects.
-- **No GST tax invoice or receipt email** for subscription payments; owners get an in-app notification and email only.
-- **No chargeback or dispute webhooks.** Use the admin refund, or assign Free.
-- **Over-limit data after a downgrade stays usable.** Example: an org keeps 200 learners on Free. Only growth is blocked.
-- **Seats are concurrent, not lifetime.** Removing a learner frees the seat.
-- **Orphaned videos.** When a course revision replaces a video, the old one is never deleted from Bunny. This existed before this change. Orgs aren't charged for it (storage counts only videos a lesson uses), but GRS still pays to store it.
-
----
-
-## 4. Bunny.net cost: worked example
-
-### 4.1 Bunny prices used (USD, from bunny.net/docs/stream/pricing)
-
-| Item | Price |
-|---|---|
-| Premium encoding up to 1080p | **$0.05 per minute of video**, charged once per upload for the whole 240p–1080p ladder, per codec (x264 only assumed) |
-| Storage | $0.01/GB-month for the main region; **$0.02** with one replica region (assumed) |
-| Delivery, Standard network | $0.01/GB for Europe and North America, **$0.03/GB for Asia and Oceania** (assumed for Australian learners), $0.045 South America, $0.06 Middle East and Africa |
-| Delivery, Volume network | **$0.005/GB** worldwide (0–500 TB) |
-| Minimum | $1/month for the account |
-
-### 4.2 Assumptions for this organization
-
-- **Learners:** 100.
-- **Courses:** 200 GB stored on Bunny. That is all renditions of a premium 1080p ladder: 1080p 5 Mbps + 720p 2.8 + 480p 1.4 + 360p 0.8 + 240p 0.4 ≈ 10.4 Mbps ≈ 78 MB per video minute.
-  - So 200 GB ≈ 200,000 MB ÷ 78 ≈ **2,560 minutes ≈ 43 hours of video**.
-  - "Keep original files" is off.
-- **Viewing ("heaviest month"):** every learner watches **1 hour per day on every day of the month (30 days)**, at 1080p. 1080p at 5 Mbps ≈ 37.5 MB per minute ≈ 2.25 GB per hour.
-  - That is 100 × 1 h × 30 = **3,000 viewing hours**.
-  - 3,000 h × 2.25 GB = **6,750 GB ≈ 6.75 TB delivered**.
-
-### 4.3 Cost
-
-| Cost | Calculation | Standard network, Oceania ($0.03) | Standard network, EU/NA ($0.01) | Volume network ($0.005) |
+| Each learner watches, every day | Data in the month | Australia | Europe / N. America | Volume network |
 |---|---|---|---|---|
-| Encoding (one-time, at upload) | 2,560 min × $0.05 | $128.00 | $128.00 | $128.00 |
-| Storage per month | 200 GB × $0.02 | $4.00 | $4.00 | $4.00 |
-| Streaming per month | 6,750 GB × rate | $202.50 | $67.50 | $33.75 |
-| **First month (upload + heaviest viewing)** | | **$334.50** | **$199.50** | **$165.75** |
-| **Each later month (no new uploads)** | | **$206.50** | **$71.50** | **$37.75** |
+| 15 minutes | 1,690 GB | $51 | $17 | $8 |
+| 30 minutes | 3,375 GB | $101 | $34 | $17 |
+| **1 hour (our example)** | **6,750 GB** | **$203** | **$68** | **$34** |
+| 2 hours | 13,500 GB | $405 | $135 | $68 |
 
-At roughly A$1 = US$0.65 (check the current rate), the Oceania case is about **A$515 in the first month and A$318 per month after**.
+These are streaming costs only. If most people watch in HD (720p) rather than full HD, streaming costs about 45% less.
 
-### 4.4 How viewing time changes it (streaming only, per month)
+### A quick way to estimate any organization
 
-| Viewing per learner per day, 30 days | GB delivered | Oceania ($0.03) | EU/NA ($0.01) | Volume ($0.005) |
-|---|---|---|---|---|
-| 15 min | 1,688 | $50.63 | $16.88 | $8.44 |
-| 30 min | 3,375 | $101.25 | $33.75 | $16.88 |
-| **1 hour (example)** | **6,750** | **$202.50** | **$67.50** | **$33.75** |
-| 2 hours | 13,500 | $405.00 | $135.00 | $67.50 |
+- **Streaming data per month** ≈ learners × hours watched per day × 30 × 2.25 GB
+- **Streaming cost** = that number × the price per GB
+- **Processing** (once) = minutes of video uploaded × $0.05
+- **Storage** = GB stored × $0.02 per month
 
-- If most viewers get 720p (2.8 Mbps) rather than 1080p, multiply streaming by about 0.56.
-- The app's own streaming meter would show about 7,000 GB for the example. It assumes top quality, on purpose.
+### What this tells us about the plans
 
-### 4.5 What this means for the plans
+- **This organization would need Premium,** because 100 learners is more than Standard's 50.
+- **Premium covers its storage** (250 GB for 200 GB) **and its video minutes** (6,000 for 2,560).
+- **Premium does not cover its streaming.** Premium includes 1,000 GB a month, but this organization would use about 6,750 GB. Its videos would stop after about 4 to 5 days of heavy viewing. Even at 15 minutes a day (about 1,690 GB) it would run out mid-month.
+- **Premium's upload allowance is too small to get started.** At 1,000 minutes a month, uploading all 2,560 minutes would take 3 months.
+- **Premium's price is less than this organization's cost on the standard Australian network.** Premium is A$249 (about US$162); the streaming alone would cost about US$203 a month.
 
-- **The org needs Premium.** 100 learners is more than Standard's 50 seats.
-- **What Premium covers:**
-  - 250 GB storage covers the 200 GB.
-  - 6,000 video minutes covers the 2,560.
-- **What Premium doesn't cover:**
-  - **Streaming:** 1,000 GB/month, while this org needs about 7,000 at 1 h per day. Videos would pause after about **4–5 days** of that viewing. Even at 15 min per day (about 1,700 GB) the allowance runs out mid-month.
-  - **Upload minutes:** 1,000 per month, so uploading the 2,560-minute library would take **3 months**.
-- **Premium's price doesn't cover Oceania delivery.** Premium is A$249 ≈ US$162, while Oceania Standard costs about US$206/month at this viewing.
+### Recommendations
 
-**Recommendations**
-
-1. **Switch the Bunny library to the Volume network** ($0.005/GB). That alone takes this org from about $206 to about $38 per month.
-2. **Size streaming allowances to real viewing.** A useful rule: streaming GB per month ≈ learners × daily viewing hours × 30 × 2.25 GB. For 100 learners at 30 min per day that is about 3,400 GB.
-3. **For large orgs, sell a custom plan.** For example: 200 seats, 300 GB storage, 8,000 GB streaming, 3,000 upload minutes. Price it on the Volume-network cost (about $38/month plus the $128 one-time encoding) plus margin.
-4. **Set upload minutes at least equal to video minutes** on plans meant for onboarding a whole library, or onboard big libraries with a temporary custom plan.
+1. **Move our Bunny video library to the Volume network.** It costs $0.005 per GB, so this organization would cost about $38 a month instead of about $207.
+2. **Set streaming allowances from expected viewing,** using the quick estimate above. For example, 100 learners watching 30 minutes a day need about 3,400 GB a month.
+3. **Offer big organizations a special plan,** priced from their real cost plus our margin. For this example on the Volume network: about $38 a month, plus $128 once for processing.
+4. **Make the monthly upload allowance at least as large as the video minutes** on plans meant for organizations bringing a large library, or give them a temporary special plan while they upload.
 
 ---
 
-## 5. Operations checklist
+## 7. Not included yet
 
-- **Apply the migration** (`pnpm db:migrate` in development; `prisma migrate deploy` runs at API start in production). It:
-  - creates the three default plans;
-  - moves existing orgs onto their own custom plans;
-  - tags existing org videos to their org.
-- **Webhooks:** the existing Stripe, PayPal and SSLCommerz webhooks are reused, so nothing new needs registering.
-- **Redis and BullMQ must be running** for the hourly `org-usage-sync` and daily `org-plan-sweep` jobs.
-- **Test one sandbox payment per gateway:** pay, return, the plan activates, then refund and check the time is removed.
-- **Check the Bunny facts used by the streaming sync against one real API response:** that `storageSize` is in bytes, `totalWatchTime` in seconds and `length` in seconds.
-- **Enable CDN token authentication** on the Bunny library so leaked video links can't be replayed outside the 2-hour signed window.
-- **The app's GB means GiB** (1024³ bytes); Bunny bills in GB (10⁹). A "300 GB" limit therefore allows about 322 billing GB, roughly 7% more than the number suggests. Allow for this when pricing.
+- **No automatic renewal.** Owners renew by paying again; we remind them before and after the end date.
+- **No tax invoice (GST) or receipt document** for plan payments. Owners get a confirmation notification and email.
+- **Card disputes and chargebacks** aren't handled automatically. If one happens, an admin can refund or move the organization to Free.
+- **Moving to a smaller plan keeps existing data.** An organization that bought Premium once and let it lapse keeps its existing learners and courses on Free; it just can't add more.
+- **Learner places are "at the same time", not lifetime.** Removing a learner frees their place for someone new.
+
+---
+
+## 8. Words used in this guide
+
+- **Owner:** the main administrator of an organization. The only person who can manage billing.
+- **Team user:** someone the owner invites to help run the portal (for example a "Manager"). They can view but not manage people or billing.
+- **Grace period:** the 7 days after a paid plan ends during which the organization keeps its paid limits.
+- **Special plan (custom plan):** a plan made for one organization only.
+- **Streaming:** watching a video online. We measure it as the amount of data sent to viewers.
+- **Processing (encoding):** preparing an uploaded video in several qualities so it plays well everywhere.
+- **GB / TB:** units of data. 1 TB = 1,000 GB. One hour of full-HD video watched ≈ 2.25 GB.

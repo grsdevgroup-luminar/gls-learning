@@ -9,7 +9,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { isOrgAccessLocked } from "@grslearning/shared";
+import { isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
 import { findFreePlan, lockOrg, planLimitsData } from "../billing/org-plan";
 import type {
   AdminMembershipEntryDto,
@@ -244,7 +244,7 @@ export class OrganizationsService {
 
   async listApplications(): Promise<OrganizationApplicationDto[]> {
     const rows = await this.repo.findPendingOrganizationApplications();
-    return rows.map((r) => ({ ...r, appliedAt: r.appliedAt.toISOString() }));
+    return rows.map((r) => ({ ...r, customFields: parsePartnerCustomFields(r.customFields), appliedAt: r.appliedAt.toISOString() }));
   }
 
   async rejectApplication(id: string, note: string, reviewerId: string): Promise<{ ok: true }> {

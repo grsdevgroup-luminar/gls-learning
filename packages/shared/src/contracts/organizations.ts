@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { OrgStatus, OrgMemberRole, OrgSuspensionMode } from "../enums";
 import { countryCodeSchema, emailSchema, otpCodeSchema } from "./auth.js";
+import { PARTNER_MAX_CUSTOM_FIELDS, partnerCustomFieldSchema, type PartnerCustomField } from "./delivery-partner.js";
 
 export const CreateOrganizationSchema = z.object({
   name: z.string().min(2).max(120),
@@ -262,6 +263,53 @@ export const CreateOrganizationResultDto = OrganizationDto.extend({
 });
 export type CreateOrganizationResultDto = z.infer<typeof CreateOrganizationResultDto>;
 
+/** What each country calls its business registration number. */
+/** Countries not listed fall back to a generic label. */
+const BUSINESS_NUMBER_LABELS: Record<string, string> = {
+  AU: "ABN (Australian Business Number)",
+  NZ: "NZBN (New Zealand Business Number)",
+  GB: "Companies House company number",
+  IE: "CRO number",
+  US: "EIN (Employer Identification Number)",
+  CA: "Business Number (BN)",
+  IN: "GSTIN or CIN",
+  BD: "BIN (Business Identification Number)",
+  PK: "NTN (National Tax Number)",
+  LK: "Business registration number (PV/PB)",
+  SG: "UEN (Unique Entity Number)",
+  MY: "SSM registration number",
+  PH: "SEC registration number",
+  ID: "NIB (Business Identification Number)",
+  HK: "Business Registration (BR) number",
+  CN: "Unified Social Credit Code",
+  JP: "Corporate Number",
+  AE: "Trade licence number",
+  SA: "Commercial Registration (CR) number",
+  QA: "Commercial Registration (CR) number",
+  OM: "Commercial Registration (CR) number",
+  KW: "Commercial licence number",
+  BH: "Commercial Registration (CR) number",
+  ZA: "CIPC registration number",
+  NG: "CAC RC number",
+  KE: "KRA PIN",
+  DE: "Handelsregister number (HRB)",
+  FR: "SIREN",
+  NL: "KvK number",
+  BR: "CNPJ",
+  MX: "RFC",
+};
+export const businessNumberLabel = (country: string) =>
+  BUSINESS_NUMBER_LABELS[country] ?? "Business registration number";
+
+/** Australian Business Number: 11 digits passing the ATO weighted checksum. */
+export function isValidAbn(value: string): boolean {
+  const digits = value.replace(/\s/g, "");
+  if (!/^\d{11}$/.test(digits)) return false;
+  const weights = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
+  const sum = [...digits].reduce((acc, d, i) => acc + (Number(d) - (i === 0 ? 1 : 0)) * weights[i], 0);
+  return sum % 89 === 0;
+}
+
 /** Self-serve organization signup (no account until an admin approves). */
 export const OrganizationSignupSchema = z.object({
   orgName: z.string().trim().min(2, "Organization name is required").max(120),
@@ -270,6 +318,13 @@ export const OrganizationSignupSchema = z.object({
   code: otpCodeSchema,
   country: countryCodeSchema,
   seatCount: z.number({ invalid_type_error: "Enter how many learners" }).int().min(1).max(10000),
+  businessNumber: z.string().trim().min(1, "Business registration number is required").max(50),
+  /** Applicant-defined extra details, e.g. "Industry" → "Mining". */
+  customFields: z.array(partnerCustomFieldSchema).max(PARTNER_MAX_CUSTOM_FIELDS).default([]),
+}).superRefine((v, ctx) => {
+  if (v.country === "AU" && !isValidAbn(v.businessNumber)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["businessNumber"], message: "Enter a valid 11-digit ABN" });
+  }
 });
 export type OrganizationSignupInput = z.infer<typeof OrganizationSignupSchema>;
 
@@ -285,5 +340,7 @@ export interface OrganizationApplicationDto {
   email: string;
   country: string;
   seatCount: number;
+  businessNumber: string;
+  customFields: PartnerCustomField[];
   appliedAt: string;
 }

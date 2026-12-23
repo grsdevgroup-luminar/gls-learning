@@ -15,9 +15,9 @@ export class AuthRepository {
     return this.prisma.organizationApplication.findFirst({ where: { email, status: "PENDING" }, select: { id: true } });
   }
 
-  createOrganizationApplication(data: { orgName: string; name: string; email: string; country: string; seatCount: number }) {
-    const { orgName, name, email, country, seatCount } = data;
-    return this.prisma.organizationApplication.create({ data: { orgName, name, email, country, seatCount } });
+  createOrganizationApplication(data: { orgName: string; name: string; email: string; country: string; seatCount: number; businessNumber: string; customFields: { label: string; value: string }[] }) {
+    const { orgName, name, email, country, seatCount, businessNumber, customFields } = data;
+    return this.prisma.organizationApplication.create({ data: { orgName, name, email, country, seatCount, businessNumber, customFields } });
   }
 
   deleteRefreshTokensByUser(userId: string, tx?: Db) {

@@ -10,7 +10,7 @@ import { FormField } from '@/components/shared/form-field';
 import { CountryField } from '@/components/shared/country-field';
 import { Button } from '@/components/ui/button';
 import { CoursePreferencesModal } from '@/components/shared/course-preferences-modal';
-import { Building2, Globe2, Loader2, Mail, User, Users } from 'lucide-react';
+import { Building2, FileBadge, Globe2, Loader2, Mail, User, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   AuthCard,
@@ -24,7 +24,8 @@ import {
   type FormError,
 } from '@/components/shared/auth-ui';
 import { toast } from 'sonner';
-import { OrganizationSignupSchema, registerSchema } from '@grslearning/shared';
+import { OrganizationSignupSchema, businessNumberLabel, registerSchema, type PartnerCustomField } from '@grslearning/shared';
+import { CustomFieldsEditor } from '@/components/shared/custom-fields-editor';
 import { authApi } from '@/lib/api/auth';
 
 function SignupForm() {
@@ -47,12 +48,16 @@ function SignupForm() {
   const [isOrg, setIsOrg] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [seats, setSeats] = useState('');
+  const [businessNumber, setBusinessNumber] = useState('');
+  const [customFields, setCustomFields] = useState<PartnerCustomField[]>([]);
   const [orgPending, setOrgPending] = useState(false);
   const [orgSubmitted, setOrgSubmitted] = useState(false);
 
   async function applyOrg() {
     const result = OrganizationSignupSchema.safeParse({
-      orgName, name, email, code, country, seatCount: seats ? Number(seats) : undefined,
+      orgName, name, email, code, country, seatCount: seats ? Number(seats) : undefined, businessNumber,
+      // Half-filled rows are dropped rather than blocking the form.
+      customFields: customFields.filter((f) => f.label.trim() && f.value.trim()),
     });
     if (!result.success) {
       setValidationError({ message: result.error.issues[0]?.message ?? 'Enter valid details' });
@@ -224,6 +229,23 @@ function SignupForm() {
                 value={seats}
                 onChange={(e) => { setSeats(e.target.value); setValidationError(null); }}
               />
+            </FormField>
+          )}
+          {isOrg && (
+            <FormField label={businessNumberLabel(country)} htmlFor="signup-business-number">
+              <AuthInput
+                icon={FileBadge}
+                id="signup-business-number"
+                placeholder={country === 'AU' ? '51 824 753 556' : undefined}
+                required
+                value={businessNumber}
+                onChange={(e) => { setBusinessNumber(e.target.value); setValidationError(null); }}
+              />
+            </FormField>
+          )}
+          {isOrg && (
+            <FormField label="Additional information" hint={<span className="whitespace-nowrap">optional · {customFields.length}/10</span>}>
+              <CustomFieldsEditor value={customFields} onChange={setCustomFields} />
             </FormField>
           )}
           <FormField label="Verify your email" htmlFor="signup-code">

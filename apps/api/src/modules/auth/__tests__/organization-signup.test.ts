@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { ConflictException, UnauthorizedException } from "@nestjs/common";
+import { OrganizationSignupSchema } from "@grslearning/shared";
 import { AuthService } from "../auth.service";
 
-const input = { orgName: "Acme", name: "Ann Lee", email: "Ann@Acme.co", code: "123456", country: "AU", seatCount: 25 };
+const input = { orgName: "Acme", name: "Ann Lee", email: "Ann@Acme.co", code: "123456", country: "AU", seatCount: 25, businessNumber: "51 824 753 556", customFields: [{ label: "Industry", value: "Mining" }] };
 
 function setup({ existingUser = null as unknown, pending = null as unknown, codeOk = true } = {}) {
   const users = { findByEmail: vi.fn().mockResolvedValue(existingUser) };
@@ -42,5 +43,14 @@ describe("registerOrganization", () => {
     const { service, repo } = setup({ codeOk: false });
     await expect(service.registerOrganization(input)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(repo.createOrganizationApplication).not.toHaveBeenCalled();
+  });
+});
+
+describe("OrganizationSignupSchema business number", () => {
+  it("checks the ABN checksum only for Australia", () => {
+    expect(OrganizationSignupSchema.safeParse(input).success).toBe(true);
+    expect(OrganizationSignupSchema.safeParse({ ...input, businessNumber: "51 824 753 557" }).success).toBe(false);
+    expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "SC123456" }).success).toBe(true);
+    expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "" }).success).toBe(false);
   });
 });

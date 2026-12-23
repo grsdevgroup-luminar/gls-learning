@@ -122,7 +122,7 @@ export class OrganizationsRepository {
     return this.prisma.organizationApplication.findMany({
       where: { status: "PENDING" },
       orderBy: { appliedAt: "asc" },
-      select: { id: true, orgName: true, name: true, email: true, country: true, seatCount: true, appliedAt: true },
+      select: { id: true, orgName: true, name: true, email: true, country: true, seatCount: true, businessNumber: true, customFields: true, appliedAt: true },
     });
   }
 

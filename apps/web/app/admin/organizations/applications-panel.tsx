@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import type { OrganizationApplicationDto } from "@grslearning/shared";
+import { businessNumberLabel, type OrganizationApplicationDto } from "@grslearning/shared";
 import { orgApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { Card, CardContent } from "@/components/ui/card";
@@ -48,6 +48,19 @@ export function ApplicationsPanel({ onReview }: { onReview: (app: OrganizationAp
                 <div className="text-muted-foreground">
                   {a.name} · {a.email} · {a.country} · {a.seatCount} learners · {new Date(a.appliedAt).toLocaleDateString()}
                 </div>
+                {a.businessNumber && (
+                  <div className="text-muted-foreground">{businessNumberLabel(a.country)}: {a.businessNumber}</div>
+                )}
+                {a.customFields.length > 0 && (
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-muted-foreground">
+                    {a.customFields.map((f, i) => (
+                      <div key={i} className="contents">
+                        <dt className="font-medium">{f.label}</dt>
+                        <dd className="break-words">{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => setRejecting(a)}>Reject</Button>
