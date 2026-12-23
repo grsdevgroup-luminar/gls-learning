@@ -9,6 +9,7 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtStrategy } from "./jwt.strategy";
 import { TokenService } from "./token.service";
+import { OtpService } from "./otp.service";
 import { AuthRepository } from "./auth.repository";
 import { AvatarFilePipe } from "./pipes/avatar-file.pipe";
 import { EnvAdminBootstrap } from "./env-admin.bootstrap";
@@ -26,6 +27,7 @@ import { EnvAdminBootstrap } from "./env-admin.bootstrap";
   providers: [
     AuthService,
     TokenService,
+    OtpService,
     JwtStrategy,
     AuthRepository,
     AvatarFilePipe,

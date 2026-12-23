@@ -27,7 +27,7 @@ export default function JoinPage() {
       void qc.invalidateQueries();
       toast.success(`Welcome to ${org.name}!`);
       // Org admins manage from the org portal; members go to their team courses.
-      router.push(invite?.role === "ADMIN" ? `/org/${org.slug}` : "/dashboard/team");
+      router.push(invite?.role === "MEMBER" ? "/dashboard/team" : `/org/${org.slug}`);
       router.refresh();
     },
     onError: (err) => toast.error("Could not join", { description: getApiErrorMessage(err) }),
@@ -58,7 +58,7 @@ export default function JoinPage() {
       onDecline={() => decline.mutate()}
       icon={Building2}
       heroTitle={`You're invited to ${invite?.orgName ?? "an organization"}`}
-      heroDescription={`Join as ${invite?.role === "ADMIN" ? "an admin" : "a member"} to access your company's courses.`}
+      heroDescription={`Join as ${invite?.title ?? (invite?.role === "ADMIN" ? "an admin" : "a member")} to access your company's courses.`}
       joiningLabel={`Joining ${invite?.orgName ?? "…"}…`}
     />
   );

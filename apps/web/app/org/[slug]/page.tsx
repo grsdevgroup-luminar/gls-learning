@@ -158,7 +158,7 @@ export default function OrgOverview() {
                   <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                 </div>
                 <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
-                  {m.role.toLowerCase()}
+                  {m.role === "ADMIN" ? "super admin" : m.title ?? m.role.toLowerCase()}
                 </Badge>
               </div>
             ))}

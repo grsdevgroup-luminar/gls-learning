@@ -504,9 +504,7 @@
   * {
     @apply border-border outline-ring/50;
   }
-  /* Edge adds its own "reveal password" eye inside password inputs. Every
-     password field here already has our own show/hide toggle (PasswordInput),
-     so hide the browser's to avoid two eyes side by side. */
+  /* Edge adds its own clear button inside inputs; our fields don't want it. */
   input::-ms-reveal,
   input::-ms-clear {
     display: none;

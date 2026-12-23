@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
+import { AlertCircle, KeyRound, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { emailSchema, OTP_CODE_LENGTH, type RequestOtpInput } from "@grslearning/shared";
+import { authApi } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/errors";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Logo } from "@/components/shared/logo";
@@ -83,24 +88,112 @@ export function AuthInput({
   );
 }
 
-/** Password field with a show/hide toggle. */
-export function PasswordInput({
-  toggleLabel = "password",
-  ...props
-}: Omit<ComponentProps<typeof Input>, "type"> & { toggleLabel?: string }) {
-  const [show, setShow] = useState(false);
+/**
+ * Requests emailed one-time codes and tracks the resend countdown. `sentTo`
+ * is the address the live code belongs to — once the email changes, the
+ * caller should treat the code as not sent.
+ */
+export function useOtpSender(intent: RequestOtpInput["intent"]) {
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  /** Resolves to an error message, or null once the code is on its way. */
+  async function send(email: string): Promise<string | null> {
+    const parsed = emailSchema.safeParse(email);
+    if (!parsed.success) return parsed.error.issues[0]?.message ?? "Enter a valid email address";
+    setSending(true);
+    try {
+      const { resendAfter } = await authApi.requestOtp({ email, intent });
+      setSentTo(email);
+      setCooldown(resendAfter);
+      toast.success("Code sent", { description: `Check ${email} for your 6-digit code.` });
+      return null;
+    } catch (err) {
+      return err instanceof ApiError ? err.displayMessage : "Could not send the code";
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return { sentTo, cooldown, sending, send, reset: () => setSentTo(null) };
+}
+
+/** Digits-only, length-capped value for a code input. */
+export const cleanOtp = (v: string) => v.replace(/\D/g, "").slice(0, OTP_CODE_LENGTH);
+
+/** 6-digit code input with the platform's autofill hints. */
+export function OtpInput(props: Omit<ComponentProps<typeof Input>, "type" | "onChange"> & { onValueChange: (v: string) => void }) {
+  const { onValueChange, ...rest } = props;
   return (
-    <AuthInput icon={Lock} type={show ? "text" : "password"} className="pr-12" {...props}>
-      <button
-        type="button"
-        className="absolute right-1.5 top-1/2 grid h-8 w-9 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        aria-label={`${show ? "Hide" : "Show"} ${toggleLabel}`}
-        aria-pressed={show}
-        onClick={() => setShow((s) => !s)}
-      >
-        {show ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
-      </button>
-    </AuthInput>
+    <AuthInput
+      icon={KeyRound}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      pattern="\d{6}"
+      maxLength={OTP_CODE_LENGTH}
+      placeholder="6-digit code"
+      className="tracking-[0.3em]"
+      {...rest}
+      onChange={(e) => onValueChange(cleanOtp(e.target.value))}
+    />
+  );
+}
+
+/**
+ * Email-verification step for signup forms: a "Send code" button beside the
+ * code input. Proves the applicant owns the inbox; the code is then submitted
+ * with the rest of the form.
+ */
+export function OtpField({
+  id,
+  email,
+  value,
+  onChange,
+  onError,
+  invalid,
+}: {
+  id: string;
+  email: string;
+  value: string;
+  onChange: (code: string) => void;
+  onError: (message: string) => void;
+  invalid?: boolean;
+}) {
+  const otp = useOtpSender("signup");
+  const sent = !!email && otp.sentTo === email;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+          <OtpInput id={id} value={value} onValueChange={onChange} disabled={!sent} aria-invalid={invalid || undefined} />
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className={cn(authControl, "shrink-0 px-4")}
+          disabled={otp.sending || (sent && otp.cooldown > 0)}
+          onClick={async () => {
+            const error = await otp.send(email);
+            if (error) onError(error);
+          }}
+        >
+          {otp.sending && <Loader2 className="animate-spin" />}
+          {sent ? (otp.cooldown > 0 ? `Resend in ${otp.cooldown}s` : "Resend code") : "Send code"}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {sent
+          ? `Enter the code we emailed to ${email}. It expires in 10 minutes.`
+          : "We'll email you a one-time code to verify your address — no password needed."}
+      </p>
+    </div>
   );
 }
 
@@ -131,11 +224,6 @@ export function AuthDivider({ children }: { children?: ReactNode }) {
       {children && <span className="h-px flex-1 bg-border" />}
     </div>
   );
-}
-
-/** Non-blocking hint under a confirm field; silent while the user is still typing a matching prefix. */
-export function mismatchHint(password: string, confirm: string) {
-  return confirm && !password.startsWith(confirm) ? "Passwords don't match" : undefined;
 }
 
 /** Numbered group header that breaks a long form into scannable steps. */

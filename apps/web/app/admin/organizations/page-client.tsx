@@ -25,6 +25,7 @@ import { getApiErrorMessage } from "@/lib/api/errors";
 import { PlanDialog } from "./plan-dialog";
 import { CourseUploadDialog } from "./course-upload-dialog";
 import { CredentialsPanel } from "./credentials-panel";
+import { ApplicationsPanel, ORG_APPLICATIONS_KEY } from "./applications-panel";
 import { ManageOrgCoursesDialog } from "@/components/shared/manage-org-courses-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initials } from "@/lib/format";
@@ -50,12 +51,14 @@ function seatCountError(raw: string): string | null {
   return null;
 }
 
+const EMPTY_FORM = { name: "", domain: "", adminEmail: "", seatCount: "10", adminName: "", applicationId: "" };
+
 export default function AdminOrganizations() {
   const qc = useQueryClient();
   const [qInput, setQInput] = useState("");
   const q = useDebouncedSearch(qInput);
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", domain: "", adminEmail: "", seatCount: "10" });
+  const [form, setForm] = useState(EMPTY_FORM);
   const [credentials, setCredentials] = useState<CreateOrganizationResultDto | null>(null);
   const [deleting, setDeleting] = useState<OrganizationDto | null>(null);
 
@@ -68,7 +71,8 @@ export default function AdminOrganizations() {
     mutationFn: orgApi.create,
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["admin-organizations"] });
-      setForm({ name: "", domain: "", adminEmail: "", seatCount: "10" });
+      qc.invalidateQueries({ queryKey: ORG_APPLICATIONS_KEY });
+      setForm(EMPTY_FORM);
       setCreateOpen(false);
       setCredentials(result);
     },
@@ -121,13 +125,13 @@ export default function AdminOrganizations() {
           <h1 className="text-2xl font-bold tracking-tight">Organizations</h1>
           <p className="text-muted-foreground">Manage B2B company accounts and their private course access.</p>
         </div>
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open && form.applicationId) setForm(EMPTY_FORM); }}>
           <DialogTrigger render={<Button />}>
             <Plus className="h-4 w-4" /> New organization
           </DialogTrigger>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
-              <DialogTitle>Create organization</DialogTitle>
+              <DialogTitle>{form.applicationId ? "Approve application" : "Create organization"}</DialogTitle>
             </DialogHeader>
             <div className="mt-2 space-y-3">
               {[
@@ -155,7 +159,7 @@ export default function AdminOrganizations() {
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
-                The URL slug and admin login credentials are generated automatically — you&apos;ll see the temporary password once the organization is created.
+                The URL slug is generated automatically. The admin signs in with this email using a one-time code — no password to share.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
@@ -169,17 +173,26 @@ export default function AdminOrganizations() {
                       domain: form.domain.trim() || undefined,
                       adminEmail: form.adminEmail.trim(),
                       seatCount,
+                      adminName: form.adminName || undefined,
+                      applicationId: form.applicationId || undefined,
                     });
                   }}
                 >
                   {createMutation.isPending && <Loader2 className="animate-spin" />}
-                  {createMutation.isPending ? "Creating…" : "Create"}
+                  {createMutation.isPending ? "Creating…" : form.applicationId ? "Approve & create" : "Create"}
                 </Button>
               </div>
             </div>
           </DialogContent>
         </Dialog>
       </div>
+
+      <ApplicationsPanel
+        onReview={(a) => {
+          setForm({ ...EMPTY_FORM, name: a.orgName, adminEmail: a.email, seatCount: String(a.seatCount), adminName: a.name, applicationId: a.id });
+          setCreateOpen(true);
+        }}
+      />
 
       <CollapsibleStats
         summary={`${stats[0].value} orgs · ${stats[1].value} active · ${stats[2].value} members · ${stats[3].value} assignments`}

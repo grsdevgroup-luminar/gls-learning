@@ -7,7 +7,7 @@ function make(country: string | null) {
   const user = { id: "u1", role: "STUDENT", country };
   const users = { findById: vi.fn().mockResolvedValue(user) };
   const repo = { updateUserProfile: vi.fn().mockResolvedValue(undefined) };
-  const service = new AuthService(users as never, {} as never, repo as never, {} as never, {} as never, {} as never, {} as never);
+  const service = new AuthService(users as never, {} as never, {} as never, repo as never, {} as never, {} as never, {} as never, {} as never);
   vi.spyOn(service, "me").mockResolvedValue({} as never);
   return { service, repo };
 }

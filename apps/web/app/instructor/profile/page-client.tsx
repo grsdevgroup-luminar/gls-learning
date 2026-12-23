@@ -17,7 +17,6 @@ import { PhotoCard } from "./_components/photo-card";
 import { DetailsCard } from "./_components/details-card";
 import { ContactCard } from "./_components/contact-card";
 import { SocialLinksCard, type LinkField } from "./_components/social-links-card";
-import { PasswordCard } from "./_components/password-card";
 import { SaveBar } from "./_components/save-bar";
 
 // Kept in sync with AVATAR_MAX_BYTES on the API.
@@ -368,8 +367,6 @@ export default function InstructorProfile() {
           errors={fieldErrors}
           onChange={handleLinkChange}
         />
-
-        <PasswordCard />
       </div>
     </ApprovalGate>
   );

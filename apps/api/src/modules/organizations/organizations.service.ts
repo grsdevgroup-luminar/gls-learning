@@ -7,10 +7,9 @@ import {
   NotFoundException,
   forwardRef,
 } from "@nestjs/common";
-import { randomBytes, randomUUID } from "node:crypto";
-import * as argon2 from "argon2";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { isOrgAccessLocked } from "@grslearning/shared";
+import { ORG_STAFF_LIMIT, isOrgAccessLocked } from "@grslearning/shared";
 import type {
   AdminMembershipEntryDto,
   AssignOrgCourseInput,
@@ -18,6 +17,7 @@ import type {
   CreateOrganizationResultDto,
   InviteOrgMemberInput,
   OrganizationDto,
+  OrganizationApplicationDto,
   UpdateOrganizationInput,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
@@ -38,18 +38,6 @@ import {
   OrganizationsRepository,
   type OrgRow,
 } from "./organizations.repository";
-
-const TEMP_PASSWORD_CHARS =
-  "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
-
-function generateTempPassword(length = 14): string {
-  const bytes = randomBytes(length);
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += TEMP_PASSWORD_CHARS[bytes[i] % TEMP_PASSWORD_CHARS.length];
-  }
-  return `${out}Aa1!`;
-}
 
 function slugify(s: string): string {
   return s
@@ -99,6 +87,7 @@ export class OrganizationsService {
         name: m.name,
         email: m.email,
         role: m.role,
+        title: m.title,
         joinedAt: m.joinedAt.toISOString(),
       })),
       assignedCourseCount: o._count.courseAssignments,
@@ -158,11 +147,12 @@ export class OrganizationsService {
 
   /** Platform ADMIN can manage any org; an org's own ADMIN member can manage
    *  it — unless the org's access is currently locked by suspension, which
-   *  even its own admin cannot lift (only the platform can reactivate). */
-  private async assertOrgAdmin(user: RequestUser, idOrSlug: string): Promise<string> {
+   *  even its own admin cannot lift (only the platform can reactivate).
+   *  `allowStaff` opens read-only endpoints to the org's STAFF users. */
+  private async assertOrgAdmin(user: RequestUser, idOrSlug: string, allowStaff = false): Promise<string> {
     const org = await this.getRow(idOrSlug);
     if (user.role === "ADMIN") return org.id;
-    const member = await this.repo.findAdminMembership(org.id, user.id);
+    const member = await this.repo.findAdminMembership(org.id, user.id, allowStaff);
     if (!member) throw new ForbiddenException("Not an admin of this organization");
     if (isOrgAccessLocked(org))
       throw new ForbiddenException("This organization's access is currently suspended");
@@ -188,12 +178,12 @@ export class OrganizationsService {
 
   // ── platform admin ───────────────────────────────────────────────────────
   /**
-   * Creates the org and provisions its admin account directly — a temp
-   * password + a "your organization is ready" email, not the self-service
-   * invite/claim flow ordinary members use. The slug is generated from the
+   * Creates the org and provisions its admin account directly — a "your
+   * organization is ready" email (they sign in with an emailed one-time code),
+   * not the self-service invite/claim flow ordinary members use. The slug is generated from the
    * name; admins never type one.
    */
-  async create(input: CreateOrganizationInput): Promise<CreateOrganizationResultDto> {
+  async create(input: CreateOrganizationInput, reviewerId?: string): Promise<CreateOrganizationResultDto> {
     const adminEmail = input.adminEmail.toLowerCase();
     if (await this.repo.findUserByEmail(adminEmail))
       throw new BadRequestException(
@@ -201,11 +191,13 @@ export class OrganizationsService {
       );
 
     const slug = await this.uniqueSlug(input.name);
-    const tempPassword = generateTempPassword();
-    const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
     const adminName = input.adminName?.trim() || adminEmail.split("@")[0];
 
     const org = await this.prisma.$transaction(async (tx) => {
+      if (input.applicationId) {
+        const { count } = await this.repo.reviewOrganizationApplication(input.applicationId, "APPROVED", reviewerId ?? null, null, tx);
+        if (!count) throw new ConflictException("This application was already reviewed");
+      }
       const created = await this.repo.createOrganizationWithAdmin(
         {
           name: input.name,
@@ -215,7 +207,7 @@ export class OrganizationsService {
           seatCount: input.seatCount,
           status: "TRIAL",
         },
-        { email: adminEmail, name: adminName, passwordHash },
+        { email: adminEmail, name: adminName },
         tx,
       );
       await this.notifyOrgAdmins(created.id, {
@@ -223,19 +215,41 @@ export class OrganizationsService {
         title: "Welcome to GRS Learning",
         body: `${created.name} has invited you to manage its learning account. Your organization is ready.`,
         href: `/org/${created.slug}`,
-        skipEmail: true, // the credentials email below already welcomes the new admin
+        skipEmail: true, // the welcome email below already greets the new admin
       }, tx);
       return created;
     });
 
-    let credentialsEmailSent = true;
+    let welcomeEmailSent = true;
     try {
-      await this.email.sendOrgAdminCredentials(adminEmail, adminName, org.name, tempPassword);
+      await this.email.sendOrgAdminWelcome(adminEmail, adminName, org.name);
     } catch {
-      credentialsEmailSent = false;
+      welcomeEmailSent = false;
     }
 
-    return { ...this.toDto(org), tempPassword, credentialsEmailSent };
+    return { ...this.toDto(org), welcomeEmailSent };
+  }
+
+  async listApplications(): Promise<OrganizationApplicationDto[]> {
+    const rows = await this.repo.findPendingOrganizationApplications();
+    return rows.map((r) => ({ ...r, appliedAt: r.appliedAt.toISOString() }));
+  }
+
+  async rejectApplication(id: string, note: string, reviewerId: string): Promise<{ ok: true }> {
+    const app = await this.repo.findOrganizationApplication(id);
+    if (!app) throw new NotFoundException("Application not found");
+    const { count } = await this.repo.reviewOrganizationApplication(id, "REJECTED", reviewerId, note);
+    if (!count) throw new ConflictException("This application was already reviewed");
+    // No account exists yet, so email is the only channel.
+    this.email
+      .sendNotificationEmail(
+        "ORG_APPLICATION_REJECTED", app.email, app.name,
+        "Organization application update",
+        `Your application for ${app.orgName} was not approved. Reason: ${note}`,
+        "/",
+      )
+      .catch(() => {});
+    return { ok: true };
   }
 
   /** Refuses when deletion would take learner-facing data with it (authored
@@ -285,7 +299,7 @@ export class OrganizationsService {
     // portal can render a suspension screen. Every operational org endpoint
     // still goes through assertOrgAdmin and remains blocked while locked.
     if (user.role !== "ADMIN") {
-      const member = await this.repo.findAdminMembership(row.id, user.id);
+      const member = await this.repo.findAdminMembership(row.id, user.id, true);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
     }
     return (await this.withCourseUsage([this.toDto(row)]))[0];
@@ -378,12 +392,15 @@ export class OrganizationsService {
   async invite(user: RequestUser, idOrSlug: string, input: InviteOrgMemberInput) {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
     const org = await this.getRow(orgId);
-    if (org.usedSeats >= org.seatCount)
-      throw new BadRequestException("No seats remaining");
-    // Org admins invite members only — additional org admins are provisioned
-    // at org creation, not via the self-service invite flow.
+    // Org admins invite members or STAFF — additional org admins are
+    // provisioned at org creation, not via the self-service invite flow.
     if (user.role !== "ADMIN" && input.role === "ADMIN")
-      throw new BadRequestException("Org admins can only invite members");
+      throw new BadRequestException("Org admins can only invite members or team users");
+    const title = input.role === "STAFF" ? input.title! : null;
+    if (input.role === "MEMBER" && org.usedSeats >= org.seatCount)
+      throw new BadRequestException("No seats remaining");
+    if (input.role === "STAFF" && (await this.repo.countStaff(orgId)) >= ORG_STAFF_LIMIT)
+      throw new BadRequestException(`An organization can have up to ${ORG_STAFF_LIMIT} team users`);
     const email = input.email.toLowerCase();
     if (await this.repo.findActiveMemberByEmail(orgId, email))
       throw new ConflictException("This student is already a member.");
@@ -396,6 +413,7 @@ export class OrganizationsService {
           orgId,
           email,
           role: input.role,
+          title,
           token,
           expiresAt: new Date(Date.now() + 7 * 86_400_000),
         },
@@ -407,7 +425,7 @@ export class OrganizationsService {
     // Deliver the join link. Non-blocking: the admin still gets the invitation
     // (with token) back so the link can be copied if email delivery fails.
     this.email
-      .sendOrgInvite(invitation.email, org.name, invitation.role, token)
+      .sendOrgInvite(invitation.email, org.name, invitation.role, token, title)
       .catch(() => {});
     // If the invited email already belongs to a platform user, also surface
     // the invite in their in-app notification feed, not just via email.
@@ -426,7 +444,7 @@ export class OrganizationsService {
           userId: existingUser.id,
           event: "ORG_INVITE_RECEIVED",
           title: "Organization invitation",
-          body: `You've been invited to join ${org.name} as ${input.role === "ADMIN" ? "an admin" : "a member"}.`,
+          body: `You've been invited to join ${org.name} as ${title ?? (input.role === "ADMIN" ? "an admin" : "a member")}.`,
           href: `/join/${token}`,
           skipEmail: true, // the invite email above already covers delivery
         })
@@ -445,6 +463,7 @@ export class OrganizationsService {
       valid,
       email: invite?.email ?? null,
       role: invite?.role ?? null,
+      title: invite?.title ?? null,
       orgName: invite?.org.name ?? null,
       orgSlug: invite?.org.slug ?? null,
     };
@@ -476,6 +495,10 @@ export class OrganizationsService {
       throw new ForbiddenException(
         "Instructor accounts can't join organizations as a member",
       );
+    // A team invite turns the account into ORG_ADMIN — never let it overwrite
+    // a platform admin / partner identity.
+    if (invite.role !== "MEMBER" && dbUser.role !== "STUDENT" && dbUser.role !== "ORG_ADMIN")
+      throw new ForbiddenException("This account can't join an organization's team");
 
     // Built inside the transaction, sent after it commits — see
     // NotificationsService's notify()/notifyEmailAfterCommit() split.
@@ -483,7 +506,7 @@ export class OrganizationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const org = await this.repo.findOrgByIdOrThrow(invite.orgId, tx);
-      if (org.usedSeats >= org.seatCount)
+      if (invite.role === "MEMBER" && org.usedSeats >= org.seatCount)
         throw new BadRequestException("Organization is full");
 
       await this.repo.upsertOrgMember(
@@ -493,11 +516,12 @@ export class OrganizationsService {
         dbUser.name,
         invite.role,
         tx,
+        invite.title,
       );
       if (invite.role === "MEMBER")
         await this.repo.incrementUsedSeats(invite.orgId, tx);
       await this.repo.markInvitationClaimed(token, tx);
-      if (invite.role === "ADMIN")
+      if (invite.role !== "MEMBER")
         await this.repo.updateUserRole(user.id, "ORG_ADMIN", tx);
 
       const admins = (await this.repo.findOrgAdminUserIds(invite.orgId, tx))
@@ -592,7 +616,7 @@ export class OrganizationsService {
    *  this naturally 404s for e.g. the org's own ADMIN member — which is fine,
    *  the ask was to see *students* the org is responsible for. */
   async memberProfile(user: RequestUser, idOrSlug: string, memberId: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const member = await this.repo.findMember(memberId, orgId);
     if (!member) throw new NotFoundException("Member not found");
     if (!member.userId) throw new NotFoundException("This member has no account yet");
@@ -617,6 +641,8 @@ export class OrganizationsService {
     await this.repo.softRemoveMember(memberId, user.id, reason);
     if (member.role === "MEMBER")
       await this.repo.decrementUsedSeats(orgId);
+    if (member.role === "STAFF" && member.userId)
+      await this.repo.revertStaffRole(member.userId);
     void this.audit.record({
       actorUserId: user.id,
       action: "ORG_MEMBER_REMOVED",
@@ -771,7 +797,7 @@ export class OrganizationsService {
 
   /** Read-only full-content access for an active organization admin. */
   async coursePreview(user: RequestUser, idOrSlug: string, courseId: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const assignment = await this.repo.findCourseInOrg(courseId, orgId);
     if (!assignment) throw new NotFoundException("Course is not assigned to this organization");
     return this.courses.organizationPreview(courseId);
@@ -779,7 +805,7 @@ export class OrganizationsService {
 
   // ── invitation management ─────────────────────────────────────────────────
   async listInvitations(user: RequestUser, idOrSlug: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     return this.repo.findActiveInvitations(orgId);
   }
 
@@ -802,7 +828,7 @@ export class OrganizationsService {
   /** Courses assigned to an org — visible to any member (or platform admin),
    *  unless the org's access is currently locked by suspension. */
   async learningDashboard(user: RequestUser, idOrSlug: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const [courses, memberRows] = await Promise.all([
       this.repo.findOrgLearningCourses(orgId),
       this.repo.findOrgLearnerUserIds(orgId),

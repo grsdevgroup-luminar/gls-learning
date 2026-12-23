@@ -9,9 +9,9 @@ import type { PrismaService } from "../../../prisma/prisma.service";
 import { AuthoringService } from "../authoring.service";
 import { AuthoringRepository } from "../authoring.repository";
 
-const orgAdmin: RequestUser = { id: "oa_1", email: "o@x.com", role: "ORG_ADMIN", mustChangePassword: false };
-const instructor: RequestUser = { id: "in_1", email: "i@x.com", role: "INSTRUCTOR", mustChangePassword: false };
-const admin: RequestUser = { id: "ad_1", email: "a@x.com", role: "ADMIN", mustChangePassword: false };
+const orgAdmin: RequestUser = { id: "oa_1", email: "o@x.com", role: "ORG_ADMIN" };
+const instructor: RequestUser = { id: "in_1", email: "i@x.com", role: "INSTRUCTOR" };
+const admin: RequestUser = { id: "ad_1", email: "a@x.com", role: "ADMIN" };
 const org = { id: "org_1", status: "ACTIVE", accessLocksAt: null, courseLimit: 5, courseMinutesLimit: 60 };
 
 function makeService({

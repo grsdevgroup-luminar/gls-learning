@@ -23,31 +23,25 @@ import {
   type ValidatedAvatarFile,
 } from "./pipes/avatar-file.pipe";
 import {
-  changePasswordSchema,
   DeliveryPartnerSignupSchema,
-  forcePasswordChangeSchema,
-  forgotPasswordSchema,
   instructorSignupSchema,
   loginSchema,
   registerSchema,
-  resetPasswordSchema,
-  resetTokenQuerySchema,
+  OrganizationSignupSchema,
+  type OrganizationSignupInput,
+  requestOtpSchema,
   updateProfileSchema,
   type AuthTokensDto,
-  type ChangePasswordInput,
   type DeliveryPartnerSignupInput,
-  type ForcePasswordChangeInput,
-  type ForgotPasswordInput,
   type InstructorSignupInput,
   type LoginInput,
   type RegisterInput,
-  type ResetPasswordInput,
-  type ResetTokenQuery,
+  type RequestOtpInput,
+  type RequestOtpResultDto,
   type UpdateProfileInput,
 } from "@grslearning/shared";
-import { ZodBody, ZodQuery } from "../../common/utils/swagger";
+import { ZodBody } from "../../common/utils/swagger";
 import {
-  AllowPendingPasswordChange,
   CurrentUser,
   Public,
   type RequestUser,
@@ -104,6 +98,16 @@ export class AuthController {
     res.clearCookie(REFRESH_COOKIE, opts);
   }
 
+  /** Emails a 6-digit code for sign-in or sign-up. Besides this per-IP
+   *  throttle, OtpService enforces a per-email resend cooldown. */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("otp")
+  @HttpCode(200)
+  requestOtp(@ZodBody(requestOtpSchema) body: RequestOtpInput): Promise<RequestOtpResultDto> {
+    return this.auth.requestOtp(body);
+  }
+
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post("register")
@@ -141,6 +145,13 @@ export class AuthController {
     const tokens = await this.auth.registerDeliveryPartner(body, this.metaFrom(req));
     this.setAuthCookies(res, tokens);
     return { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("register-organization")
+  registerOrganization(@ZodBody(OrganizationSignupSchema) body: OrganizationSignupInput) {
+    return this.auth.registerOrganization(body);
   }
 
   @Public()
@@ -187,53 +198,10 @@ export class AuthController {
     return { ok: true };
   }
 
-  @AllowPendingPasswordChange()
   @UseGuards(JwtAuthGuard)
   @Get("me")
   me(@CurrentUser() user: RequestUser) {
     return this.auth.me(user.id);
-  }
-
-  @AllowPendingPasswordChange()
-  @Throttle({ default: { limit: 8, ttl: 60_000 } })
-  @Post("force-password-change")
-  @HttpCode(200)
-  async forcePasswordChange(
-    @CurrentUser() user: RequestUser,
-    @ZodBody(forcePasswordChangeSchema) body: ForcePasswordChangeInput,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokensDto> {
-    const tokens = await this.auth.forcePasswordChange(user.id, body, this.metaFrom(req));
-    this.setAuthCookies(res, tokens);
-    return { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn };
-  }
-
-  @Public()
-  @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @Post("forgot-password")
-  @HttpCode(200)
-  forgotPassword(
-    @ZodBody(forgotPasswordSchema) body: ForgotPasswordInput,
-  ) {
-    return this.auth.forgotPassword(body);
-  }
-
-  @Public()
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  @Get("reset-password/check")
-  checkResetToken(@ZodQuery(resetTokenQuerySchema) query: ResetTokenQuery) {
-    return this.auth.checkResetToken(query.token);
-  }
-
-  @Public()
-  @Throttle({ default: { limit: 8, ttl: 60_000 } })
-  @Post("reset-password")
-  @HttpCode(200)
-  resetPassword(
-    @ZodBody(resetPasswordSchema) body: ResetPasswordInput,
-  ) {
-    return this.auth.resetPassword(body);
   }
 
   @Patch("me/profile")
@@ -242,16 +210,6 @@ export class AuthController {
     @ZodBody(updateProfileSchema) body: UpdateProfileInput,
   ) {
     return this.auth.updateProfile(user.id, body);
-  }
-
-  @Throttle({ default: { limit: 8, ttl: 60_000 } })
-  @Post("me/password")
-  @HttpCode(200)
-  changePassword(
-    @CurrentUser() user: RequestUser,
-    @ZodBody(changePasswordSchema) body: ChangePasswordInput,
-  ) {
-    return this.auth.changePassword(user.id, body);
   }
 
   @ApiBearerAuth()

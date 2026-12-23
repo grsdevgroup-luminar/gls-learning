@@ -52,13 +52,23 @@
 
 ## 1. Authentication (applies to every role)
 
+Sign-in is **passwordless**: every flow proves inbox ownership with a 6-digit
+email code (`OtpService`). `POST /auth/otp {email, intent}` (5/min per IP)
+emails a code — `intent: "login"` 404s for unknown accounts and 403s for
+suspended ones; `"signup"` sends to any address. Codes are stored only as an
+HMAC (`OtpCode`, keyed by email), live 10 minutes, are single-use (atomic
+claim), allow 5 guesses, and a new request (60s cooldown per email) retires
+the previous one. `User.passwordHash` / `mustChangePassword` /
+`PasswordResetToken` are legacy and unused.
+
 ### 1.1 Register
-1. `/signup` — name, email, password (no role field), plus an invisible
+1. `/signup` — name, email, country, emailed code (no role field), plus an invisible
    `referralCode` carried from `?ref=CODE` if the visitor arrived via a
    delivery partner's link (see §2.2).
 2. `POST /auth/register` (rate-limited 5/min) → `AuthService.register`:
-   rejects duplicate email, hashes password with **argon2id**, creates `User`
-   with `role: STUDENT` + an empty `StudentProfile`. If `referralCode`
+   rejects duplicate email (before spending the code), verifies the code,
+   creates `User` with `role: STUDENT`, `emailVerified: true` + an empty
+   `StudentProfile`. If `referralCode`
    resolves to an `APPROVED` partner, sets `User.referredByPartnerId` —
    durable, locked in for life, never touched again even if the same person
    later clicks a different partner's link. An unknown/invalid code is
@@ -67,14 +77,12 @@
    blocks signup.
 4. Issues an access + refresh token pair (see 1.4), sets httpOnly cookies,
    redirects to `?next=` or `/dashboard`.
-5. **There is no email verification anywhere in the codebase** — `emailVerified`
-   exists on the DTO but nothing ever sets or checks it.
+5. `emailVerified` is set by any successful code (signup or first login).
 
 ### 1.2 Login
-1. `/login` → `POST /auth/login` (rate-limited 8/min).
-2. If the email isn't found, the password is still checked against a **dummy
-   argon2 hash** to keep response timing constant (prevents user enumeration
-   via timing).
+1. `/login` is two-step: email → `POST /auth/otp {intent:"login"}`, then the
+   code → `POST /auth/login {email, code}` (rate-limited 8/min).
+2. Wrong/expired/replayed code → 401 "Invalid or expired code".
 3. On success: issues tokens, then frontend calls `GET /auth/me` and redirects
    by role (`ADMIN→/admin`, `INSTRUCTOR→/instructor`, `DELIVERY_PARTNER→/delivery-partner`,
    `ORG_ADMIN→/org`, else `/dashboard`) — unless a `?next=` param says otherwise
@@ -101,16 +109,10 @@ expiry) and clears both cookies.
   replayed after a 60-second grace window (covers benign double-tab races),
   it's treated as stolen and **every live session for that user is revoked**.
 
-### 1.5 Password reset
-1. `POST /auth/forgot-password` always returns `{ok:true}` regardless of
-   whether the account exists (prevents email enumeration).
-2. If found, a single-use opaque token is emailed
-   (`EmailService.sendPasswordReset`), 1-hour TTL, claimed atomically
-   (no double-use race).
-3. `POST /auth/reset-password` sets the new password and **deletes every
-   refresh token for that user** — forces re-login on all devices.
-4. In-session `POST /auth/me/password` requires the current password and does
-   *not* revoke other sessions.
+### 1.5 No passwords
+There is no password reset/change: a lost-access user simply requests a new
+code. Admin-created org admins get a welcome email and sign in the same way;
+the env platform admin is created from `ADMIN_EMAIL` alone.
 
 ---
 

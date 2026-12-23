@@ -16,7 +16,10 @@ export class LogProvider implements EmailProvider {
 
   async send(input: SendEmailInput): Promise<SendEmailResult> {
     const to = Array.isArray(input.to) ? input.to.join(", ") : input.to;
-    this.logger.log(`[DEV EMAIL] to=${to} subject=${JSON.stringify(input.subject)}`);
+    // Outside production, print the text body too so local sign-in codes are
+    // readable. Never in production: it would put live one-time codes in logs.
+    const body = process.env.NODE_ENV === "production" ? "" : ` text=${JSON.stringify(input.text ?? "")}`;
+    this.logger.log(`[DEV EMAIL] to=${to} subject=${JSON.stringify(input.subject)}${body}`);
     return { id: undefined };
   }
 }

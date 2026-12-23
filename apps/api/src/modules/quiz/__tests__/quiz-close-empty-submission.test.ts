@@ -5,7 +5,7 @@ import type { NotificationsService } from "../../notifications/notifications.ser
 import { QuizService } from "../quiz.service";
 import type { QuizRepository } from "../quiz.repository";
 
-const reviewer: RequestUser = { id: "instructor_1", email: "i@example.com", role: "INSTRUCTOR", mustChangePassword: false };
+const reviewer: RequestUser = { id: "instructor_1", email: "i@example.com", role: "INSTRUCTOR" };
 
 function setup(row: Record<string, unknown>, passScore = 70) {
   const repo = {

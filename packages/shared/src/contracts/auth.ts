@@ -2,14 +2,12 @@ import { z } from "zod";
 import { UserRole } from "../enums.js";
 import { isIsoCountryCode } from "../countries.js";
 
-export const passwordSchema = z
+/** The 6-digit one-time code emailed for passwordless sign-in/sign-up. */
+export const OTP_CODE_LENGTH = 6;
+export const otpCodeSchema = z
   .string()
-  .min(8, "Password must be at least 8 characters long")
-  .regex(/[A-Z]/, "Password must include an uppercase letter (A–Z)")
-  .regex(/[a-z]/, "Password must include a lowercase letter (a–z)")
-  .regex(/[0-9]/, "Password must include a number (0–9)")
-  .regex(/[^A-Za-z0-9]/, "Password must include a special character (for example, !@#$%)")
-  .max(128);
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit code from your email");
 
 const emailFormatSchema = z.string().email("Enter a valid email address");
 
@@ -48,43 +46,37 @@ export const countryCodeSchema = z
       .refine(isIsoCountryCode, { message: "Select a valid country" }),
   );
 
+export const requestOtpSchema = z.object({
+  email: emailSchema,
+  /** "login" refuses unknown/suspended accounts up front so the user isn't
+   *  left waiting for a code that can never work; "signup" sends to any
+   *  address (the register endpoints do their own conflict checks). */
+  intent: z.enum(["login", "signup"]),
+});
+export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
+
+export interface RequestOtpResultDto {
+  ok: true;
+  /** Seconds before another code may be requested for this email. */
+  resendAfter: number;
+}
+
 export const registerSchema = z.object({
   name: z.string().min(1).max(120),
   email: emailSchema,
-  password: passwordSchema,
+  code: otpCodeSchema,
   country: countryCodeSchema,
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
   email: emailSchema,
-  password: z.string().min(1, "Password is required").max(128),
+  code: otpCodeSchema,
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const forgotPasswordSchema = z.object({
-  email: emailSchema,
-});
-export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
-
-export const resetPasswordSchema = z.object({
-  token: z.string().min(1),
-  password: passwordSchema,
-});
-export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
-
-export const resetTokenQuerySchema = z.object({
-  token: z.string().min(1),
-});
-export type ResetTokenQuery = z.infer<typeof resetTokenQuerySchema>;
-
-export const forcePasswordChangeSchema = z.object({
-  newPassword: passwordSchema,
-});
-export type ForcePasswordChangeInput = z.infer<typeof forcePasswordChangeSchema>;
-
-/** The authenticated user shape returned by GET /auth/me. Never includes the
- *  password hash or tokens. */
+/** The authenticated user shape returned by GET /auth/me. Never includes
+ *  tokens. */
 export interface AuthUserDto {
   id: string;
   email: string;
@@ -95,9 +87,6 @@ export interface AuthUserDto {
   phone: string | null;
   role: UserRole;
   emailVerified: boolean;
-  /** True for an admin-provisioned account (temp password) that hasn't set
-   *  its own password yet — the frontend must redirect to force-password-change. */
-  mustChangePassword: boolean;
   instructorStatus?: "PENDING" | "APPROVED" | "REJECTED" | null;
   /** Same idea as instructorStatus — lets the frontend route a pending/rejected
    *  delivery-partner applicant to /delivery-partner right after login instead

@@ -180,6 +180,7 @@ export const NotificationEvent = {
   EMAIL_DELIVERY_FAILED: "EMAIL_DELIVERY_FAILED",
   INSTRUCTOR_APPLICATION_SUBMITTED: "INSTRUCTOR_APPLICATION_SUBMITTED",
   DELIVERY_PARTNER_APPLICATION_SUBMITTED: "DELIVERY_PARTNER_APPLICATION_SUBMITTED",
+  ORG_APPLICATION_SUBMITTED: "ORG_APPLICATION_SUBMITTED",
   COURSE_DELETION_REQUESTED: "COURSE_DELETION_REQUESTED",
   COURSE_DELETION_REQUEST_APPROVED: "COURSE_DELETION_REQUEST_APPROVED",
   COURSE_DELETION_REQUEST_REJECTED: "COURSE_DELETION_REQUEST_REJECTED",
@@ -248,7 +249,10 @@ export type OrgStatus = (typeof OrgStatus)[keyof typeof OrgStatus];
 export const OrgMemberRole = {
   ADMIN: "ADMIN",
   MEMBER: "MEMBER",
+  STAFF: "STAFF",
 } as const;
+/** Max STAFF (team) users per org, counting pending invites. */
+export const ORG_STAFF_LIMIT = 5;
 export type OrgMemberRole = (typeof OrgMemberRole)[keyof typeof OrgMemberRole];
 
 export const OrgSuspensionMode = {

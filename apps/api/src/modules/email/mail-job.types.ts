@@ -14,5 +14,7 @@ export interface MailJobData {
   vars: Record<string, unknown>;
   ctaHref?: string;
   protectedHtml?: string;
+  /** Plain-text twin of `protectedHtml` for the text/plain alternative. */
+  protectedText?: string;
   attachments?: MailAttachment[];
 }

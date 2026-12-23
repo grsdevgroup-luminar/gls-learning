@@ -38,7 +38,7 @@ export class OrdersRepository {
 
   findOwnedEnrollments(userId: string, courseIds: string[]) {
     return this.prisma.enrollment.findMany({
-      where: { userId, courseId: { in: courseIds } },
+      where: { userId, courseId: { in: courseIds }, type: "ONLINE" },
       select: { courseId: true },
     });
   }

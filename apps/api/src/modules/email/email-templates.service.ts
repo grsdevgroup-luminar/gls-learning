@@ -59,7 +59,7 @@ export class EmailTemplatesService {
   async render(
     key: string,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string } = {},
+    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string } = {},
   ): Promise<RenderedEmail> {
     const def = findDefinition(key);
     const override = await this.prisma.emailTemplate.findUnique({ where: { key } });
@@ -79,7 +79,7 @@ export class EmailTemplatesService {
     bodySrc: string,
     ctaLabel: string | undefined,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string },
+    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string },
   ): Promise<RenderedEmail> {
     const subject: string = await this.liquid.parseAndRender(subjectSrc, vars);
     const renderedBody: string = await this.liquid.parseAndRender(bodySrc, vars);
@@ -98,7 +98,7 @@ export class EmailTemplatesService {
       ctaHref: opts.ctaHref,
       protectedHtml: opts.protectedHtml,
     });
-    const text = [paragraphs.join("\n\n"), opts.ctaHref].filter(Boolean).join("\n\n");
+    const text = [paragraphs.join("\n\n"), opts.protectedText, opts.ctaHref].filter(Boolean).join("\n\n");
 
     return { subject, html, text };
   }

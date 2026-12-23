@@ -71,8 +71,13 @@ enum OrgStatus {
 }
 
 enum OrgMemberRole {
+  /// The org's owner ("super admin") — full control.
   ADMIN
+  /// Learner; consumes a seat.
   MEMBER
+  /// Team user invited by the owner (max ORG_STAFF_LIMIT) — portal read-only,
+  /// labelled by `title`. Doesn't consume a seat.
+  STAFF
 }
 
 enum OrgSuspensionMode {
@@ -147,6 +152,13 @@ enum CourseDeletionRequestStatus {
   APPROVED
   REJECTED
 }
+/// IN_PERSON: the class ran outside the platform; the enrollment only carries
+/// the certificate and never opens the online course.
+enum EnrollmentType {
+  ONLINE
+  IN_PERSON
+}
+
 enum EnrollmentStatus {
   IN_PROGRESS
   COMPLETED
@@ -261,6 +273,7 @@ enum NotificationEvent {
   EMAIL_DELIVERY_FAILED
   INSTRUCTOR_APPLICATION_SUBMITTED
   DELIVERY_PARTNER_APPLICATION_SUBMITTED
+  ORG_APPLICATION_SUBMITTED
   COURSE_DELETION_REQUESTED
   COURSE_DELETION_REQUEST_APPROVED
   COURSE_DELETION_REQUEST_REJECTED
@@ -288,7 +301,9 @@ enum NotificationEvent {
 model User {
   id                 String   @id @default(cuid())
   email              String   @unique
-  passwordHash       String
+  /// Legacy — sign-in is passwordless (email OTP). Kept nullable and unused
+  /// so a rollback can still read old hashes; new accounts leave it null.
+  passwordHash       String?
   name               String
   nameChangeCount    Int      @default(0)
   avatar             String?
@@ -301,6 +316,7 @@ model User {
   phone              String?
   role               UserRole @default(STUDENT)
   emailVerified      Boolean  @default(false)
+  /// Legacy (password era) — unused since passwordless sign-in.
   mustChangePassword Boolean  @default(false)
   /// Set by a platform admin to block sign-in and every authenticated request.
   /// Null = not suspended.
@@ -361,6 +377,21 @@ model RefreshToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+}
+
+/// One-time email sign-in/sign-up code. Keyed by email (not userId) because
+/// signup verifies the address before the account exists. Only the hash is
+/// stored; a code dies on use, expiry, too many wrong guesses, or a resend.
+model OtpCode {
+  id         String    @id @default(cuid())
+  email      String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([email, createdAt])
 }
 
 model PasswordResetToken {
@@ -772,6 +803,9 @@ model Enrollment {
   courseId       String
   course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
   status         EnrollmentStatus @default(IN_PROGRESS)
+  type           EnrollmentType   @default(ONLINE)
+  /// IN_PERSON only: what this learner paid the instructor, in AUD cents.
+  soldPriceCents Int?
   // Actual video-playback seconds reported by the player, accumulated on every
   // heartbeat — replaying the same segment counts again. Distinct from "time
   // learned" (sum of durationSec for lessons ever completed; progress rows are
@@ -1603,6 +1637,26 @@ model OrgCertificateBranding {
 
 /// Soft-deleted on removal (removedAt set, row kept) rather than hard-deleted
 /// — see the identical note on DeliveryPartnerMember for why.
+/// Self-serve organization signup. No account exists until a platform admin
+/// approves it through the normal create-organization flow, which provisions
+/// the ORG_ADMIN account and organization (OrganizationsService.create).
+model OrganizationApplication {
+  id         String           @id @default(cuid())
+  orgName    String
+  name       String
+  email      String
+  country    String
+  seatCount  Int
+  status     InstructorStatus @default(PENDING)
+  appliedAt  DateTime         @default(now())
+  reviewedAt DateTime?
+  reviewedBy String?
+  note       String?
+
+  @@index([status])
+  @@index([email])
+}
+
 model OrgMember {
   id            String        @id @default(cuid())
   orgId         String
@@ -1612,6 +1666,8 @@ model OrgMember {
   name          String
   email         String
   role          OrgMemberRole @default(MEMBER)
+  /// Role name shown for STAFF ("Manager", "Admin", …).
+  title         String?
   joinedAt      DateTime      @default(now())
   removedAt     DateTime?
   removedBy     String?
@@ -1628,6 +1684,7 @@ model OrgInvitation {
   org       Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   email     String
   role      OrgMemberRole @default(MEMBER)
+  title     String?
   token     String        @unique
   expiresAt DateTime
   claimedAt DateTime?

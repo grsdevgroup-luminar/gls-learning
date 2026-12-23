@@ -13,13 +13,11 @@ const platformAdmin: RequestUser = {
   id: "admin_1",
   email: "admin@grslearning.dev",
   role: "ADMIN",
-  mustChangePassword: false,
 };
 const orgAdminUser: RequestUser = {
   id: "org_admin_1",
   email: "orgadmin@techcorp.io",
   role: "ORG_ADMIN",
-  mustChangePassword: false,
 };
 
 function makeOrgRow(overrides: Partial<OrgRow> = {}): OrgRow {
@@ -63,7 +61,7 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
   } as unknown as PrismaService;
 
   const email = {
-    sendOrgAdminCredentials: vi.fn().mockResolvedValue(undefined),
+    sendOrgAdminWelcome: vi.fn().mockResolvedValue(undefined),
   } as unknown as EmailService;
 
   const notifications = {
@@ -119,7 +117,7 @@ describe("OrganizationsService.create", () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it("returns the raw temp password and reports email delivery success", async () => {
+  it("provisions a passwordless admin and reports email delivery success", async () => {
     const createOrganizationWithAdmin = vi.fn().mockResolvedValue(makeOrgRow());
     const { service, email } = makeService({ createOrganizationWithAdmin });
 
@@ -129,9 +127,10 @@ describe("OrganizationsService.create", () => {
       seatCount: 10,
     });
 
-    expect(result.tempPassword).toBeTruthy();
-    expect(result.credentialsEmailSent).toBe(true);
-    expect(email.sendOrgAdminCredentials).toHaveBeenCalled();
+    expect(result).not.toHaveProperty("tempPassword");
+    expect(result.welcomeEmailSent).toBe(true);
+    expect(email.sendOrgAdminWelcome).toHaveBeenCalledWith("admin@techcorp.io", "admin", "TechCorp");
+    expect(createOrganizationWithAdmin.mock.calls[0][1]).toEqual({ email: "admin@techcorp.io", name: "admin" });
   });
 
   it("creates an in-app welcome notification for the new org admin before the transaction commits", async () => {
@@ -155,10 +154,10 @@ describe("OrganizationsService.create", () => {
     expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
   });
 
-  it("still returns the org and temp password if the credentials email fails to send", async () => {
+  it("still returns the org if the welcome email fails to send", async () => {
     const createOrganizationWithAdmin = vi.fn().mockResolvedValue(makeOrgRow());
     const { service, email } = makeService({ createOrganizationWithAdmin });
-    vi.mocked(email.sendOrgAdminCredentials).mockRejectedValue(new Error("smtp down"));
+    vi.mocked(email.sendOrgAdminWelcome).mockRejectedValue(new Error("smtp down"));
 
     const result = await service.create({
       name: "TechCorp",
@@ -166,8 +165,7 @@ describe("OrganizationsService.create", () => {
       seatCount: 10,
     });
 
-    expect(result.credentialsEmailSent).toBe(false);
-    expect(result.tempPassword).toBeTruthy();
+    expect(result.welcomeEmailSent).toBe(false);
   });
 });
 

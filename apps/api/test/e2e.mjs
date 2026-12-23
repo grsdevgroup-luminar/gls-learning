@@ -34,6 +34,28 @@ const msg = (r) => (typeof r.json?.message === "string" ? r.json.message : JSON.
 
 const state = {};
 
+// Sign-in is passwordless (emailed OTP), and the sweep can't read an inbox.
+// It runs beside the API's DB, so it plants a known code the same way
+// OtpService does (HMAC with JWT_ACCESS_SECRET) — needs DATABASE_URL and
+// JWT_ACCESS_SECRET in env, matching the API under test.
+import { createHmac } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+const prisma = new PrismaClient();
+async function otp(email) {
+  const code = "123456";
+  const e = email.toLowerCase();
+  await prisma.otpCode.deleteMany({ where: { email: e } });
+  await prisma.otpCode.create({
+    data: {
+      email: e,
+      codeHash: createHmac("sha256", process.env.JWT_ACCESS_SECRET).update(`${e}:${code}`).digest("hex"),
+      expiresAt: new Date(Date.now() + 600_000),
+    },
+  });
+  return code;
+}
+const login = async (email) => req("POST", "/auth/login", { body: { email, code: await otp(email) } });
+
 // ─────────────────────────── 1. HEALTH ───────────────────────────
 async function health() {
   G("health");
@@ -45,28 +67,44 @@ async function health() {
 async function auth() {
   G("auth");
   const email = `e2e.student.${ts}@e2e-test.dev`;
-  const password = "e2ePassw0rd!";
-  state.student = { email, password };
+  state.student = { email };
 
-  let r = await req("POST", "/auth/register", { body: { name: "E2E Student", email, password, country: "US" } });
+  let r = await req("POST", "/auth/otp", { body: { email, intent: "login" } });
+  check("otp for unknown account refused on login", r.status === 404, `${r.status} ${msg(r)}`);
+
+  r = await req("POST", "/auth/otp", { body: { email, intent: "signup" } });
+  check("signup otp requested", r.status === 200 && r.json?.resendAfter > 0, `${r.status} ${msg(r)}`);
+
+  r = await req("POST", "/auth/otp", { body: { email, intent: "signup" } });
+  check("otp resend inside cooldown throttled", r.status === 429, `${r.status} ${msg(r)}`);
+
+  r = await req("POST", "/auth/register", { body: { name: "E2E Student", email, code: "000000", country: "US" } });
+  check("register with wrong code rejected", r.status === 401, `${r.status} ${msg(r)}`);
+
+  r = await req("POST", "/auth/register", { body: { name: "E2E Student", email, code: await otp(email), country: "US" } });
   check("register new student", r.status === 201 && !!r.json?.accessToken, `${r.status} ${msg(r)}`);
   state.student.token = r.json?.accessToken;
   state.student.cookies = jar(r.setCookie);
   check("register sets httpOnly auth cookies", r.setCookie.some((c) => c.startsWith("access_token=")) && r.setCookie.some((c) => c.startsWith("refresh_token=")) && r.setCookie.every((c) => /HttpOnly/i.test(c)), r.setCookie.map((c) => c.split("=")[0]).join(","));
 
-  r = await req("POST", "/auth/register", { body: { name: "Dup", email, password } });
+  r = await req("POST", "/auth/register", { body: { name: "Dup", email, code: await otp(email), country: "US" } });
   check("duplicate email rejected", r.status === 409 || r.status === 400, `${r.status} ${msg(r)}`);
 
-  r = await req("POST", "/auth/register", { body: { name: "X", email: `bad.${ts}@e2e-test.dev`, password: "123" } });
-  check("weak password rejected (validation)", r.status === 400, `${r.status} ${msg(r)}`);
+  r = await req("POST", "/auth/register", { body: { name: "X", email: `bad.${ts}@e2e-test.dev`, code: "12", country: "US" } });
+  check("malformed code rejected (validation)", r.status === 400, `${r.status} ${msg(r)}`);
 
-  r = await req("POST", "/auth/login", { body: { email, password } });
-  check("login with correct password", r.status === 200 && !!r.json?.accessToken, `${r.status} ${msg(r)}`);
+  const code = await otp(email);
+  r = await req("POST", "/auth/login", { body: { email, code } });
+  check("login with correct code", r.status === 200 && !!r.json?.accessToken, `${r.status} ${msg(r)}`);
   state.student.token = r.json?.accessToken ?? state.student.token;
   state.student.cookies = jar(r.setCookie) || state.student.cookies;
 
-  r = await req("POST", "/auth/login", { body: { email, password: "wrong-password" } });
-  check("login with wrong password rejected", r.status === 401, `${r.status} ${msg(r)}`);
+  r = await req("POST", "/auth/login", { body: { email, code } });
+  check("used code cannot be replayed", r.status === 401, `${r.status} ${msg(r)}`);
+
+  await otp(email);
+  r = await req("POST", "/auth/login", { body: { email, code: "000000" } });
+  check("login with wrong code rejected", r.status === 401, `${r.status} ${msg(r)}`);
 
   r = await req("GET", "/auth/me", { token: state.student.token });
   check("GET /auth/me with bearer token", r.status === 200 && r.json?.email === email, `${r.status} ${msg(r)}`);
@@ -93,35 +131,11 @@ async function auth() {
 
   r = await req("PATCH", "/auth/me/profile", { token: state.student.token, body: { name: "E2E Student Renamed", country: "BD" } });
   check("update profile", r.status === 200 && r.json?.name === "E2E Student Renamed", `${r.status} ${msg(r)}`);
-
-  r = await req("POST", "/auth/me/password", { token: state.student.token, body: { currentPassword: password, newPassword: password } });
-  check("change password rejects current password reuse", r.status === 400, `${r.status} ${msg(r)}`);
-
-  r = await req("POST", "/auth/me/password", { token: state.student.token, body: { currentPassword: password, newPassword: password + "2" } });
-  check("change password", r.status === 200, `${r.status} ${msg(r)}`);
-  state.student.password = password + "2";
-
-  r = await req("POST", "/auth/login", { body: { email, password } });
-  check("old password no longer works", r.status === 401, `${r.status}`);
-
-  r = await req("POST", "/auth/login", { body: { email, password: state.student.password } });
-  check("new password works", r.status === 200, `${r.status}`);
-  state.student.token = r.json?.accessToken ?? state.student.token;
-  state.student.cookies = jar(r.setCookie) || state.student.cookies;
-
-  r = await req("POST", "/auth/forgot-password", { body: { email } });
-  check("forgot-password accepted", r.status === 200, `${r.status} ${msg(r)}`);
-
-  r = await req("POST", "/auth/forgot-password", { body: { email: `nobody.${ts}@e2e-test.dev` } });
-  check("forgot-password does not leak unknown email", r.status === 200, `${r.status}`);
-
-  r = await req("POST", "/auth/reset-password", { body: { token: "invalid-token", password: "whatever123!" } });
-  check("reset-password rejects bad token", r.status === 400 || r.status === 401, `${r.status} ${msg(r)}`);
 }
 
 async function logoutFlow() {
   G("auth");
-  const r0 = await req("POST", "/auth/login", { body: { email: state.student.email, password: state.student.password } });
+  const r0 = await login(state.student.email);
   const cookies = jar(r0.setCookie);
   let r = await req("POST", "/auth/logout", { cookies });
   check("logout", r.status === 200, `${r.status}`);
@@ -132,7 +146,7 @@ async function logoutFlow() {
 // ─────────────────────────── 3. ADMIN LOGIN ───────────────────────────
 async function adminLogin() {
   G("auth");
-  const r = await req("POST", "/auth/login", { body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } });
+  const r = await login(process.env.ADMIN_EMAIL);
   check("env admin can log in", r.status === 200, `${r.status} ${msg(r)}`);
   state.admin = { token: r.json?.accessToken };
   const me = await req("GET", "/auth/me", { token: state.admin.token });
@@ -178,10 +192,9 @@ async function catalog() {
 async function instructorOnboarding() {
   G("instructor");
   const email = `e2e.instructor.${ts}@e2e-test.dev`;
-  const password = "e2ePassw0rd!";
-  let r = await req("POST", "/auth/register", { body: { name: "E2E Instructor", email, password, country: "US" } });
+  let r = await req("POST", "/auth/register", { body: { name: "E2E Instructor", email, code: await otp(email), country: "US" } });
   check("register instructor applicant", r.status === 201, `${r.status} ${msg(r)}`);
-  state.instructor = { email, password, token: r.json?.accessToken };
+  state.instructor = { email, token: r.json?.accessToken };
   const me = await req("GET", "/auth/me", { token: state.instructor.token });
   state.instructor.id = me.json?.id;
 
@@ -202,7 +215,7 @@ async function instructorOnboarding() {
   }
 
   // Re-login to pick up the promoted role in a fresh token.
-  r = await req("POST", "/auth/login", { body: { email, password } });
+  r = await login(email);
   state.instructor.token = r.json?.accessToken ?? state.instructor.token;
   const me2 = await req("GET", "/auth/me", { token: state.instructor.token });
   check("approved applicant is now INSTRUCTOR", me2.json?.role === "INSTRUCTOR", `role=${me2.json?.role}`);
@@ -724,10 +737,9 @@ async function adminModeration() {
 async function deliveryPartner() {
   G("delivery-partner");
   const email = `e2e.partner.${ts}@e2e-test.dev`;
-  const password = "e2ePassw0rd!";
-  let r = await req("POST", "/auth/register", { body: { name: "E2E Partner", email, password, country: "US" } });
+  let r = await req("POST", "/auth/register", { body: { name: "E2E Partner", email, code: await otp(email), country: "US" } });
   check("register delivery-partner applicant", r.status === 201, `${r.status} ${msg(r)}`);
-  state.partner = { email, password, token: r.json?.accessToken };
+  state.partner = { email, token: r.json?.accessToken };
   const me = await req("GET", "/auth/me", { token: state.partner.token });
   state.partner.id = me.json?.id;
 
@@ -749,7 +761,7 @@ async function deliveryPartner() {
   state.partnerRecord = partners?.find((a) => a.email === email || a.user?.email === email);
   check("approved partner appears in admin list", r.status === 200 && !!state.partnerRecord, `${r.status}`);
 
-  r = await req("POST", "/auth/login", { body: { email, password } });
+  r = await login(email);
   state.partner.token = r.json?.accessToken ?? state.partner.token;
   r = await req("GET", "/me/delivery-partner", { token: state.partner.token });
   check("partner reads own record", r.status === 200, `${r.status} ${msg(r)}`);
@@ -1096,3 +1108,4 @@ if (fails.length) {
   console.log("\nFAILURES:");
   for (const f of fails) console.log(`  [${f.group}] ${f.name} — ${f.detail}`);
 }
+await prisma.$disconnect();

@@ -5,8 +5,8 @@ import type { PrismaService } from "../../../prisma/prisma.service";
 import { OrgCertificateBrandingSchema, type OrgCertificateBrandingInput } from "@grslearning/shared";
 import { OrgCertificateBrandingService } from "../org-certificate-branding.service";
 
-const platformAdmin: RequestUser = { id: "admin_1", email: "a@grs.dev", role: "ADMIN", mustChangePassword: false };
-const orgAdmin: RequestUser = { id: "org_admin_1", email: "o@acme.io", role: "ORG_ADMIN", mustChangePassword: false };
+const platformAdmin: RequestUser = { id: "admin_1", email: "a@grs.dev", role: "ADMIN" };
+const orgAdmin: RequestUser = { id: "org_admin_1", email: "o@acme.io", role: "ORG_ADMIN" };
 
 const input: OrgCertificateBrandingInput = {
   fontPreset: "elegant",

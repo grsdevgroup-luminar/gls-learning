@@ -15,9 +15,9 @@ const REMINDER_TRIGGER: Record<string, any> = {
 };
 
 async function main() {
-  // ── Admin (from ADMIN_EMAIL / ADMIN_PASSWORD; skipped when unset) ──
+  // ── Admin (from ADMIN_EMAIL; skipped when unset) ──
   const admin = envAdminFrom(process.env);
-  console.log(admin ? await syncEnvAdmin(prisma, admin) : "ADMIN_EMAIL/ADMIN_PASSWORD not set; skipping admin");
+  console.log(admin ? await syncEnvAdmin(prisma, admin) : "ADMIN_EMAIL not set; skipping admin");
 
   // ── Pricing tiers / regions / overrides ──
   const pricingTiers = [

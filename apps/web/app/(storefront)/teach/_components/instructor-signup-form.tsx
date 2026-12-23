@@ -24,7 +24,7 @@ import {
   AuthHeading,
   AuthInput,
   FormSection,
-  PasswordInput,
+  OtpField,
   authButton,
   authControl,
   authPhone,
@@ -37,7 +37,6 @@ import {
 import { toast } from "sonner";
 import { instructorSignupSchema, MAX_INSTRUCTOR_ABOUT_LENGTH } from "@grslearning/shared";
 import { ApplySocialLinks, type SocialLinkField } from "./apply-social-links";
-import { PasswordRequirements } from "@/components/shared/password-requirements";
 
 const OTHER_EXPERTISE = "__other__";
 const CV_MAX_BYTES = 5 * 1024 * 1024;
@@ -48,7 +47,7 @@ type FieldErrors = Partial<Record<keyof ReturnType<typeof buildPayload>, string>
 function buildPayload(fields: {
   name: string;
   email: string;
-  password: string;
+  code: string;
   country: string;
   phone: string;
   expertise: string;
@@ -64,7 +63,7 @@ function buildPayload(fields: {
   return {
     name: fields.name.trim(),
     email: fields.email.trim(),
-    password: fields.password,
+    code: fields.code,
     country: fields.country,
     phone: fields.phone.trim(),
     expertise: fields.expertise.trim(),
@@ -89,7 +88,7 @@ export function InstructorSignupForm() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [country, setCountry] = useState("");
   const [phone, setPhone] = useState("");
   const [expertise, setExpertise] = useState("");
@@ -150,7 +149,7 @@ export function InstructorSignupForm() {
     if (cvError) return;
     const form = e.currentTarget as HTMLFormElement;
     const payload = buildPayload({
-      name, email, password, country, phone,
+      name, email, code, country, phone,
       expertise: isCustomExpertise ? customExpertise : expertiseValue,
       headline, bio, sampleUrl,
       linkedinUrl, twitterUrl, youtubeUrl, facebookUrl, otherUrl,
@@ -224,13 +223,14 @@ export function InstructorSignupForm() {
                   aria-invalid={!!fieldErrors.email}
                 />
               </FormField>
-              <FormField label={<>Password <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.password}>
-                <PasswordInput
-                  placeholder="Min 8 characters"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => { setPassword(e.target.value); clearError("password"); }}
-                  aria-invalid={!!fieldErrors.password}
+              <FormField label={<>Verify email <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.code}>
+                <OtpField
+                  id="instructor-code"
+                  email={email}
+                  value={code}
+                  onChange={(v) => { setCode(v); setApiError(null); clearError("code"); }}
+                  onError={(message) => setApiError({ title: "Could not send code", message })}
+                  invalid={!!fieldErrors.code}
                 />
               </FormField>
               <FormField label={<>Country <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.country} hint="Can't be changed later">
@@ -243,7 +243,6 @@ export function InstructorSignupForm() {
                   />
                 </div>
               </FormField>
-              {password && <div className="sm:col-span-2"><PasswordRequirements value={password} /></div>}
             </div>
             <FormField label={<>Phone <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.phone} hint="Calling code follows your country">
               <PhoneInput className={cn(authPhone, fieldErrors.phone && "[&_input]:border-destructive [&_input]:ring-3 [&_input]:ring-destructive/20")} country={country} value={phone} onChange={(value) => { setPhone(value); clearError("phone"); }} />

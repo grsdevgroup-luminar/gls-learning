@@ -14,7 +14,7 @@ export class NotesRepository {
 
   countEnrollment(userId: string, courseId: string) {
     return this.prisma.enrollment.count({
-      where: { userId, courseId },
+      where: { userId, courseId, type: "ONLINE" },
     });
   }
 

@@ -9,7 +9,7 @@ import type { PrismaService } from "../../../prisma/prisma.service";
 import { AuthoringService } from "../authoring.service";
 import type { AuthoringRepository } from "../authoring.repository";
 
-const orgAdmin: RequestUser = { id: "oa_1", email: "o@x.com", role: "ORG_ADMIN", mustChangePassword: false };
+const orgAdmin: RequestUser = { id: "oa_1", email: "o@x.com", role: "ORG_ADMIN" };
 const org = { id: "org_1", status: "ACTIVE", accessLocksAt: null, courseLimit: 2, courseMinutesLimit: 60 };
 const input = { title: "Safety 101", category: "Dev" } as never;
 

@@ -7,11 +7,11 @@ import type { CategoriesService } from "../../categories/categories.service";
 import type { StorageDriver } from "../../storage/storage.driver";
 import type { RequestUser } from "../../../common/decorators/decorators";
 
-const admin: RequestUser = { id: "admin_1", email: "a@x.com", role: "ADMIN", mustChangePassword: false };
-const member: RequestUser = { id: "member_1", email: "m@x.com", role: "STUDENT", mustChangePassword: false };
-const stranger: RequestUser = { id: "stranger_1", email: "s@x.com", role: "STUDENT", mustChangePassword: false };
-const owner: RequestUser = { id: "instr_1", email: "i@x.com", role: "INSTRUCTOR", mustChangePassword: false };
-const orgAdmin: RequestUser = { id: "org_admin_1", email: "org@x.com", role: "ORG_ADMIN", mustChangePassword: false };
+const admin: RequestUser = { id: "admin_1", email: "a@x.com", role: "ADMIN" };
+const member: RequestUser = { id: "member_1", email: "m@x.com", role: "STUDENT" };
+const stranger: RequestUser = { id: "stranger_1", email: "s@x.com", role: "STUDENT" };
+const owner: RequestUser = { id: "instr_1", email: "i@x.com", role: "INSTRUCTOR" };
+const orgAdmin: RequestUser = { id: "org_admin_1", email: "org@x.com", role: "ORG_ADMIN" };
 
 function makeCourseRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -269,7 +269,7 @@ describe("CoursesService.list — member private-course visibility", () => {
   it("limits the partner public catalogue to public published courses", async () => {
     const listAndCount = vi.fn().mockResolvedValue([[], 0]);
     const { service, repo } = makeService({ listAndCount });
-    const partner: RequestUser = { id: "partner_1", email: "partner@example.test", role: "DELIVERY_PARTNER", mustChangePassword: false };
+    const partner: RequestUser = { id: "partner_1", email: "partner@example.test", role: "DELIVERY_PARTNER" };
 
     await service.list({ visibility: "PUBLIC", sort: "popular", page: 1, pageSize: 12 }, partner);
 
@@ -342,7 +342,7 @@ describe("CoursesService.list — compact search", () => {
 
 
 describe("delivery partner full course preview", () => {
-  const partner: RequestUser = { id: "partner_1", email: "partner@example.test", role: "DELIVERY_PARTNER", mustChangePassword: false };
+  const partner: RequestUser = { id: "partner_1", email: "partner@example.test", role: "DELIVERY_PARTNER" };
 
   it("returns private course sections and article content after checking the assignment", async () => {
     const row = makeCourseRow({ visibility: "PRIVATE", sections: [{ id: "section_1", title: "Section title", order: 0, lessons: [{ id: "lesson_1", title: "Article", type: "ARTICLE", durationSec: 0, order: 0, preview: false, quiz: null, cfVideoUid: null, resources: [], articleContent: "Full article body" }] }] });
