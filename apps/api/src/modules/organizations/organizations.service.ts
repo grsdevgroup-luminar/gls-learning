@@ -17,6 +17,7 @@ import type {
   CreateOrganizationResultDto,
   InviteOrgMemberInput,
   OrganizationDto,
+  OrganizationApplicationDto,
   UpdateOrganizationInput,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
@@ -182,7 +183,7 @@ export class OrganizationsService {
    * not the self-service invite/claim flow ordinary members use. The slug is generated from the
    * name; admins never type one.
    */
-  async create(input: CreateOrganizationInput): Promise<CreateOrganizationResultDto> {
+  async create(input: CreateOrganizationInput, reviewerId?: string): Promise<CreateOrganizationResultDto> {
     const adminEmail = input.adminEmail.toLowerCase();
     if (await this.repo.findUserByEmail(adminEmail))
       throw new BadRequestException(
@@ -193,6 +194,10 @@ export class OrganizationsService {
     const adminName = input.adminName?.trim() || adminEmail.split("@")[0];
 
     const org = await this.prisma.$transaction(async (tx) => {
+      if (input.applicationId) {
+        const { count } = await this.repo.reviewOrganizationApplication(input.applicationId, "APPROVED", reviewerId ?? null, null, tx);
+        if (!count) throw new ConflictException("This application was already reviewed");
+      }
       const created = await this.repo.createOrganizationWithAdmin(
         {
           name: input.name,
@@ -223,6 +228,28 @@ export class OrganizationsService {
     }
 
     return { ...this.toDto(org), welcomeEmailSent };
+  }
+
+  async listApplications(): Promise<OrganizationApplicationDto[]> {
+    const rows = await this.repo.findPendingOrganizationApplications();
+    return rows.map((r) => ({ ...r, appliedAt: r.appliedAt.toISOString() }));
+  }
+
+  async rejectApplication(id: string, note: string, reviewerId: string): Promise<{ ok: true }> {
+    const app = await this.repo.findOrganizationApplication(id);
+    if (!app) throw new NotFoundException("Application not found");
+    const { count } = await this.repo.reviewOrganizationApplication(id, "REJECTED", reviewerId, note);
+    if (!count) throw new ConflictException("This application was already reviewed");
+    // No account exists yet, so email is the only channel.
+    this.email
+      .sendNotificationEmail(
+        "ORG_APPLICATION_REJECTED", app.email, app.name,
+        "Organization application update",
+        `Your application for ${app.orgName} was not approved. Reason: ${note}`,
+        "/",
+      )
+      .catch(() => {});
+    return { ok: true };
   }
 
   /** Refuses when deletion would take learner-facing data with it (authored

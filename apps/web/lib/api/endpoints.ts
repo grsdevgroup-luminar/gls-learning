@@ -58,6 +58,7 @@ import type {
   CreateOrganizationInput,
   CreateOrganizationResultDto,
   OrganizationDto,
+  OrganizationApplicationDto,
   OrgCertificateBrandingInput,
   OrgCertificateBrandingStateDto,
   Paginated,
@@ -732,6 +733,9 @@ export const orgApi = {
   create: (body: CreateOrganizationInput) =>
     apiFetch<CreateOrganizationResultDto>("/organizations", { method: "POST", body }),
   list: () => apiFetch<OrganizationDto[]>("/organizations"),
+  applications: () => apiFetch<OrganizationApplicationDto[]>("/admin/organization-applications"),
+  rejectApplication: (id: string, note: string) =>
+    apiFetch<{ ok: true }>(`/admin/organization-applications/${id}/reject`, { method: "POST", body: { note } }),
   remove: (orgId: string) =>
     apiFetch<{ ok: true }>(`/organizations/${orgId}`, { method: "DELETE" }),
   bySlug: (idOrSlug: string) =>

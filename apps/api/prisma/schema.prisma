@@ -273,6 +273,7 @@ enum NotificationEvent {
   EMAIL_DELIVERY_FAILED
   INSTRUCTOR_APPLICATION_SUBMITTED
   DELIVERY_PARTNER_APPLICATION_SUBMITTED
+  ORG_APPLICATION_SUBMITTED
   COURSE_DELETION_REQUESTED
   COURSE_DELETION_REQUEST_APPROVED
   COURSE_DELETION_REQUEST_REJECTED
@@ -1636,6 +1637,26 @@ model OrgCertificateBranding {
 
 /// Soft-deleted on removal (removedAt set, row kept) rather than hard-deleted
 /// — see the identical note on DeliveryPartnerMember for why.
+/// Self-serve organization signup. No account exists until a platform admin
+/// approves it through the normal create-organization flow, which provisions
+/// the ORG_ADMIN account and organization (OrganizationsService.create).
+model OrganizationApplication {
+  id         String           @id @default(cuid())
+  orgName    String
+  name       String
+  email      String
+  country    String
+  seatCount  Int
+  status     InstructorStatus @default(PENDING)
+  appliedAt  DateTime         @default(now())
+  reviewedAt DateTime?
+  reviewedBy String?
+  note       String?
+
+  @@index([status])
+  @@index([email])
+}
+
 model OrgMember {
   id            String        @id @default(cuid())
   orgId         String

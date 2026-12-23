@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { OrgStatus, OrgMemberRole, OrgSuspensionMode } from "../enums";
+import { countryCodeSchema, emailSchema, otpCodeSchema } from "./auth.js";
 
 export const CreateOrganizationSchema = z.object({
   name: z.string().min(2).max(120),
@@ -7,6 +8,8 @@ export const CreateOrganizationSchema = z.object({
   adminEmail: z.string().email(),
   adminName: z.string().min(1).max(120).optional(),
   seatCount: z.number().int().min(1).max(10000),
+  /** Set when approving a signup application: marks it approved in the same transaction. */
+  applicationId: z.string().optional(),
 });
 export type CreateOrganizationInput = z.infer<typeof CreateOrganizationSchema>;
 
@@ -256,3 +259,29 @@ export const CreateOrganizationResultDto = OrganizationDto.extend({
   welcomeEmailSent: z.boolean(),
 });
 export type CreateOrganizationResultDto = z.infer<typeof CreateOrganizationResultDto>;
+
+/** Self-serve organization signup (no account until an admin approves). */
+export const OrganizationSignupSchema = z.object({
+  orgName: z.string().trim().min(2, "Organization name is required").max(120),
+  name: z.string().trim().min(1, "Your name is required").max(120),
+  email: emailSchema,
+  code: otpCodeSchema,
+  country: countryCodeSchema,
+  seatCount: z.number({ invalid_type_error: "Enter how many learners" }).int().min(1).max(10000),
+});
+export type OrganizationSignupInput = z.infer<typeof OrganizationSignupSchema>;
+
+export const RejectOrganizationApplicationSchema = z.object({
+  note: z.string().trim().min(1, "Give a reason").max(1000),
+});
+export type RejectOrganizationApplicationInput = z.infer<typeof RejectOrganizationApplicationSchema>;
+
+export interface OrganizationApplicationDto {
+  id: string;
+  orgName: string;
+  name: string;
+  email: string;
+  country: string;
+  seatCount: number;
+  appliedAt: string;
+}

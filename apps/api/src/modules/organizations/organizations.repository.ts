@@ -117,6 +117,26 @@ export class OrganizationsRepository {
     return this.db(tx).organization.update({ where: { id: orgId }, data });
   }
 
+  findPendingOrganizationApplications() {
+    return this.prisma.organizationApplication.findMany({
+      where: { status: "PENDING" },
+      orderBy: { appliedAt: "asc" },
+      select: { id: true, orgName: true, name: true, email: true, country: true, seatCount: true, appliedAt: true },
+    });
+  }
+
+  findOrganizationApplication(id: string) {
+    return this.prisma.organizationApplication.findUnique({ where: { id } });
+  }
+
+  /** Only a PENDING application changes; count 0 means someone else already decided. */
+  reviewOrganizationApplication(id: string, status: "APPROVED" | "REJECTED", reviewedBy: string | null, note: string | null, tx?: Db) {
+    return this.db(tx).organizationApplication.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status, reviewedBy, note, reviewedAt: new Date() },
+    });
+  }
+
   createOrganizationWithAdmin(
     org: Omit<Prisma.OrganizationCreateInput, "usedSeats">,
     admin: { email: string; name: string },

@@ -4,6 +4,8 @@ import { Throttle } from "@nestjs/throttler";
 import {
   AssignOrgCourseSchema,
   CreateOrganizationSchema,
+  RejectOrganizationApplicationSchema,
+  type RejectOrganizationApplicationInput,
   InviteOrgMemberSchema,
   OrgCertificateBrandingSchema,
   RemoveOrgMemberSchema,
@@ -52,8 +54,26 @@ export class OrganizationsController {
   create(
     @ZodBody(CreateOrganizationSchema)
     body: CreateOrganizationInput,
+    @CurrentUser() user: RequestUser,
   ) {
-    return this.orgs.create(body);
+    return this.orgs.create(body, user.id);
+  }
+
+  /** Signup-page applications; approving one is `create` with its applicationId. */
+  @Roles("ADMIN")
+  @Get("admin/organization-applications")
+  applications() {
+    return this.orgs.listApplications();
+  }
+
+  @Roles("ADMIN")
+  @Post("admin/organization-applications/:id/reject")
+  rejectApplication(
+    @Param("id") id: string,
+    @ZodBody(RejectOrganizationApplicationSchema) body: RejectOrganizationApplicationInput,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.orgs.rejectApplication(id, body.note, user.id);
   }
 
   @Roles("ADMIN")

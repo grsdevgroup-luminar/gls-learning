@@ -27,6 +27,8 @@ import {
   instructorSignupSchema,
   loginSchema,
   registerSchema,
+  OrganizationSignupSchema,
+  type OrganizationSignupInput,
   requestOtpSchema,
   updateProfileSchema,
   type AuthTokensDto,
@@ -143,6 +145,13 @@ export class AuthController {
     const tokens = await this.auth.registerDeliveryPartner(body, this.metaFrom(req));
     this.setAuthCookies(res, tokens);
     return { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("register-organization")
+  registerOrganization(@ZodBody(OrganizationSignupSchema) body: OrganizationSignupInput) {
+    return this.auth.registerOrganization(body);
   }
 
   @Public()

@@ -16,6 +16,7 @@ import type {
   DeliveryPartnerSignupInput,
   InstructorSignupInput,
   LoginInput,
+  OrganizationSignupInput,
   RegisterInput,
   RequestOtpInput,
   RequestOtpResultDto,
@@ -28,6 +29,7 @@ import { AuthRepository } from "./auth.repository";
 import { EmailService } from "../email/email.service";
 import { InstructorService } from "../instructor/instructor.service";
 import { DeliveryPartnerService } from "../delivery-partner/delivery-partner.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import {
   AVATAR_KEY_PREFIX,
   STORAGE_DRIVER,
@@ -56,6 +58,7 @@ export class AuthService {
     private readonly instructor: InstructorService,
     private readonly deliveryPartners: DeliveryPartnerService,
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Emails a one-time code. For "login" an unknown address is refused
@@ -167,6 +170,36 @@ export class AuthService {
     // its own email) fires from reviewApplication() once an admin decides.
     this.email.sendPartnerApplicationSubmitted(user.email, user.name).catch(() => {});
     return this.issueSession(user.id, user.email, user.role, meta);
+  }
+
+  /** No account yet: an admin approves the application through the normal
+   *  create-organization flow, which provisions the ORG_ADMIN account. The
+   *  code still proves inbox ownership so nobody applies under another's email. */
+  async registerOrganization(input: OrganizationSignupInput): Promise<{ ok: true }> {
+    const email = normalizeEmail(input.email);
+    if (await this.users.findByEmail(email)) throw new ConflictException("Email already registered");
+    if (await this.repo.findPendingOrganizationApplication(email)) {
+      throw new ConflictException("An application for this email is already under review");
+    }
+    await this.consumeOtpOrThrow(email, input.code);
+    await this.repo.createOrganizationApplication({ ...input, email });
+    void this.notifications
+      .notifyAdmins({
+        event: "ORG_APPLICATION_SUBMITTED",
+        title: "New organization application",
+        body: `${input.name} applied to register ${input.orgName}.`,
+        href: "/admin/organizations",
+      })
+      .catch(() => undefined);
+    this.email
+      .sendNotificationEmail(
+        "ORG_APPLICATION_RECEIVED", email, input.name,
+        "We've received your organization application",
+        `Thanks for registering ${input.orgName}. We'll review it and email you as soon as it's approved.`,
+        "/",
+      )
+      .catch(() => {});
+    return { ok: true };
   }
 
   async login(input: LoginInput, meta: SessionMeta) {

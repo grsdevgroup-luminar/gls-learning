@@ -4,6 +4,7 @@ import type {
   DeliveryPartnerSignupInput,
   InstructorSignupInput,
   LoginInput,
+  OrganizationSignupInput,
   RegisterInput,
   RequestOtpInput,
   RequestOtpResultDto,
@@ -26,6 +27,10 @@ export const authApi = {
 
   registerDeliveryPartner: (input: DeliveryPartnerSignupInput) =>
     apiFetch<AuthTokensDto>("/auth/register-delivery-partner", { method: "POST", body: input }),
+
+  /** No session: the account is created when an admin approves. */
+  registerOrganization: (input: OrganizationSignupInput) =>
+    apiFetch<{ ok: true }>("/auth/register-organization", { method: "POST", body: input }),
 
   logout: () => apiFetch<{ ok: true }>("/auth/logout", { method: "POST" }),
 
