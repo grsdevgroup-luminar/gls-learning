@@ -28,11 +28,12 @@ export class MailProcessor extends WorkerHost {
 
   async process(job: Job<MailJobData>): Promise<unknown> {
     if (job.name !== "send") return undefined;
-    const { key, to, vars, ctaHref, protectedHtml, attachments } = job.data;
+    const { key, to, vars, ctaHref, protectedHtml, protectedText, attachments } = job.data;
 
     const { subject } = await this.email.deliverTemplate(key, to, vars, {
       ctaHref,
       protectedHtml,
+      protectedText,
       attachments,
     });
     await this.repo.createReminderLog({ channel: "EMAIL", trigger: key, subject });

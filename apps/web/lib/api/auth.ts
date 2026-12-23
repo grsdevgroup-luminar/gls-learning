@@ -1,16 +1,20 @@
 import type {
   AuthTokensDto,
   AuthUserDto,
-  ChangePasswordInput,
   DeliveryPartnerSignupInput,
   InstructorSignupInput,
   LoginInput,
   RegisterInput,
+  RequestOtpInput,
+  RequestOtpResultDto,
   UpdateProfileInput,
 } from "@grslearning/shared";
 import { apiFetch } from "./client";
 
 export const authApi = {
+  requestOtp: (input: RequestOtpInput) =>
+    apiFetch<RequestOtpResultDto>("/auth/otp", { method: "POST", body: input }),
+
   login: (input: LoginInput) =>
     apiFetch<AuthTokensDto>("/auth/login", { method: "POST", body: input }),
 
@@ -27,24 +31,6 @@ export const authApi = {
 
   me: () => apiFetch<AuthUserDto>("/auth/me"),
 
-  forgotPassword: (email: string) =>
-    apiFetch<{ ok: true }>("/auth/forgot-password", { method: "POST", body: { email } }),
-
-  checkResetToken: (token: string) =>
-    apiFetch<{ valid: boolean }>(`/auth/reset-password/check?token=${encodeURIComponent(token)}`),
-
-  resetPassword: (token: string, password: string) =>
-    apiFetch<{ ok: true }>("/auth/reset-password", { method: "POST", body: { token, password } }),
-
-  forcePasswordChange: (newPassword: string) =>
-    apiFetch<AuthTokensDto>("/auth/force-password-change", {
-      method: "POST",
-      body: { newPassword },
-    }),
-
   updateProfile: (input: UpdateProfileInput) =>
     apiFetch<AuthUserDto>("/auth/me/profile", { method: "PATCH", body: input }),
-
-  changePassword: (input: ChangePasswordInput) =>
-    apiFetch<{ ok: true }>("/auth/me/password", { method: "POST", body: input }),
 };

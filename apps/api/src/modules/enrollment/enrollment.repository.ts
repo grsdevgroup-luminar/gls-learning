@@ -78,7 +78,7 @@ export class EnrollmentRepository {
   }
   findManyByUser(userId: string) {
     return this.prisma.enrollment.findMany({
-      where: { userId },
+      where: { userId, type: "ONLINE" },
       include: ENROLLMENT_INCLUDE,
       orderBy: { lastActivityAt: "desc" },
     });
@@ -86,26 +86,27 @@ export class EnrollmentRepository {
 
   findByUserAndCourse(userId: string, courseId: string) {
     return this.prisma.enrollment.findUnique({
-      where: { userId_courseId: { userId, courseId } },
+      where: { userId_courseId: { userId, courseId }, type: "ONLINE" },
       include: ENROLLMENT_INCLUDE,
     });
   }
 
   findIdByUserAndCourse(userId: string, courseId: string, tx?: Db) {
     return this.db(tx).enrollment.findUnique({
-      where: { userId_courseId: { userId, courseId } },
+      where: { userId_courseId: { userId, courseId }, type: "ONLINE" },
       select: { id: true },
     });
   }
 
   countByUserAndCourse(userId: string, courseId: string) {
-    return this.prisma.enrollment.count({ where: { userId, courseId } });
+    return this.prisma.enrollment.count({ where: { userId, courseId, type: "ONLINE" } });
   }
   findActiveByUserAndCourse(userId: string, courseId: string) {
   return this.prisma.enrollment.findFirst({
     where: {
       userId,
       courseId,
+      type: "ONLINE",
       status: {
         in: ["IN_PROGRESS", "COMPLETED"],
       },
@@ -211,8 +212,34 @@ export class EnrollmentRepository {
   upsertEnrollment(userId: string, courseId: string, tx?: Db) {
     return this.db(tx).enrollment.upsert({
       where: { userId_courseId: { userId, courseId } },
-      update: {},
+      // Buying or getting a course online upgrades an in-person enrollment;
+      // its certificate is kept.
+      update: { type: "ONLINE" },
       create: { userId, courseId },
+    });
+  }
+
+  /** Any published, public GRS course can be taught in person. */
+  findInPersonCourse(courseId: string) {
+    return this.prisma.course.findFirst({
+      // Org-owned courses print the org's own certificate; only the org issues those.
+      where: { id: courseId, status: "PUBLISHED", archivedAt: null, revisionOfId: null, visibility: "PUBLIC", ownerOrgId: null },
+      select: { id: true },
+    });
+  }
+
+  findEnrollmentWithCertificate(userId: string, courseId: string) {
+    return this.prisma.enrollment.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+      select: { id: true, type: true, certificate: { select: { id: true } } },
+    });
+  }
+
+  /** Class dates live on the enrollment, so the certificate prints them. */
+  createInPersonEnrollment(userId: string, courseId: string, start: Date, end: Date, soldPriceCents: number) {
+    return this.prisma.enrollment.create({
+      data: { userId, courseId, type: "IN_PERSON", status: "COMPLETED", enrolledAt: start, completedAt: end, soldPriceCents },
+      select: { id: true },
     });
   }
 

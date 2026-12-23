@@ -182,6 +182,11 @@ export interface OrgCertificateBrandingStateDto {
 export const InviteOrgMemberSchema = z.object({
   email: z.string().email(),
   role: z.nativeEnum(OrgMemberRole),
+  /** Role name for a STAFF invite ("Manager", "Admin", …). */
+  title: z.string().trim().min(1).max(40).optional(),
+}).refine((v) => v.role !== "STAFF" || !!v.title, {
+  path: ["title"],
+  message: "A role name is required.",
 });
 export type InviteOrgMemberInput = z.infer<typeof InviteOrgMemberSchema>;
 
@@ -202,6 +207,7 @@ export const OrgMemberDto = z.object({
   name: z.string(),
   email: z.string(),
   role: z.nativeEnum(OrgMemberRole),
+  title: z.string().nullable(),
   joinedAt: z.string(),
 });
 export type OrgMemberDto = z.infer<typeof OrgMemberDto>;
@@ -243,10 +249,10 @@ export const OrganizationDto = z.object({
 });
 export type OrganizationDto = z.infer<typeof OrganizationDto>;
 
-/** Returned only by POST /organizations — the one time the raw temp password
- *  is ever exposed, mirroring how invite() returns its raw token. */
+/** Returned only by POST /organizations. The admin signs in with an emailed
+ *  one-time code, so there are no credentials to hand over — only whether the
+ *  "your organization is ready" email was queued. */
 export const CreateOrganizationResultDto = OrganizationDto.extend({
-  tempPassword: z.string(),
-  credentialsEmailSent: z.boolean(),
+  welcomeEmailSent: z.boolean(),
 });
 export type CreateOrganizationResultDto = z.infer<typeof CreateOrganizationResultDto>;

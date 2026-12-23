@@ -9,7 +9,6 @@ const reviewer: RequestUser = {
   id: "instructor_1",
   email: "instructor@example.com",
   role: "INSTRUCTOR",
-  mustChangePassword: false,
 };
 
 function makeService(repo: Record<string, unknown>) {

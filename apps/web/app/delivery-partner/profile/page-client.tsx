@@ -15,7 +15,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { User } from "lucide-react";
-import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { PhotoCard } from "@/app/instructor/profile/_components/photo-card";
 import { toast } from "sonner";
 import { formatCountry } from "@/lib/countries";
@@ -149,7 +148,6 @@ export default function PartnerProfile() {
           </div>
         </CardContent>
       </Card>
-      <ChangePasswordCard />
     </div>
   );
 }

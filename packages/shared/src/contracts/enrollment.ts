@@ -175,3 +175,26 @@ export type RecordWatchTimeInput = z.infer<typeof recordWatchTimeSchema>;
 export interface WatchTimeResultDto {
   watchTimeSec: number;
 }
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+
+/** Instructor-run in-person class: issues certificates only, never online access. */
+export const issueInPersonCertificatesSchema = z
+  .object({
+    courseId: z.string().min(1),
+    emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(100),
+    courseStartDate: isoDay,
+    courseEndDate: isoDay,
+    /** Per learner, AUD cents. Required for in-person sales statistics. */
+    soldPriceCents: z.number().int().min(0).max(100_000_000),
+  })
+  .refine((d) => d.courseStartDate <= d.courseEndDate, {
+    message: "End date must be on or after the start date",
+    path: ["courseEndDate"],
+  });
+export type IssueInPersonCertificatesInput = z.infer<typeof issueInPersonCertificatesSchema>;
+
+export interface IssueInPersonCertificatesResultDto {
+  issued: { email: string; serial: string }[];
+  skipped: { email: string; reason: string }[];
+}

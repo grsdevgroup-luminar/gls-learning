@@ -115,6 +115,8 @@ import type {
   ActivityPeriod,
   CategoryDto,
   WatchTimeResultDto,
+  IssueInPersonCertificatesInput,
+  IssueInPersonCertificatesResultDto,
 } from "@grslearning/shared";
 import { apiFetch, apiFetchMultipart } from "./client";
 
@@ -374,6 +376,8 @@ export const api = {
     apiFetch<InstructorExpertiseChangeRequestDto>(`/admin/instructor-expertise-change-requests/` + id + `/reject`, { method: "POST", body: { note } }),
   // certificates
   myCertificates: () => apiFetch<CertificateDto[]>("/me/certificates"),
+  issueInPersonCertificates: (body: IssueInPersonCertificatesInput) =>
+    apiFetch<IssueInPersonCertificatesResultDto>("/instructor/in-person-certificates", { method: "POST", body }),
   // lesson notes (private per learner; enrollment required to write)
   lessonNote: (lessonId: string) =>
     apiFetch<LessonNoteDto | null>(`/me/lessons/${lessonId}/note`),
@@ -723,8 +727,8 @@ export type OrgLearningDashboardDto = {
 };
 
 export const orgApi = {
-  /** Provisions the org's admin account directly (temp password) — the
-   *  response is the only time the raw password is ever returned. */
+  /** Provisions the org's admin account directly; the admin signs in with
+   *  an emailed one-time code. */
   create: (body: CreateOrganizationInput) =>
     apiFetch<CreateOrganizationResultDto>("/organizations", { method: "POST", body }),
   list: () => apiFetch<OrganizationDto[]>("/organizations"),
@@ -759,13 +763,14 @@ export const orgApi = {
       method: "PUT",
       body,
     }),
-  invite: (orgId: string, email: string) =>
+  /** STAFF = a team user (role name in `title`); only the org owner may invite. */
+  invite: (orgId: string, email: string, staffTitle?: string) =>
     apiFetch<{ id: string; token: string; email: string }>(
       `/organizations/${orgId}/invite`,
-      { method: "POST", body: { email, role: "MEMBER" } },
+      { method: "POST", body: staffTitle ? { email, role: "STAFF", title: staffTitle } : { email, role: "MEMBER" } },
     ),
   invitations: (orgId: string) =>
-    apiFetch<{ id: string; email: string; role: string; expiresAt: string }[]>(
+    apiFetch<{ id: string; email: string; role: string; title: string | null; expiresAt: string }[]>(
       `/organizations/${orgId}/invitations`,
     ),
   cancelInvitation: (orgId: string, inviteId: string) =>
@@ -783,7 +788,8 @@ export const orgApi = {
     apiFetch<{
       valid: boolean;
       email: string | null;
-      role: "ADMIN" | "MEMBER" | null;
+      role: "ADMIN" | "MEMBER" | "STAFF" | null;
+      title: string | null;
       orgName: string | null;
       orgSlug: string | null;
     }>(`/organizations/invitations/${token}`),

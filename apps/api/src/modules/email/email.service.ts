@@ -5,7 +5,7 @@ import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
 import type { Env } from "../../config/env";
 import { MAIL_QUEUE } from "../jobs/jobs.constants";
-import { credentialsBoxHtml, escapeHtml, renderEmailLayout } from "./email-layout";
+import { escapeHtml, otpCodeBoxHtml, renderEmailLayout } from "./email-layout";
 import { EmailTemplatesService } from "./email-templates.service";
 import type { MailAttachment, MailJobData } from "./mail-job.types";
 import {
@@ -45,8 +45,8 @@ export class EmailService {
     this.frontendUrl = config.get("FRONTEND_URL", { infer: true });
   }
 
-  private enqueue(jobId: string, data: MailJobData): Promise<unknown> {
-    return this.mailQueue.add("send", data, { ...MAIL_JOB_OPTS, jobId });
+  private enqueue(jobId: string, data: MailJobData, opts: { removeOnComplete?: true } = {}): Promise<unknown> {
+    return this.mailQueue.add("send", data, { ...MAIL_JOB_OPTS, ...opts, jobId });
   }
 
   // ── Queued (deferred, retried, admin-templatable) ─────────────────────────
@@ -60,14 +60,26 @@ export class EmailService {
     });
   }
 
-  async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
-    const link = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.enqueue(safeJobId("password_reset", token), {
-      key: "password_reset",
+  /** Keyed by the OTP row id so every resend is its own job. Its 3 retries
+   *  with 30s+ backoff can outlive the code's TTL — a late delivery of an
+   *  expired code is harmless (it just fails verification). */
+  async sendLoginCode(
+    to: string,
+    name: string | null,
+    code: string,
+    otpId: string,
+    expiresMinutes: number,
+  ): Promise<void> {
+    await this.enqueue(safeJobId("login_code", otpId), {
+      key: "login_code",
       to,
-      vars: { first_name: firstName(name), reset_link: link },
-      ctaHref: link,
-    });
+      vars: {
+        first_name: name ? firstName(name) : "there",
+        expires_minutes: String(expiresMinutes),
+      },
+      protectedHtml: otpCodeBoxHtml(code),
+      protectedText: `Your code: ${code}`,
+    }, { removeOnComplete: true }); // no live code left in Redis job history
   }
 
   async sendPartnerApplicationSubmitted(to: string, name: string): Promise<void> {
@@ -103,6 +115,7 @@ export class EmailService {
     orgName: string,
     role: string,
     token: string,
+    title?: string | null,
   ): Promise<void> {
     const link = `${this.frontendUrl}/join/${encodeURIComponent(token)}`;
     await this.enqueue(safeJobId("org_invite", token), {
@@ -110,7 +123,7 @@ export class EmailService {
       to,
       vars: {
         org_name: orgName,
-        role_label: role === "ADMIN" ? "an admin" : "a member",
+        role_label: title ?? (role === "ADMIN" ? "an admin" : "a member"),
         invite_link: link,
       },
       ctaHref: link,
@@ -136,25 +149,13 @@ export class EmailService {
     });
   }
 
-  async sendOrgAdminCredentials(
-    to: string,
-    adminName: string,
-    orgName: string,
-    tempPassword: string,
-  ): Promise<void> {
+  async sendOrgAdminWelcome(to: string, adminName: string, orgName: string): Promise<void> {
     const link = `${this.frontendUrl}/login`;
-    await this.enqueue(safeJobId("org_admin_credentials", to, tempPassword), {
-      key: "org_admin_credentials",
+    await this.enqueue(safeJobId("org_admin_welcome", to), {
+      key: "org_admin_welcome",
       to,
-      vars: {
-        admin_name: adminName,
-        org_name: orgName,
-        admin_email: to,
-        temp_password: tempPassword,
-        login_link: link,
-      },
+      vars: { admin_name: adminName, org_name: orgName, admin_email: to, login_link: link },
       ctaHref: link,
-      protectedHtml: credentialsBoxHtml(to, tempPassword),
     });
   }
 
@@ -272,7 +273,7 @@ export class EmailService {
     key: string,
     to: string,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string; attachments?: MailAttachment[] },
+    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string; attachments?: MailAttachment[] },
   ): Promise<{ subject: string }> {
     const { subject, html, text } = await this.templates.render(key, vars, opts);
     try {

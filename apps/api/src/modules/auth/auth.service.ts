@@ -8,24 +8,22 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
-import * as argon2 from "argon2";
 import { UserRole } from "@prisma/client";
 import { ulid } from "ulid";
 import { normalizeEmail } from "@grslearning/shared";
 import type {
   AuthUserDto,
-  ChangePasswordInput,
   DeliveryPartnerSignupInput,
-  ForcePasswordChangeInput,
-  ForgotPasswordInput,
   InstructorSignupInput,
   LoginInput,
   RegisterInput,
-  ResetPasswordInput,
+  RequestOtpInput,
+  RequestOtpResultDto,
   UpdateProfileInput,
 } from "@grslearning/shared";
 import { UsersService } from "../users/users.service";
 import { TokenService } from "./token.service";
+import { OTP_RESEND_COOLDOWN_SECONDS, OTP_TTL_MINUTES, OtpService } from "./otp.service";
 import { AuthRepository } from "./auth.repository";
 import { EmailService } from "../email/email.service";
 import { InstructorService } from "../instructor/instructor.service";
@@ -42,12 +40,8 @@ export interface SessionMeta {
   ip?: string;
 }
 
-// Verified against a real argon2id hash even when the account doesn't exist,
-// so a login attempt against an unknown email takes the same time as a wrong
-// password on a known one (otherwise the branch is a timing side-channel that
-// lets an attacker enumerate registered emails).
-const DUMMY_HASH =
-  "$argon2id$v=19$m=65536,t=3,p=4$qG3iYM79HzmML4nYYbNiIw$wQtTB/quYQc5M3BK7ciJ5h0BoT7NJzD3fCT+t+2Ra3g";
+const INVALID_CODE = "Invalid or expired code";
+const SUSPENDED = "Your account has been suspended. Please contact support.";
 
 @Injectable()
 export class AuthService {
@@ -56,6 +50,7 @@ export class AuthService {
   constructor(
     private readonly users: UsersService,
     private readonly tokens: TokenService,
+    private readonly otp: OtpService,
     private readonly repo: AuthRepository,
     private readonly email: EmailService,
     private readonly instructor: InstructorService,
@@ -63,27 +58,43 @@ export class AuthService {
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
   ) {}
 
+  /** Emails a one-time code. For "login" an unknown address is refused
+   *  outright (signup already reveals registered emails via its conflict). */
+  async requestOtp(input: RequestOtpInput): Promise<RequestOtpResultDto> {
+    const email = normalizeEmail(input.email);
+    const user = await this.users.findByEmail(email);
+    if (input.intent === "login") {
+      if (!user) throw new NotFoundException("No account exists with this email");
+      if (user.suspendedAt) throw new ForbiddenException(SUSPENDED);
+    }
+    const { id, code } = await this.otp.issue(email);
+    await this.email.sendLoginCode(email, user?.name ?? null, code, id, OTP_TTL_MINUTES);
+    return { ok: true, resendAfter: OTP_RESEND_COOLDOWN_SECONDS };
+  }
+
+  private async consumeOtpOrThrow(email: string, code: string): Promise<void> {
+    if (!(await this.otp.verify(email, code))) throw new UnauthorizedException(INVALID_CODE);
+  }
+
+  /** Conflict check runs before the code is spent, so a taken email doesn't
+   *  burn the user's code. The code proves inbox ownership → emailVerified. */
   private async createStudentAccount(input: {
     name: string;
     email: string;
-    password: string;
+    code: string;
     country: string;
     phone?: string;
   }) {
     const email = normalizeEmail(input.email);
-    const existing = await this.users.findByEmail(email);
-    if (existing) throw new ConflictException("Email already registered");
-
-    const passwordHash = await argon2.hash(input.password, {
-      type: argon2.argon2id,
-    });
+    if (await this.users.findByEmail(email)) throw new ConflictException("Email already registered");
+    await this.consumeOtpOrThrow(email, input.code);
     return this.users.create({
       email,
       name: input.name,
       country: input.country,
       ...(input.phone ? { phone: input.phone } : {}),
-      passwordHash,
       role: "STUDENT",
+      emailVerified: true,
       studentProfile: { create: {} },
     });
   }
@@ -97,40 +108,32 @@ export class AuthService {
 
   /**
    * An existing account for this email can resume an application (rather
-   * than being blocked outright) only if the caller proves ownership via
-   * the account's own password, and the account hasn't taken on a different
+   * than being blocked outright) only if the caller proves ownership via a
+   * code sent to that inbox, and the account hasn't taken on a different
    * role since — the same "one user, one role" safety the delivery-partner
    * flow enforces by restricting applications to brand-new accounts
    * entirely (see docs/DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2.2: an
    * unconditional `updateUserRole` on approval could otherwise silently
-   * overwrite an existing INSTRUCTOR/ORG_ADMIN/etc. identity). Both checks
-   * collapse to the exact same "Email already registered" conflict so
-   * neither leaks which one failed — a distinct message for "wrong role,
-   * right password" would itself leak that the password was correct.
+   * overwrite an existing INSTRUCTOR/ORG_ADMIN/etc. identity).
    */
   private async resolveInstructorApplicantAccount(input: {
     name: string;
     email: string;
-    password: string;
+    code: string;
     country: string;
     phone?: string;
   }) {
-    try {
-      return await this.createStudentAccount(input);
-    } catch (err) {
-      if (!(err instanceof ConflictException)) throw err;
-      const email = normalizeEmail(input.email);
-      const existing = await this.users.findByEmail(email);
-      if (!existing) throw err;
-      const passwordOk = await argon2.verify(existing.passwordHash, input.password);
-      if (!passwordOk || existing.role !== "STUDENT") throw err;
-      if (existing.suspendedAt)
-        throw new ForbiddenException("Your account has been suspended. Please contact support.");
-      if (await this.users.hasPendingRoleApplication(existing.id)) {
-        throw new BadRequestException("You already have a pending application");
-      }
-      return existing;
+    const email = normalizeEmail(input.email);
+    const existing = await this.users.findByEmail(email);
+    if (!existing) return this.createStudentAccount(input);
+    if (existing.role !== "STUDENT") throw new ConflictException("Email already registered");
+    await this.consumeOtpOrThrow(email, input.code);
+    if (existing.suspendedAt) throw new ForbiddenException(SUSPENDED);
+    if (await this.users.hasPendingRoleApplication(existing.id)) {
+      throw new BadRequestException("You already have a pending application");
     }
+    if (!existing.emailVerified) await this.repo.markEmailVerified(existing.id);
+    return existing;
   }
 
   async registerInstructor(input: InstructorSignupInput, meta: SessionMeta) {
@@ -167,11 +170,12 @@ export class AuthService {
   }
 
   async login(input: LoginInput, meta: SessionMeta) {
-    const user = await this.users.findByEmail(normalizeEmail(input.email));
-    const valid = await argon2.verify(user?.passwordHash ?? DUMMY_HASH, input.password);
-    if (!user || !valid) throw new UnauthorizedException("Invalid credentials");
-    if (user.suspendedAt)
-      throw new ForbiddenException("Your account has been suspended. Please contact support.");
+    const email = normalizeEmail(input.email);
+    const user = await this.users.findByEmail(email);
+    if (!user) throw new UnauthorizedException(INVALID_CODE);
+    await this.consumeOtpOrThrow(email, input.code);
+    if (user.suspendedAt) throw new ForbiddenException(SUSPENDED);
+    if (!user.emailVerified) await this.repo.markEmailVerified(user.id);
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 
@@ -221,7 +225,6 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       emailVerified: user.emailVerified,
-      mustChangePassword: user.mustChangePassword,
       // No InstructorProfile row yet means either a pure student or a
       // pending/rejected applicant — check the latest application so the
       // frontend can route applicants to /instructor instead of /dashboard
@@ -235,34 +238,6 @@ export class AuthService {
       // that, so the latest application alone is the full answer.
       deliveryPartnerStatus: await this.deliveryPartners.latestApplicationStatus(userId),
     };
-  }
-
-  async forgotPassword(input: ForgotPasswordInput): Promise<{ ok: true }> {
-    const user = await this.users.findByEmail(normalizeEmail(input.email));
-    // Deliberately reveals non-existence (register already does via
-    // "email exists"); the controller's 3/min throttle limits probing.
-    if (!user) throw new NotFoundException("No account exists with this email");
-
-    const token = await this.tokens.issuePasswordResetToken(user.id);
-    await this.email.sendPasswordReset(user.email, user.name, token);
-    return { ok: true };
-  }
-
-  async checkResetToken(token: string): Promise<{ valid: boolean }> {
-    return { valid: await this.tokens.isPasswordResetTokenValid(token) };
-  }
-
-  async resetPassword(input: ResetPasswordInput): Promise<{ ok: true }> {
-    // Single-use, DB-backed token: consuming it here means a captured/replayed
-    // link can never reset the password a second time, unlike a stateless JWT.
-    const userId = await this.tokens.consumePasswordResetToken(input.token);
-    if (!userId) throw new BadRequestException("Invalid or expired reset token");
-
-    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
-    await this.repo.updateUserPassword(userId, passwordHash);
-    // Revoke all existing sessions so old sessions can't be reused.
-    await this.repo.deleteRefreshTokensByUser(userId);
-    return { ok: true };
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserDto> {
@@ -365,30 +340,6 @@ export class AuthService {
       });
     }
     return this.me(userId);
-  }
-
-  async changePassword(userId: string, input: ChangePasswordInput): Promise<{ ok: true }> {
-    const user = await this.users.findById(userId);
-    if (!user) throw new UnauthorizedException();
-    const valid = await argon2.verify(user.passwordHash, input.currentPassword);
-    if (!valid) throw new BadRequestException("Current password is incorrect");
-    const passwordHash = await argon2.hash(input.newPassword, { type: argon2.argon2id });
-    await this.repo.updateUserPassword(userId, passwordHash);
-    return { ok: true };
-  }
-
-  async forcePasswordChange(
-    userId: string,
-    input: ForcePasswordChangeInput,
-    meta: SessionMeta,
-  ) {
-    const user = await this.users.findById(userId);
-    if (!user) throw new UnauthorizedException();
-    const passwordHash = await argon2.hash(input.newPassword, { type: argon2.argon2id });
-    await this.repo.updateUserPassword(userId, passwordHash);
-    await this.repo.clearMustChangePassword(userId);
-    await this.repo.deleteRefreshTokensByUser(userId);
-    return this.issueSession(user.id, user.email, user.role, meta);
   }
 
   private async issueSession(

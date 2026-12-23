@@ -11,20 +11,6 @@ export class AuthRepository {
     return tx ?? this.prisma;
   }
 
-  updateUserPassword(userId: string, passwordHash: string, tx?: Db) {
-    return this.db(tx).user.update({
-      where: { id: userId },
-      data: { passwordHash },
-    });
-  }
-
-  clearMustChangePassword(userId: string, tx?: Db) {
-    return this.db(tx).user.update({
-      where: { id: userId },
-      data: { mustChangePassword: false },
-    });
-  }
-
   deleteRefreshTokensByUser(userId: string, tx?: Db) {
     return this.db(tx).refreshToken.deleteMany({ where: { userId } });
   }
@@ -80,23 +66,57 @@ export class AuthRepository {
     return this.db(tx).refreshToken.deleteMany({ where: { tokenHash } });
   }
 
-  createPasswordResetToken(
-    data: Prisma.PasswordResetTokenUncheckedCreateInput,
-    tx?: Db,
-  ) {
-    return this.db(tx).passwordResetToken.create({ data });
-  }
-
-  claimPasswordResetToken(tokenHash: string, now: Date, tx?: Db) {
-    // Atomic claim: the usedAt: null condition means a concurrent replay of
-    // the same raw token can never both succeed (no TOCTOU window).
-    return this.db(tx).passwordResetToken.updateMany({
-      where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
-      data: { usedAt: now },
+  findLatestOtp(email: string, tx?: Db) {
+    return this.db(tx).otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
     });
   }
 
-  findPasswordResetTokenByHash(tokenHash: string, tx?: Db) {
-    return this.db(tx).passwordResetToken.findUnique({ where: { tokenHash } });
+  /** Runs `fn` in a transaction holding a per-email advisory lock, so the
+   *  cooldown / quota checks inside can't be raced past by parallel requests.
+   *  Never waits: if another request holds the lock, `fn` gets `locked=false`
+   *  (that request is mid-issue, so this one is inside the cooldown anyway). */
+  withOtpEmailLock<T>(email: string, fn: (tx: Db, locked: boolean) => Promise<T>) {
+    return this.prisma.$transaction(async (tx) => {
+      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtext(${`otp:${email}`})) AS locked`;
+      return fn(tx, locked);
+    });
+  }
+
+  countOtpsSince(email: string, since: Date, tx?: Db) {
+    return this.db(tx).otpCode.count({ where: { email, createdAt: { gt: since } } });
+  }
+
+  /** Rows older than the quota window are only history; drop them. Newer
+   *  ones stay so the per-email quota can count them (verification only ever
+   *  looks at the newest row, so earlier codes are dead either way). */
+  deleteOtpsBefore(email: string, before: Date, tx?: Db) {
+    return this.db(tx).otpCode.deleteMany({ where: { email, createdAt: { lte: before } } });
+  }
+
+  createOtp(data: { email: string; codeHash: string; expiresAt: Date }, tx?: Db) {
+    return this.db(tx).otpCode.create({ data });
+  }
+
+  /** Atomically spends one guess; count 0 means the guess budget is gone. */
+  spendOtpAttempt(id: string, maxAttempts: number, tx?: Db) {
+    return this.db(tx).otpCode.updateMany({
+      where: { id, attempts: { lt: maxAttempts } },
+      data: { attempts: { increment: 1 } },
+    });
+  }
+
+  /** Atomic single-use claim: a concurrent replay can never also succeed. */
+  consumeOtp(id: string, now: Date, tx?: Db) {
+    return this.db(tx).otpCode.updateMany({
+      where: { id, consumedAt: null, expiresAt: { gt: now } },
+      data: { consumedAt: now },
+    });
+  }
+
+  markEmailVerified(userId: string, tx?: Db) {
+    return this.db(tx).user.update({ where: { id: userId }, data: { emailVerified: true } });
   }
 }

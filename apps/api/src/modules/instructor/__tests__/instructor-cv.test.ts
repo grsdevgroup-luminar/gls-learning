@@ -14,7 +14,6 @@ const user = {
   id: "applicant_1",
   email: "applicant@example.com",
   role: "STUDENT",
-  mustChangePassword: false,
 } as RequestUser;
 const input = {
   cvKey: "cvs/applicant_1/new.pdf",

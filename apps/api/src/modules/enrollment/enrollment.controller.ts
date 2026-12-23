@@ -3,7 +3,9 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   UserRole,
   recordWatchTimeSchema,
+  issueInPersonCertificatesSchema,
   type RecordWatchTimeInput,
+  type IssueInPersonCertificatesInput,
 } from "@grslearning/shared";
 import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/decorators";
 import { ZodBody } from "../../common/utils/swagger";
@@ -40,6 +42,12 @@ export class EnrollmentController {
     @Param("courseId") courseId: string,
   ) {
     return this.enrollment.getOne(user.id, courseId);
+  }
+
+  @Post("instructor/in-person-certificates")
+  @Roles(UserRole.INSTRUCTOR)
+  issueInPerson(@ZodBody(issueInPersonCertificatesSchema) body: IssueInPersonCertificatesInput) {
+    return this.enrollment.issueInPerson(body);
   }
 
   @Post("courses/:courseId/enroll")

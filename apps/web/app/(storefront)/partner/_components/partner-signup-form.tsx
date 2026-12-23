@@ -20,7 +20,7 @@ import {
   AuthHeading,
   AuthInput,
   FormSection,
-  PasswordInput,
+  OtpField,
   authButton,
   authControl,
   fieldErrorSummary,
@@ -28,9 +28,8 @@ import {
   type FormError,
 } from "@/components/shared/auth-ui";
 import { toast } from "sonner";
-import { PasswordRequirements } from "@/components/shared/password-requirements";
 
-type FieldErrors = Partial<Record<"name" | "email" | "password" | "country" | "expectedCommissionPercent", string>>;
+type FieldErrors = Partial<Record<"name" | "email" | "code" | "country" | "expectedCommissionPercent", string>>;
 
 /** Shared delivery-partner form for initial signup and reapplication. */
 export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerApplicationDto }) {
@@ -40,7 +39,7 @@ export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerAppl
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [country, setCountry] = useState(previous?.country ?? "");
   const [expectedCommission, setExpectedCommission] = useState(previous?.expectedCommissionPercent?.toString() ?? "");
   const [customFields, setCustomFields] = useState<PartnerCustomField[]>(previous?.customFields ?? []);
@@ -68,7 +67,7 @@ export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerAppl
     };
     const result = reapplying
       ? ReapplyDeliveryPartnerSchema.safeParse(values)
-      : DeliveryPartnerSignupSchema.safeParse({ ...values, name: name.trim(), email: email.trim(), password });
+      : DeliveryPartnerSignupSchema.safeParse({ ...values, name: name.trim(), email: email.trim(), code });
     if (!result.success) {
       const errors: FieldErrors = {};
       for (const issue of result.error.issues) {
@@ -154,16 +153,16 @@ export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerAppl
                   aria-invalid={!!fieldErrors.email}
                 />
               </FormField>
-              <FormField label={<>Password <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.password}>
-                <PasswordInput
-                  placeholder="Min 8 characters"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => { setPassword(e.target.value); clearError("password"); }}
-                  aria-invalid={!!fieldErrors.password}
+              <FormField className="sm:col-span-2" label={<>Verify email <span className="text-destructive" aria-hidden="true">*</span></>} error={fieldErrors.code}>
+                <OtpField
+                  id="partner-code"
+                  email={email}
+                  value={code}
+                  onChange={(v) => { setCode(v); setApiError(null); clearError("code"); }}
+                  onError={(message) => setApiError({ title: "Could not send code", message })}
+                  invalid={!!fieldErrors.code}
                 />
               </FormField>
-              {password && <div className="sm:col-span-2"><PasswordRequirements value={password} /></div>}
             </div>
           </FormSection>}
 

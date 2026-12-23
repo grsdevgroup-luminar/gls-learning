@@ -19,6 +19,8 @@ import {
   type ActivityPeriod,
   type WatchTimeResultDto,
   type OrgStatus,
+  type IssueInPersonCertificatesInput,
+  type IssueInPersonCertificatesResultDto,
 
 } from "@grslearning/shared";
 import { ConfigService } from "@nestjs/config";
@@ -304,7 +306,7 @@ export class EnrollmentService {
     const course = await this.repo.findCourseAccess(courseId, userId);
     const activeAssignedOrgs = course?.orgAssignments
       .map(({ org }) => org)
-      .filter((org) => org.members.some((member) => member.role === "ADMIN" && !member.removedAt)) ?? [];
+      .filter((org) => org.members.some((member) => member.role !== "MEMBER" && !member.removedAt)) ?? [];
     if (!course || course.status !== "PUBLISHED" || course.archivedAt || activeAssignedOrgs.length === 0) {
       throw new ForbiddenException("This course is not assigned to your organization");
     }
@@ -613,6 +615,38 @@ export class EnrollmentService {
           .catch(() => undefined);
       }
     }
+  }
+
+  /** Instructor-run in-person class: a completed IN_PERSON enrollment plus the
+   *  normal certificate (same notification, email and verification). It never
+   *  opens the online course — every access lookup filters to ONLINE. */
+  async issueInPerson(input: IssueInPersonCertificatesInput): Promise<IssueInPersonCertificatesResultDto> {
+    if (!(await this.repo.findInPersonCourse(input.courseId)))
+      throw new BadRequestException("Course is not published");
+    const start = new Date(`${input.courseStartDate}T00:00:00.000Z`);
+    const end = new Date(`${input.courseEndDate}T00:00:00.000Z`);
+    const result: IssueInPersonCertificatesResultDto = { issued: [], skipped: [] };
+    for (const email of new Set(input.emails)) {
+      const skip = (reason: string) => result.skipped.push({ email, reason });
+      const user = await this.users.findByEmail(email);
+      if (!user || user.role !== "STUDENT") { skip("No student account with this email"); continue; }
+      const existing = await this.repo.findEnrollmentWithCertificate(user.id, input.courseId);
+      if (existing?.certificate) { skip("Already has a certificate for this course"); continue; }
+      if (existing?.type === "ONLINE") { skip("Already enrolled online"); continue; }
+      let enrollmentId = existing?.id;
+      if (!enrollmentId) {
+        try {
+          enrollmentId = (await this.repo.createInPersonEnrollment(user.id, input.courseId, start, end, input.soldPriceCents)).id;
+        } catch (e) {
+          if (!isUniqueViolation(e)) throw e;
+          skip("Already enrolled"); continue;
+        }
+      }
+      const cert = await this.manageCertificate(user.id, enrollmentId, input.courseId, true);
+      if (cert) result.issued.push({ email, serial: cert.serial });
+      else skip("Certificate could not be issued");
+    }
+    return result;
   }
 
   async toggleLesson(

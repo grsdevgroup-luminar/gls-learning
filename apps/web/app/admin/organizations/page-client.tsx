@@ -155,7 +155,7 @@ export default function AdminOrganizations() {
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
-                The URL slug and admin login credentials are generated automatically — you&apos;ll see the temporary password once the organization is created.
+                The URL slug is generated automatically. The admin signs in with this email using a one-time code — no password to share.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>

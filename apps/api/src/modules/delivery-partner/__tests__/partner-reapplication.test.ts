@@ -8,7 +8,7 @@ import type { StorageDriver } from "../../storage/storage.driver";
 import { DeliveryPartnerService } from "../delivery-partner.service";
 import type { DeliveryPartnerRepository } from "../delivery-partner.repository";
 
-const user: RequestUser = { id: "student_1", email: "learner@example.com", role: "STUDENT", mustChangePassword: false };
+const user: RequestUser = { id: "student_1", email: "learner@example.com", role: "STUDENT" };
 const details = { country: "BD", customFields: [{ label: "Company", value: "New company" }], expectedCommissionPercent: 12 };
 const old = { id: "old_1", userId: user.id, status: "REJECTED" };
 const created = {

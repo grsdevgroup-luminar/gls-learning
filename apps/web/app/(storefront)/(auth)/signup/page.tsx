@@ -18,14 +18,13 @@ import {
   AuthError,
   AuthHeading,
   AuthInput,
-  PasswordInput,
+  OtpField,
   authButton,
   authControl,
   type FormError,
 } from '@/components/shared/auth-ui';
 import { toast } from 'sonner';
 import { registerSchema } from '@grslearning/shared';
-import { PasswordRequirements } from '@/components/shared/password-requirements';
 
 function SignupForm() {
   const register = useRegister();
@@ -39,7 +38,7 @@ function SignupForm() {
   const emailLocked = !!params.get('email') && !!next?.startsWith('/join/');
   const [name, setName] = useState('');
   const [email, setEmail] = useState(params.get('email') ?? '');
-  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [country, setCountry] = useState<string>('');
   const [validationError, setValidationError] = useState<FormError>(null);
   const [preferenceOpen, setPreferenceOpen] = useState(false);
@@ -49,7 +48,7 @@ function SignupForm() {
     const result = registerSchema.safeParse({
       name,
       email,
-      password,
+      code,
       country,
     });
     if (!result.success) {
@@ -138,21 +137,18 @@ function SignupForm() {
               Used for regional pricing. You can&apos;t change it later.
             </p>
           </FormField>
-          <FormField label="Password" htmlFor="signup-password">
-            <PasswordInput
-              id="signup-password"
-              placeholder="Create a password (min 8 chars)"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
+          <FormField label="Verify your email" htmlFor="signup-code">
+            <OtpField
+              id="signup-code"
+              email={email}
+              value={code}
+              onChange={(v) => {
+                setCode(v);
                 setValidationError(null);
               }}
+              onError={(message) => setValidationError({ title: 'Could not send code', message })}
             />
           </FormField>
-          {password && <PasswordRequirements value={password} />}
         </Stagger>
         <AuthError error={validationError} />
         <Magnetic strength={0.15} className="mt-7 flex w-full">

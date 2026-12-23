@@ -248,7 +248,10 @@ export type OrgStatus = (typeof OrgStatus)[keyof typeof OrgStatus];
 export const OrgMemberRole = {
   ADMIN: "ADMIN",
   MEMBER: "MEMBER",
+  STAFF: "STAFF",
 } as const;
+/** Max STAFF (team) users per org, counting pending invites. */
+export const ORG_STAFF_LIMIT = 5;
 export type OrgMemberRole = (typeof OrgMemberRole)[keyof typeof OrgMemberRole];
 
 export const OrgSuspensionMode = {

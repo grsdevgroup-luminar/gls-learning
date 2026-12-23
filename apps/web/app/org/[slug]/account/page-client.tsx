@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/shared/form-field";
 import { Building2, Mail, Globe, Calendar, Shield, Loader2 } from "lucide-react";
-import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { PhotoCard } from "@/app/instructor/profile/_components/photo-card";
 
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
@@ -96,6 +95,8 @@ export default function OrgAccount() {
   });
 
   if (!org) return null;
+  const me = org.members.find((m) => m.userId === user?.id);
+  const staff = me?.role === "STAFF";
 
   const fields = [
     { icon: Building2, label: "Organization name", value: org.name },
@@ -123,7 +124,7 @@ export default function OrgAccount() {
 
       <PhotoCard
         name={user?.name ?? org.adminEmail.split("@")[0]}
-        title="Organization administrator"
+        title={staff ? me.title ?? "Team" : "Organization administrator"}
         avatar={user?.avatar ?? ""}
         fileInputRef={fileInputRef}
         onFilePicked={handleAvatarPicked}
@@ -142,7 +143,7 @@ export default function OrgAccount() {
               <Badge variant="outline" className={statusColors[org.status]}>
                 {org.status.charAt(0) + org.status.slice(1).toLowerCase()}
               </Badge>
-              {!edit && (
+              {!edit && !staff && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -256,7 +257,6 @@ export default function OrgAccount() {
           </p>
         </CardContent>
       </Card>
-      <ChangePasswordCard />
     </div>
   );
 }
