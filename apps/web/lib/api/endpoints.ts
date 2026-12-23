@@ -58,6 +58,10 @@ import type {
   CreateOrganizationInput,
   CreateOrganizationResultDto,
   OrganizationDto,
+  OrgPlanDto,
+  OrgBillingDto,
+  UpsertOrgPlanInput,
+  AssignOrgPlanInput,
   OrganizationApplicationDto,
   OrgCertificateBrandingInput,
   OrgCertificateBrandingStateDto,
@@ -741,22 +745,17 @@ export const orgApi = {
   bySlug: (idOrSlug: string) =>
     apiFetch<OrganizationDto>(`/organizations/${idOrSlug}`),
   mine: () => apiFetch<OrganizationDto[]>("/me/organizations"),
-  /** `seatCount`, `status`, `suspensionMode` and `graceDays` are platform-admin
-   *  only — the API rejects them from an org admin. */
+  /** `status`, `suspensionMode` and `graceDays` are platform-admin only — the
+   *  API rejects them from an org admin. Limits come from the org's plan. */
   update: (
     orgId: string,
     body: Partial<{
       name: string;
       domain: string;
       logoUrl: string;
-      seatCount: number;
       status: OrganizationDto["status"];
       suspensionMode: NonNullable<OrganizationDto["suspensionMode"]>;
       graceDays: number;
-      courseUploadEnabled: boolean;
-      courseLimit: number;
-      courseMinutesLimit: number;
-      customCertificatesEnabled: boolean;
     }>,
   ) => apiFetch<OrganizationDto>(`/organizations/${orgId}`, { method: "PATCH", body }),
   certificateBranding: (idOrSlug: string) =>
@@ -815,6 +814,22 @@ export const orgApi = {
   unassignCourse: (orgId: string, courseId: string) =>
     apiFetch<OrganizationDto>(`/organizations/${orgId}/courses/${courseId}`, {
       method: "DELETE",
+    }),
+  /** Owner only: current plan, usage, purchasable plans and plan payments. */
+  billing: (orgId: string) =>
+    apiFetch<import("@grslearning/shared").OrgBillingDto>(`/organizations/${orgId}/billing`),
+  /** The server prices the plan; expectedTotalCents only guards against a stale page (409). */
+  billingCheckout: (
+    orgId: string,
+    body: import("@grslearning/shared").OrgBillingCheckoutInput,
+    idempotencyKey: string,
+    signal?: AbortSignal,
+  ) =>
+    apiFetch<CheckoutSessionDto>(`/organizations/${orgId}/billing/checkout`, {
+      method: "POST",
+      body,
+      signal,
+      headers: { "Idempotency-Key": idempotencyKey },
     }),
 };
 
@@ -879,6 +894,24 @@ export const pricingAdminApi = {
     apiFetch<{ currency: string; rate: number }>(
       `/admin/pricing/fx-rate${qs({ currency })}`,
     ),
+};
+
+/** Platform admin: org subscription plans (prices in AUD cents, null limit = unlimited). */
+export const orgPlansAdminApi = {
+  list: () => apiFetch<OrgPlanDto[]>("/admin/org-plans"),
+  create: (body: UpsertOrgPlanInput) =>
+    apiFetch<OrgPlanDto>("/admin/org-plans", { method: "POST", body }),
+  /** Full object; saving re-applies the limits to every org on the plan. */
+  update: (id: string, body: UpsertOrgPlanInput) =>
+    apiFetch<OrgPlanDto>(`/admin/org-plans/${id}`, { method: "PUT", body }),
+  /** 409 while any org/order uses the plan — deactivate it instead. */
+  remove: (id: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-plans/${id}`, { method: "DELETE" }),
+  assign: (orgId: string, body: AssignOrgPlanInput) =>
+    apiFetch<OrganizationDto>(`/admin/organizations/${orgId}/plan`, { method: "PUT", body }),
+  refundOrder: (orderId: string, reason: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-billing/orders/${orderId}/refund`, { method: "POST", body: { reason } }),
+  billing: (orgId: string) => apiFetch<OrgBillingDto>(`/organizations/${orgId}/billing`),
 };
 
 // ── authoring (instructor/admin course builder) ────────────────────────────

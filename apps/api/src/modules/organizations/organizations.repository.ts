@@ -10,6 +10,7 @@ export const ORG_INCLUDE = {
   // via findMembershipHistory below.
   members: { where: { removedAt: null }, orderBy: { joinedAt: "asc" } },
   _count: { select: { courseAssignments: true } },
+  plan: { select: { name: true } },
 } satisfies Prisma.OrganizationInclude;
 
 export type OrgRow = Prisma.OrganizationGetPayload<{
@@ -251,10 +252,26 @@ export class OrganizationsRepository {
     });
   }
 
-  markInvitationClaimed(token: string, tx?: Db) {
-    return this.db(tx).orgInvitation.update({
-      where: { token },
+  /** Single use: false when the token was already claimed/declined/expired. */
+  async markInvitationClaimed(token: string, tx?: Db): Promise<boolean> {
+    const { count } = await this.db(tx).orgInvitation.updateMany({
+      where: { token, claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
       data: { claimedAt: new Date() },
+    });
+    return count > 0;
+  }
+
+  /** Takes one seat only if one is free (Prisma can't compare two columns). */
+  async takeSeat(orgId: string, tx?: Db): Promise<boolean> {
+    const updated = await this.db(tx).$executeRaw(Prisma.sql`
+      UPDATE "Organization" SET "usedSeats" = "usedSeats" + 1
+       WHERE "id" = ${orgId} AND "usedSeats" < "seatCount"`);
+    return updated > 0;
+  }
+
+  countPendingInvites(orgId: string, role: "MEMBER" | "STAFF") {
+    return this.prisma.orgInvitation.count({
+      where: { orgId, role, claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
     });
   }
 
@@ -271,6 +288,7 @@ export class OrganizationsRepository {
     return Promise.all([
       this.prisma.course.count({ where: { ownerOrgId: orgId } }),
       this.prisma.certificate.count({ where: { branding: { orgId } } }),
+      this.prisma.order.count({ where: { orgId, purpose: "ORG_SUBSCRIPTION" } }),
     ]);
   }
 
@@ -320,8 +338,8 @@ export class OrganizationsRepository {
   /** Soft delete — the row is kept (with removedAt/removedBy/removedReason
    *  set) so a platform admin can see and restore it later. See OrgMember's
    *  doc comment in schema.prisma. */
-  softRemoveMember(memberId: string, removedBy: string, removedReason: string | null) {
-    return this.prisma.orgMember.update({
+  softRemoveMember(memberId: string, removedBy: string, removedReason: string | null, tx?: Db) {
+    return this.db(tx).orgMember.update({
       where: { id: memberId },
       data: { removedAt: new Date(), removedBy, removedReason },
     });
@@ -353,9 +371,9 @@ export class OrganizationsRepository {
     });
   }
 
-  decrementUsedSeats(orgId: string) {
-    return this.prisma.organization.update({
-      where: { id: orgId },
+  decrementUsedSeats(orgId: string, tx?: Db) {
+    return this.db(tx).organization.updateMany({
+      where: { id: orgId, usedSeats: { gt: 0 } },
       data: { usedSeats: { decrement: 1 } },
     });
   }

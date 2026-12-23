@@ -75,6 +75,18 @@ export class MaintenanceScheduler implements OnModuleInit {
       );
       // Org invites that expired unclaimed since the last sweep — notifies
       // the org's own admins. See NOTIFICATION_SYSTEM_PLAN.md Phase 3.
+      // Org plans: daily expiry notices + downgrade to Free after grace;
+      // hourly streaming usage from Bunny (see OrgBillingService).
+      await this.queue.add(
+        "org-plan-sweep",
+        {},
+        { repeat: { every: 24 * 60 * 60 * 1000 }, jobId: "org-plan-sweep", removeOnComplete: 50, removeOnFail: 50 },
+      );
+      await this.queue.add(
+        "org-usage-sync",
+        {},
+        { repeat: { every: 60 * 60 * 1000 }, jobId: "org-usage-sync", removeOnComplete: 50, removeOnFail: 50 },
+      );
       await this.queue.add(
         "org-invite-expiry",
         {},

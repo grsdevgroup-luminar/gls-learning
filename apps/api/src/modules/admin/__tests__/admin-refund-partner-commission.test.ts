@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import type { AdminRepository } from "../admin.repository";
 import type { CreditsService } from "../../credits/credits.service";
@@ -490,5 +490,19 @@ describe("AdminService refund money rules", () => {
         adminUserId,
       ),
     ).rejects.toThrow("Only paid orders can be refunded");
+  });
+});
+
+describe("AdminService refund of org subscription orders", () => {
+  it("refuses — they are refunded from organization billing, never as student credit", async () => {
+    const grantRefund = vi.fn();
+    const service = makeService(
+      { findOrderWithItems: vi.fn().mockResolvedValue(makeOrder({ purpose: "ORG_SUBSCRIPTION", items: [] })) },
+      { grantRefund } as unknown as CreditsService,
+    );
+    await expect(
+      service.refundOrder(orderId, { items: [] } as never, adminUserId),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(grantRefund).not.toHaveBeenCalled();
   });
 });

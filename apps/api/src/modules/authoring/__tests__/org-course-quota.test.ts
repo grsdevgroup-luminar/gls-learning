@@ -26,6 +26,8 @@ function makeService({ enabled = true, courses = 0, seconds = 0 } = {}) {
     course: { findUnique: vi.fn().mockResolvedValue({ revisionOfId: null }) },
     $queryRaw: vi.fn().mockResolvedValue([{ orgId: "org_1", courses, publishedCourses: 0, seconds }]),
   } as unknown as PrismaService;
+  // Org-locked course create runs in a transaction on the same client.
+  (prisma as unknown as { $transaction: unknown }).$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(prisma));
   const categories = { ensureForAuthor: vi.fn().mockResolvedValue("Dev"), assertActive: vi.fn() } as unknown as CategoriesService;
   const service = new AuthoringService(
     repo, prisma, {} as StorageDriver, categories, {} as MediaService, {} as NotificationsService,
@@ -50,6 +52,6 @@ describe("org course authoring quota", () => {
 
   it("blocks submitting for review over the minutes limit", async () => {
     const { service } = makeService({ seconds: 61 * 60 });
-    await expect(service.validateStatus(orgAdmin, "c_1", { status: "REVIEW" })).rejects.toThrow(/minutes limit/);
+    await expect(service.validateStatus(orgAdmin, "c_1", { status: "REVIEW" })).rejects.toThrow(/video minutes/);
   });
 });

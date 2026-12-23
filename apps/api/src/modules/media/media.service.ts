@@ -21,7 +21,18 @@ import type {
   UploadCompleteDto,
   UploadStatusDto,
 } from "@grslearning/shared";
-import { MAX_VIDEO_BYTES } from "@grslearning/shared";
+import { MAX_VIDEO_BYTES, isOrgAccessLocked } from "@grslearning/shared";
+import { lockOrg } from "../billing/org-plan";
+import { PrismaService } from "../../prisma/prisma.service";
+import {
+  GB,
+  courseOwnerOrgId,
+  orgInFlightUploads,
+  orgStorageBytes,
+  orgStreamingBytes,
+  orgUploadMinutesThisMonth,
+  overGbLimit,
+} from "../billing/org-usage";
 import type { RequestUser } from "../../common/decorators/decorators";
 import type { Db } from "../../common/types";
 import { EnrollmentService } from "../enrollment/enrollment.service";
@@ -124,6 +135,7 @@ export class MediaService {
     private readonly enrollment: EnrollmentService,
     private readonly streamCleanup: StreamCleanupService,
     private readonly bunny: BunnyStreamClient,
+    private readonly prisma: PrismaService,
   ) {}
 
   /**
@@ -166,13 +178,25 @@ export class MediaService {
     });
     const expiresAt = new Date(Date.now() + reservationHours * 3_600_000);
 
-    const upload = await this.uploads.create({
-      ownerUserId: user.id,
-      courseId: input.courseId ?? null,
-      filename: input.filename,
-      bytes: BigInt(input.bytes),
-      status: UploadStatus.CREATED,
-      expiresAt,
+    // Org videos count against the org's plan (storage, monthly uploads).
+    // Checked and reserved under the org row lock so parallel requests can't
+    // all pass against the same allowance.
+    const upload = await this.prisma.$transaction(async (tx) => {
+      const orgId =
+        user.role === "ORG_ADMIN"
+          ? await this.assertOrgUploadAllowed(user, input.courseId, input.bytes, tx)
+          : input.courseId
+            ? await courseOwnerOrgId(tx, input.courseId)
+            : null;
+      return this.uploads.create({
+        ownerUserId: user.id,
+        orgId,
+        courseId: input.courseId ?? null,
+        filename: input.filename,
+        bytes: BigInt(input.bytes),
+        status: UploadStatus.CREATED,
+        expiresAt,
+      }, tx);
     });
 
     let videoId: string | null = null;
@@ -284,7 +308,7 @@ export class MediaService {
     return {
       ...this.toUploadStatusDto(upload),
       encodeProgress: upload.status === UploadStatus.PROCESSING ? encodeProgress : null,
-      previewUrl: this.previewUrl(upload),
+      previewUrl: (await this.streamingExhausted(upload.orgId, user.role)) ? null : this.previewUrl(upload),
     };
   }
 
@@ -336,6 +360,12 @@ export class MediaService {
 
     assertDiscardableUpload(upload);
 
+    // Bunny may already have encoded it (and billed for it): keep its length
+    // so it still counts toward the org's monthly upload minutes.
+    if (upload.orgId && upload.cloudflareUid && upload.durationSec === null) {
+      const video = await this.bunny.getVideo(upload.cloudflareUid).catch(() => null);
+      if (video && video.length > 0) await this.uploads.recordVideoFacts(upload.id, null, Math.round(video.length));
+    }
     await this.uploads.markAbandoned(upload.id);
     if (upload.cloudflareUid) {
       await this.streamCleanup.enqueueCloudflareDelete(upload.cloudflareUid);
@@ -365,7 +395,7 @@ export class MediaService {
     courseId: string,
     tx?: Db,
   ): Promise<void> {
-    await this.uploads.attachToLesson(cloudflareUid, lessonId, courseId, tx);
+    await this.uploads.attachToLesson(cloudflareUid, lessonId, courseId, await courseOwnerOrgId(tx ?? this.prisma, courseId), tx);
     const upload = await this.uploads.findByCloudflareUid(cloudflareUid);
     if (upload?.status === UploadStatus.READY) {
       await this.syncLessonDurationForUpload(upload);
@@ -500,6 +530,11 @@ export class MediaService {
       };
     }
 
+    if (await this.streamingExhausted(upload?.orgId ?? null, userRole))
+      throw new ForbiddenException(
+        "This organization's video streaming allowance for the month is used up. Videos play again next month or as soon as the organization upgrades its plan.",
+      );
+
     // Pure CPU: a SHA-256 over a few bytes, no network round-trip per play.
     const expires = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
     return {
@@ -510,6 +545,74 @@ export class MediaService {
       iframeUrl: this.bunny.signEmbedUrl(lesson.cfVideoUid, expires, EMBED_PARAMS),
       articleContent: null,
     };
+  }
+
+  /** An org owner (not a team user) may upload only for their org's own
+   *  courses, while the plan allows course authoring, within the plan's video
+   *  storage and monthly upload minutes. Bunny charges for encoding as soon as
+   *  a video arrives, so in-flight uploads (length unknown) reserve the
+   *  maximum length. Returns the org id the video counts against. */
+  private async assertOrgUploadAllowed(user: RequestUser, courseId: string | undefined, bytes: number, db: Db): Promise<string> {
+    if (!courseId) throw new BadRequestException("Choose the course this video is for");
+    const member = await db.orgMember.findFirst({
+      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
+      select: { org: { select: { id: true, status: true, accessLocksAt: true, storageGbLimit: true, uploadMinutesMonthly: true } } },
+    });
+    if (!member) throw new ForbiddenException("Your organization's plan doesn't include course videos");
+    const { org } = member;
+    if (isOrgAccessLocked(org)) throw new ForbiddenException("This organization's access is currently suspended");
+    if ((await courseOwnerOrgId(db, courseId)) !== org.id) throw new ForbiddenException("Not your organization's course");
+    await lockOrg(db, org.id);
+
+    if (org.storageGbLimit !== null) {
+      const used = await orgStorageBytes(db, org.id);
+      if (used + bytes > org.storageGbLimit * GB)
+        throw new BadRequestException(
+          `Not enough video storage: ${(used / GB).toFixed(1)} of ${org.storageGbLimit} GB used. Remove unused videos or upgrade your plan.`,
+        );
+    }
+    if (org.uploadMinutesMonthly !== null) {
+      const reserveMin = Math.ceil(this.config.get("STREAM_MAX_DURATION_SECONDS", { infer: true }) / 60);
+      const [done, inFlight] = await Promise.all([
+        orgUploadMinutesThisMonth(db, org.id),
+        orgInFlightUploads(db, org.id),
+      ]);
+      if (done + inFlight * reserveMin >= org.uploadMinutesMonthly)
+        throw new BadRequestException(
+          inFlight
+            ? "Wait for your current video uploads to finish processing before starting another."
+            : `This month's video upload allowance (${org.uploadMinutesMonthly} minutes) is used. It resets next month, or upgrade your plan.`,
+        );
+    }
+    return org.id;
+  }
+
+  /** The TUS signature doesn't bind the file size, so the size declared at
+   *  upload (which the storage pre-check used) can be a lie. Reject a video
+   *  whose real stored size is far above what was declared (encoded ladders
+   *  can legitimately exceed the source, hence the generous margin) when it
+   *  leaves its org over its storage limit. */
+  private async exceedsDeclaredStorage(
+    upload: { id: string },
+    storageBytes: number | null,
+  ): Promise<boolean> {
+    if (storageBytes === null) return false;
+    const row = await this.prisma.upload.findUnique({ where: { id: upload.id }, select: { bytes: true, orgId: true } });
+    if (!row?.orgId || storageBytes <= Number(row.bytes) * 3 + 100 * 1024 ** 2) return false;
+    const org = await this.prisma.organization.findUnique({ where: { id: row.orgId }, select: { storageGbLimit: true } });
+    if (!org || org.storageGbLimit === null) return false;
+    return (await orgStorageBytes(this.prisma, row.orgId)) > org.storageGbLimit * GB;
+  }
+
+  /** True when the video belongs to an org that has used its monthly
+   *  streaming allowance. Platform admins can always play. */
+  private async streamingExhausted(orgId: string | null, role?: string): Promise<boolean> {
+    if (!orgId || role === "ADMIN") return false;
+    const org = await this.prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { streamingGbMonthly: true, streamingBytesMonth: true, streamingMonth: true },
+    });
+    return !!org && overGbLimit(orgStreamingBytes(org), org.streamingGbMonthly);
   }
 
   private async assertCourseAccess(courseId: string, user: RequestUser) {
@@ -649,6 +752,8 @@ export class MediaService {
         const maxDuration = this.config.get("STREAM_MAX_DURATION_SECONDS", {
           infer: true,
         });
+        // Bunny's own size/length — server truth for the org's plan limits.
+        await this.uploads.recordVideoFacts(upload.id, state.storageBytes, state.durationSec);
         if (state.durationSec !== null && state.durationSec > maxDuration) {
           const marked = await this.uploads.markFailedFromEncoding(
             upload.id,
@@ -659,6 +764,15 @@ export class MediaService {
               upload.cloudflareUid,
             );
           }
+          return;
+        }
+        if (await this.exceedsDeclaredStorage(upload, state.storageBytes)) {
+          const failed = await this.uploads.markFailedFromEncoding(
+            upload.id,
+            "This video is much larger than the size declared at upload and doesn't fit the organization's video storage",
+          );
+          if (failed && upload.cloudflareUid)
+            await this.streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced(upload.cloudflareUid);
           return;
         }
         const marked = await this.uploads.markReadyFromEncoding(upload.id);

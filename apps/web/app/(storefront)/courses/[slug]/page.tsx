@@ -57,7 +57,7 @@ export default async function CoursePage({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(courseJsonLd(dto)) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(courseJsonLd(dto)).replace(/</g, "\\u003c") }}
       />
       <CourseDetail course={dto} reviews={reviews} />
     </>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ORG_STAFF_LIMIT, type OrgMemberDto } from "@grslearning/shared";
+import type { OrgMemberDto } from "@grslearning/shared";
 import { orgApi } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/session";
 import { getApiErrorMessage } from "@/lib/api/errors";
@@ -104,7 +104,7 @@ export default function OrgMembers() {
   const teamCount =
     org.members.filter((m) => m.role === "STAFF").length +
     (invitations ?? []).filter((i) => i.role === "STAFF").length;
-  const teamFull = teamCount >= ORG_STAFF_LIMIT;
+  const teamFull = teamCount >= org.staffLimit;
 
   const filtered = org.members.filter(
     (m) => !q || `${m.name} ${m.email}`.toLowerCase().includes(q.toLowerCase()),
@@ -116,7 +116,7 @@ export default function OrgMembers() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Members</h1>
           <p className="text-muted-foreground">
-            {org.usedSeats} of {org.seatCount} seats used · {teamCount} of {ORG_STAFF_LIMIT} team users.
+            {org.usedSeats} of {org.seatCount} seats used · {teamCount} of {org.staffLimit} team users.
           </p>
         </div>
         {!staff && <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>

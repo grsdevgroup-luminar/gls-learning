@@ -55,6 +55,8 @@ function makeService({
     },
     $queryRaw: vi.fn().mockResolvedValue([{ orgId: "org_1", courses: 1, publishedCourses: 0, seconds }]),
   } as unknown as PrismaService;
+  // Org-locked course create runs in a transaction on the same client.
+  (prisma as unknown as { $transaction: unknown }).$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(prisma));
   const categories = { ensureForAuthor: vi.fn().mockResolvedValue("Dev"), assertActive: vi.fn() } as unknown as CategoriesService;
   const notifications = {
     notify: vi.fn().mockResolvedValue(undefined),
@@ -87,7 +89,7 @@ describe("organization courses: private and self-published", () => {
 
   it("still enforces the org's minutes limit when publishing", async () => {
     const { service, repo } = makeService({ seconds: 61 * 60 });
-    await expect(service.setStatus(orgAdmin, "c_1", { status: "PUBLISHED" })).rejects.toThrow(/minutes limit/);
+    await expect(service.setStatus(orgAdmin, "c_1", { status: "PUBLISHED" })).rejects.toThrow(/video minutes/);
     expect(repo.setCourseStatusWithInstructorBump).not.toHaveBeenCalled();
   });
 

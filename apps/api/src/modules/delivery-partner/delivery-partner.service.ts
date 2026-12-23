@@ -956,6 +956,10 @@ export class DeliveryPartnerService {
     if (course.status !== "PUBLISHED" || course.archivedAt) {
       throw new BadRequestException("Publish and restore this course before assigning it to a delivery partner");
     }
+    // Org-private courses are seat-gated to their organization only.
+    if (course.ownerOrgId) {
+      throw new BadRequestException("This course belongs to an organization and is private to it");
+    }
     if (await this.repo.findCourseAssignment(input.courseId, partnerId)) {
       throw new BadRequestException("This course is already assigned to this partner");
     }

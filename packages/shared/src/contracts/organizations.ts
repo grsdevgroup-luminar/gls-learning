@@ -7,7 +7,6 @@ export const CreateOrganizationSchema = z.object({
   domain: z.string().optional(),
   adminEmail: z.string().email(),
   adminName: z.string().min(1).max(120).optional(),
-  seatCount: z.number().int().min(1).max(10000),
   /** Set when approving a signup application: marks it approved in the same transaction. */
   applicationId: z.string().optional(),
 });
@@ -17,18 +16,13 @@ export const UpdateOrganizationSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   domain: z.string().optional(),
   logoUrl: z.string().url().optional(),
-  seatCount: z.number().int().min(1).max(10000).optional(),
+  /** Platform-admin only. Seats, course quotas and certificates come from the
+   *  org's plan (Admin → Plans / assign plan), never from this endpoint. */
   status: z.nativeEnum(OrgStatus).optional(),
   /** Only meaningful when `status` is being set to SUSPENDED. */
   suspensionMode: z.nativeEnum(OrgSuspensionMode).optional(),
   /** Required when `suspensionMode` is GRACE_PERIOD. */
   graceDays: z.number().int().min(1).max(90).optional(),
-  /** Platform-admin only: org course authoring switch and quotas. */
-  courseUploadEnabled: z.boolean().optional(),
-  courseLimit: z.number().int().min(0).max(10000).optional(),
-  courseMinutesLimit: z.number().int().min(0).max(1_000_000).optional(),
-  /** Platform-admin only: certificates for courses this org owns use its branding. */
-  customCertificatesEnabled: z.boolean().optional(),
 });
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
 
@@ -245,6 +239,14 @@ export const OrganizationDto = z.object({
   courseLimit: z.number(),
   courseMinutesLimit: z.number(),
   customCertificatesEnabled: z.boolean(),
+  staffLimit: z.number(),
+  storageGbLimit: z.number().nullable(),
+  streamingGbMonthly: z.number().nullable(),
+  uploadMinutesMonthly: z.number().nullable(),
+  /** Current plan; its limits are the ones above. */
+  planId: z.string(),
+  planName: z.string(),
+  planPeriodEnd: z.string().nullable(),
   /** Org-authored course usage — populated by the admin list and GET /organizations/:id. */
   courseUsage: z
     .object({ courses: z.number(), publishedCourses: z.number(), minutes: z.number() })

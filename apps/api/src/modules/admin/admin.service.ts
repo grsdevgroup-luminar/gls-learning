@@ -707,6 +707,9 @@ export class AdminService {
   private async loadRefundableOrder(orderId: string) {
     const order = await this.repo.findOrderWithItems(orderId);
     if (!order) throw new NotFoundException("Order not found");
+    // Subscription orders have no items and must not mint student credit.
+    if (order.purpose === "ORG_SUBSCRIPTION")
+      throw new BadRequestException("Use the organization billing refund for subscription orders");
     if (order.status === "REFUNDED")
       throw new BadRequestException("Order already fully refunded");
     // An unpaid order was never charged — refunding it would mint credit.

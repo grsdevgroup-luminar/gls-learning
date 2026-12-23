@@ -23,7 +23,11 @@ export class AdminAlertsRepository {
 
   findPaidOrdersBetween(start: Date, end: Date) {
     return this.prisma.order.findMany({
-      where: { status: { in: ["PAID", "PARTIALLY_REFUNDED"] }, paidAt: { gte: start, lt: end } },
+      where: {
+        purpose: "COURSE",
+        status: { in: ["PAID", "PARTIALLY_REFUNDED"] },
+        paidAt: { gte: start, lt: end },
+      },
       select: { totalCents: true, refundedCents: true, currency: true },
     });
   }

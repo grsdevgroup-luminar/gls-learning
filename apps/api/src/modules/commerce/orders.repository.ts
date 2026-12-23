@@ -99,6 +99,9 @@ export class OrdersRepository {
     page: number,
     pageSize: number,
   ) {
+    // Learner order history is course purchases only — org plan payments
+    // live on the organization billing page.
+    where = { ...where, purpose: "COURSE" };
     return this.prisma.$transaction([
       this.prisma.order.findMany({
         where,
@@ -116,7 +119,7 @@ export class OrdersRepository {
   aggregatePaidByUser(userId: string) {
     return this.prisma.order.groupBy({
       by: ["currency"],
-      where: { userId, status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
+      where: { userId, purpose: "COURSE", status: { in: ["PAID", "PARTIALLY_REFUNDED"] } },
       _sum: { totalCents: true, refundedCents: true },
       _count: { _all: true },
     });
@@ -184,6 +187,7 @@ export class OrdersRepository {
     return this.prisma.order.findMany({
       where: {
         userId,
+        purpose: "COURSE",
         status: "PENDING",
         items: { some: { courseId: { in: courseIds } } },
       },
