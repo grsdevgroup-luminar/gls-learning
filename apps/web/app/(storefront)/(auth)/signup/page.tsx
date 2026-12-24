@@ -145,7 +145,7 @@ function SignupForm() {
           void (isOrg ? applyOrg() : create());
         }}
       >
-        <Stagger className="space-y-5" gap={0.06}>
+        <Stagger key={isOrg ? 'org' : 'learner'} className="space-y-5" gap={0.06}>
           {isOrg && (
             <FormField label="Organization name" htmlFor="signup-org">
               <AuthInput
@@ -215,7 +215,9 @@ function SignupForm() {
               </p>
             )}
           </FormField>
-          {isOrg && (
+          {isOrg && country && (
+            // Own Stagger: fields mounted after the form's entrance would stay hidden.
+            <Stagger className="space-y-5" gap={0.06}>
             <FormField label="How many learners?" htmlFor="signup-seats">
               <AuthInput
                 icon={Users}
@@ -230,8 +232,6 @@ function SignupForm() {
                 onChange={(e) => { setSeats(e.target.value); setValidationError(null); }}
               />
             </FormField>
-          )}
-          {isOrg && (
             <FormField label={businessNumberLabel(country)} htmlFor="signup-business-number">
               <AuthInput
                 icon={FileBadge}
@@ -242,11 +242,10 @@ function SignupForm() {
                 onChange={(e) => { setBusinessNumber(e.target.value); setValidationError(null); }}
               />
             </FormField>
-          )}
-          {isOrg && (
             <FormField label="Additional information" hint={<span className="whitespace-nowrap">optional · {customFields.length}/10</span>}>
               <CustomFieldsEditor value={customFields} onChange={setCustomFields} />
             </FormField>
+            </Stagger>
           )}
           <FormField label="Verify your email" htmlFor="signup-code">
             <OtpField
