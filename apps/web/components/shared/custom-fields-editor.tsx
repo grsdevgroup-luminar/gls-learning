@@ -39,20 +39,20 @@ export function CustomFieldsEditor({
             onChange={(e) => update(i, "label", e.target.value)}
             placeholder="Field name, e.g. Company"
             maxLength={60}
-            className={cn(authControl, "col-span-2 min-w-0 bg-background/60 px-3.5 sm:col-span-1 dark:bg-input/20")}
+            className={cn(authControl, "order-1 min-w-0 bg-background/60 px-3.5 dark:bg-input/20")}
           />
           <Input
             value={row.value}
             onChange={(e) => update(i, "value", e.target.value)}
             placeholder="Value"
             maxLength={500}
-            className={cn(authControl, "min-w-0 bg-background/60 px-3.5 dark:bg-input/20")}
+            className={cn(authControl, "order-3 col-span-2 min-w-0 bg-background/60 px-3.5 sm:order-2 sm:col-span-1 dark:bg-input/20")}
           />
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-destructive"
+            className="order-2 size-11 shrink-0 rounded-xl text-muted-foreground hover:text-destructive sm:order-3"
             aria-label="Remove field"
             onClick={() => remove(i)}
           >

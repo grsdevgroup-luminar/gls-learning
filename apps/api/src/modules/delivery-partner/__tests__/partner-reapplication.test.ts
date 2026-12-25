@@ -25,6 +25,7 @@ function setup(latest: unknown = old, role = "STUDENT") {
     findPartnerByUserId: vi.fn().mockResolvedValue(null),
     findApplicationById: vi.fn().mockResolvedValue(null),
     findLatestApplicationByUser: vi.fn().mockResolvedValue(latest),
+    findPendingInstructorApplication: vi.fn().mockResolvedValue(null),
     findLatestApprovedApplicationByUser: vi.fn().mockResolvedValue({ country: "BD" }),
     createApplication: vi.fn().mockResolvedValue(created),
     updateApplication: vi.fn().mockResolvedValue({ ...created, status: "APPROVED" }),
@@ -91,5 +92,13 @@ describe("delivery partner reapplication", () => {
     } as never);
     expect(await service.me(user)).toMatchObject({ region: "BD" });
     expect(repo.findLatestApprovedApplicationByUser).toHaveBeenCalledWith(user.id);
+  });
+
+  it("refuses reapplication while an instructor application is pending", async () => {
+    const { service, repo } = setup({ ...old, status: "REJECTED" });
+    vi.mocked(repo.findPendingInstructorApplication).mockResolvedValue({ id: "ia_1" } as never);
+    await expect(service.reapply({ id: "student_1", role: "STUDENT" } as never, {} as never)).rejects.toThrow(
+      "already has an instructor application under review",
+    );
   });
 });

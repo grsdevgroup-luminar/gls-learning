@@ -64,6 +64,15 @@ export class DeliveryPartnerRepository {
   /** Most recent application regardless of status — lets `me()` reflect a
    *  pending or rejected application before any DeliveryPartner row exists (that
    *  row is only created on approval). */
+  /** One open role application per account: a pending instructor
+   *  application blocks reapplying as a delivery partner until reviewed. */
+  findPendingInstructorApplication(userId: string, tx?: Db) {
+    return this.db(tx).instructorApplication.findFirst({
+      where: { userId, status: "PENDING" },
+      select: { id: true },
+    });
+  }
+
   findLatestApplicationByUser(userId: string, tx?: Db) {
     return this.db(tx).deliveryPartnerApplication.findFirst({
       where: { userId },

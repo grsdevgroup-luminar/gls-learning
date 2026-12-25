@@ -45,7 +45,7 @@ function SignupForm() {
   const [validationError, setValidationError] = useState<FormError>(null);
   const [preferenceOpen, setPreferenceOpen] = useState(false);
   // Org signups apply for review; the org admin account is created on approval.
-  const [isOrg, setIsOrg] = useState(false);
+  const [isOrg, setIsOrg] = useState(params.get('type') === 'organization');
   const [orgName, setOrgName] = useState('');
   const [seats, setSeats] = useState('');
   const [businessNumber, setBusinessNumber] = useState('');
@@ -250,6 +250,7 @@ function SignupForm() {
           <FormField label="Verify your email" htmlFor="signup-code">
             <OtpField
               id="signup-code"
+              intent={isOrg ? "organization" : "signup"}
               email={email}
               value={code}
               onChange={(v) => {

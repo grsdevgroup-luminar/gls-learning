@@ -11,10 +11,11 @@ import { cn } from "@/lib/utils";
 
 export const SORT_OPTIONS = [
   { value: "popular", label: "Most popular" },
-  { value: "rating", label: "Highest rated" },
+  // { value: "rating", label: "Highest rated" }, // TEMP-HIDDEN: ratings hidden for now
   { value: "newest", label: "Newest" },
-  { value: "price_low", label: "Price: low to high" },
-  { value: "price_high", label: "Price: high to low" },
+  // TEMP-HIDDEN: prices hidden for now.
+  // { value: "price_low", label: "Price: low to high" },
+  // { value: "price_high", label: "Price: high to low" },
 ] as const;
 
 export function SortSelect({

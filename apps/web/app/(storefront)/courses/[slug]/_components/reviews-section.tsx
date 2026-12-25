@@ -8,13 +8,13 @@ import { useStore } from "@/lib/context/store";
 import { useSession } from "@/lib/api/session";
 import { api } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { RatingBars } from "./rating-bars";
+// import { RatingBars } from "./rating-bars"; // TEMP-HIDDEN: course rating summary hidden for now
 import { ReviewDialog } from "./review-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Stars } from "@/components/shared/stars";
 import { ThumbsUp } from "lucide-react";
-import { compactNumber, initials, relativeDate } from "@/lib/format";
+import { /* compactNumber, */ initials, relativeDate } from "@/lib/format"; // TEMP-HIDDEN: compactNumber
 import { toast } from "sonner";
 
 /** The review list is server-fetched (passed in as `initialReviews`) so it's
@@ -80,12 +80,14 @@ export function ReviewsSection({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h2 className="text-xl font-bold">Student reviews</h2>
+          {/* TEMP-HIDDEN: course rating summary hidden for now.
           <span className="flex items-center gap-1 text-sm">
             <Stars rating={course.ratingAvg} showValue size={15} />
             <span className="text-muted-foreground">
               · {compactNumber(course.reviewCount)} verified ratings
             </span>
           </span>
+          */}
         </div>
         <div id="write-a-review" className="scroll-mt-24">
           {myReview?.status === "PENDING" && (
@@ -102,7 +104,9 @@ export function ReviewsSection({
           )}
         </div>
       </div>
+      {/* TEMP-HIDDEN: course rating summary hidden for now.
       <RatingBars reviews={reviews} rating={course.ratingAvg} completedReviewCount={course.completedReviewCount ?? 0} />
+      */}
       <div className="mt-6 space-y-5">
         {reviews?.slice(0, 6).map((r) => (
           <div key={r.id} className="border-b pb-5 last:border-0">

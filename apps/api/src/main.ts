@@ -50,6 +50,13 @@ async function bootstrap(): Promise<void> {
     /^\/api\/organizations\/[^/]+\/certificate-branding$/,
     (req: Request, res: Response, next: NextFunction) => brandingJsonParser(req, res, next),
   );
+  // Blog posts carry a cover image as a data: URL plus up to 60k characters
+  // of text, over the 100 KB default. Same wrapping as above.
+  const blogJsonParser = json({ limit: "1mb" });
+  app.use(
+    /^\/api\/admin\/blog(\/[^/]+)?$/,
+    (req: Request, res: Response, next: NextFunction) => blogJsonParser(req, res, next),
+  );
   app.enableCors({
     origin: config.get("WEB_ORIGIN", { infer: true }),
     credentials: true,

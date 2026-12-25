@@ -18,7 +18,9 @@ import { ApprovalGate } from "../_components/approval-gate";
 export default function InstructorInPersonPage() {
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim(), 300);
-  const [course, setCourse] = useState<{ id: string; title: string } | null>(null);
+  const [course, setCourse] = useState<{ id: string; title: string } | null>(
+    null,
+  );
   const [emails, setEmails] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -40,29 +42,41 @@ export default function InstructorInPersonPage() {
       }),
     onSuccess: (res) => {
       if (res.issued.length) {
-        toast.success(`${res.issued.length} certificate${res.issued.length === 1 ? "" : "s"} issued`);
+        toast.success(
+          `${res.issued.length} certificate${res.issued.length === 1 ? "" : "s"} issued`,
+        );
         setEmails("");
       }
-      for (const s of res.skipped) toast.warning(s.email, { description: s.reason });
+      for (const s of res.skipped)
+        toast.warning(s.email, { description: s.reason });
     },
     onError: (e) => toast.error(getApiErrorMessage(e)),
   });
 
-  const ready = course && emails.trim() && start && end && price !== "" && Number(price) >= 0;
+  const ready =
+    course &&
+    emails.trim() &&
+    start &&
+    end &&
+    price !== "" &&
+    Number(price) >= 0;
 
   return (
     <ApprovalGate>
-      <div className="max-w-2xl space-y-6 p-6 md:p-8">
+      <div className="max-w-6xl space-y-6 p-6 md:p-8">
         <header>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">In-person training</h1>
-          <p className="text-sm text-muted-foreground">
-            Taught the class in person? Issue certificates here. Learners are notified and can verify their
-            certificate as usual. This does not give them online access to the course.
+          <h1 className="font-heading text-2xl font-bold tracking-tight">
+            In-person training
+          </h1>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Taught the class in person? Issue certificates here. Learners are
+            notified and can verify their certificate as usual. This does not
+            give them online access to the course.
           </p>
         </header>
 
         <form
-          className="space-y-5"
+          className="grid gap-6 lg:grid-cols-2 lg:gap-8"
           onSubmit={(e) => {
             e.preventDefault();
             if (ready) issue.mutate();
@@ -72,13 +86,25 @@ export default function InstructorInPersonPage() {
             <Label htmlFor="course-search">Course</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="course-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" className="pl-9" />
+              <Input
+                id="course-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search courses"
+                className="pl-9"
+              />
             </div>
-            <ul className="max-h-60 divide-y overflow-auto rounded-lg border" role="listbox" aria-label="Courses">
+            <ul
+              className="max-h-60 divide-y overflow-auto rounded-lg border lg:max-h-[22rem]"
+              role="listbox"
+              aria-label="Courses"
+            >
               {courses.isLoading ? (
                 <li className="p-3 text-sm text-muted-foreground">Loading…</li>
               ) : !courses.data?.items.length ? (
-                <li className="p-3 text-sm text-muted-foreground">No courses found.</li>
+                <li className="p-3 text-sm text-muted-foreground">
+                  No courses found.
+                </li>
               ) : (
                 courses.data.items.map((c) => (
                   <li key={c.id}>
@@ -95,33 +121,67 @@ export default function InstructorInPersonPage() {
                 ))
               )}
             </ul>
-            {course && <p className="text-xs text-muted-foreground">Selected: {course.title}</p>}
+            {course && (
+              <p className="text-xs text-muted-foreground">
+                Selected: {course.title}
+              </p>
+            )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor="start">Start date</Label>
-              <Input id="start" type="date" required value={start} onChange={(e) => setStart(e.target.value)} />
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="start">Start date</Label>
+                <Input
+                  id="start"
+                  type="date"
+                  required
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="end">End date</Label>
+                <Input
+                  id="end"
+                  type="date"
+                  required
+                  min={start || undefined}
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="price">Sold price per learner (AUD)</Label>
+                <Input
+                  id="price"
+                  type="number"
+                  required
+                  min={0}
+                  step="0.01"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="end">End date</Label>
-              <Input id="end" type="date" required min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="price">Sold price per learner (AUD)</Label>
-              <Input id="price" type="number" required min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-            </div>
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="emails">Learner emails</Label>
-            <Textarea id="emails" required rows={5} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="One per line. Each learner needs a student account." />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="emails">Learner emails</Label>
+              <Textarea
+                id="emails"
+                required
+                rows={7}
+                value={emails}
+                onChange={(e) => setEmails(e.target.value)}
+                placeholder="One per line. Each learner needs a student account."
+              />
+            </div>
 
-          <Button type="submit" disabled={!ready || issue.isPending}>
-            {issue.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            Issue certificates
-          </Button>
+            <Button type="submit" disabled={!ready || issue.isPending}>
+              {issue.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Issue certificates
+            </Button>
+          </div>
         </form>
       </div>
     </ApprovalGate>

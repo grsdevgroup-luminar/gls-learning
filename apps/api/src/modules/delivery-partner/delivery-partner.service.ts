@@ -1,3 +1,4 @@
+import { pendingApplicationConflict } from "../../common/utils/pending-application";
 import {
   BadRequestException,
   ConflictException,
@@ -229,6 +230,9 @@ export class DeliveryPartnerService {
     const account = await this.repo.findUserByIdOrThrow(user.id);
     if (account.role !== "STUDENT" || await this.repo.findPartnerByUserId(user.id)) {
       throw new ForbiddenException("Only rejected applicants can reapply");
+    }
+    if (await this.repo.findPendingInstructorApplication(user.id)) {
+      throw pendingApplicationConflict("instructor");
     }
 
     let application: DeliveryPartnerApplication;

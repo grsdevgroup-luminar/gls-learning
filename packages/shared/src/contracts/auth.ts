@@ -50,8 +50,10 @@ export const requestOtpSchema = z.object({
   email: emailSchema,
   /** "login" refuses unknown/suspended accounts up front so the user isn't
    *  left waiting for a code that can never work; "signup" sends to any
-   *  address (the register endpoints do their own conflict checks). */
-  intent: z.enum(["login", "signup"]),
+   *  address (the register endpoints do their own conflict checks);
+   *  "organization" refuses an email that already has an account or an
+   *  organization application under review, before any code is sent. */
+  intent: z.enum(["login", "signup", "organization"]),
 });
 export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
 

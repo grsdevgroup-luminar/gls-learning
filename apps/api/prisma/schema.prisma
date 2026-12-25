@@ -1343,6 +1343,9 @@ model PlatformSettings {
   /// Admin notification toggles, keyed by id. Enforced in AdminAlertsService:
   /// event alerts (newEnrollment/newReview) and the daily digest all check these.
   notifications     Json     @default("{}")
+  /// Home page course picks, chosen by admins: { top: courseId[], popular: courseId[] }.
+  /// An empty or missing list falls back to the automatic section.
+  homeCourses       Json     @default("{}")
   updatedAt         DateTime @updatedAt
 }
 
@@ -1874,4 +1877,22 @@ model CartItem {
 
   @@unique([cartId, courseId])
   @@index([courseId])
+}
+
+/// Blog posts written by platform admins (Admin → Blog), shown at /blog.
+model BlogPost {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  summary     String    @default("")
+  /// Plain text; blank lines separate paragraphs.
+  content     String
+  /// Resized data: URL (like course thumbnails) or https URL.
+  coverImage  String?
+  /// null = draft.
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([publishedAt])
 }

@@ -277,6 +277,14 @@ export class AdminRepository {
   }
 
   // ── platform settings ─────────────────────────────────────────────────────
+  findHomeCourseRefs(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.prisma.course.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, title: true, status: true, visibility: true, archivedAt: true },
+    });
+  }
+
   upsertSettings(
     id: string,
     update: Prisma.PlatformSettingsUpdateInput,

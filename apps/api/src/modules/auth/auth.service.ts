@@ -26,6 +26,8 @@ import { UsersService } from "../users/users.service";
 import { TokenService } from "./token.service";
 import { OTP_RESEND_COOLDOWN_SECONDS, OTP_TTL_MINUTES, OtpService } from "./otp.service";
 import { AuthRepository } from "./auth.repository";
+import { OrgApplicationLinks } from "../organizations/org-application-links";
+import { learnerAccountConflict, pendingApplicationConflict } from "../../common/utils/pending-application";
 import { EmailService } from "../email/email.service";
 import { InstructorService } from "../instructor/instructor.service";
 import { DeliveryPartnerService } from "../delivery-partner/delivery-partner.service";
@@ -59,6 +61,7 @@ export class AuthService {
     private readonly deliveryPartners: DeliveryPartnerService,
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
     private readonly notifications: NotificationsService,
+    private readonly applicationLinks: OrgApplicationLinks,
   ) {}
 
   /** Emails a one-time code. For "login" an unknown address is refused
@@ -69,6 +72,17 @@ export class AuthService {
     if (input.intent === "login") {
       if (!user) throw new NotFoundException("No account exists with this email");
       if (user.suspendedAt) throw new ForbiddenException(SUSPENDED);
+    }
+    if (input.intent === "organization") await this.assertCanApplyForOrganization(email, !!user);
+    if (input.intent === "signup") {
+      await this.assertNoPendingApplication(email);
+      // An existing account can't sign up again or apply for a role, except
+      // a rejected instructor applicant reapplying through the teach form.
+      if (user && !(user.role === "STUDENT" && (await this.repo.canReapplyAsInstructor(user.id)))) {
+        throw user.role === "STUDENT"
+          ? learnerAccountConflict()
+          : new ConflictException("This email already has a GRS Learning account. Log in instead.");
+      }
     }
     const { id, code } = await this.otp.issue(email);
     await this.email.sendLoginCode(email, user?.name ?? null, code, id, OTP_TTL_MINUTES);
@@ -89,6 +103,7 @@ export class AuthService {
     phone?: string;
   }) {
     const email = normalizeEmail(input.email);
+    await this.assertNoPendingApplication(email);
     if (await this.users.findByEmail(email)) throw new ConflictException("Email already registered");
     await this.consumeOtpOrThrow(email, input.code);
     return this.users.create({
@@ -130,11 +145,10 @@ export class AuthService {
     const existing = await this.users.findByEmail(email);
     if (!existing) return this.createStudentAccount(input);
     if (existing.role !== "STUDENT") throw new ConflictException("Email already registered");
+    await this.assertNoPendingApplication(email);
+    if (!(await this.repo.canReapplyAsInstructor(existing.id))) throw learnerAccountConflict();
     await this.consumeOtpOrThrow(email, input.code);
     if (existing.suspendedAt) throw new ForbiddenException(SUSPENDED);
-    if (await this.users.hasPendingRoleApplication(existing.id)) {
-      throw new BadRequestException("You already have a pending application");
-    }
     if (!existing.emailVerified) await this.repo.markEmailVerified(existing.id);
     return existing;
   }
@@ -177,12 +191,9 @@ export class AuthService {
    *  code still proves inbox ownership so nobody applies under another's email. */
   async registerOrganization(input: OrganizationSignupInput): Promise<{ ok: true }> {
     const email = normalizeEmail(input.email);
-    if (await this.users.findByEmail(email)) throw new ConflictException("Email already registered");
-    if (await this.repo.findPendingOrganizationApplication(email)) {
-      throw new ConflictException("An application for this email is already under review");
-    }
+    await this.assertCanApplyForOrganization(email, !!(await this.users.findByEmail(email)));
     await this.consumeOtpOrThrow(email, input.code);
-    await this.repo.createOrganizationApplication({ ...input, email });
+    const application = await this.repo.createOrganizationApplication({ ...input, email });
     void this.notifications
       .notifyAdmins({
         event: "ORG_APPLICATION_SUBMITTED",
@@ -196,10 +207,37 @@ export class AuthService {
         "ORG_APPLICATION_RECEIVED", email, input.name,
         "We've received your organization application",
         `Thanks for registering ${input.orgName}. We'll review it and email you as soon as it's approved.`,
-        "/",
+        this.applicationLinks.statusPath(application.id),
       )
       .catch(() => {});
     return { ok: true };
+  }
+
+  /** One application at a time per email, same as instructor and delivery
+   *  partner applications: while one is PENDING the applicant can't apply
+   *  again; once an admin rejects it they may start a new one. An approved
+   *  application has an account, which the first check catches. */
+  private async assertCanApplyForOrganization(email: string, hasAccount: boolean): Promise<void> {
+    const pending = await this.repo.findPendingOrganizationApplication(email);
+    if (pending) {
+      throw new ConflictException(
+        `Your application for ${pending.orgName} is already under review. We'll email you as soon as it has been reviewed.`,
+      );
+    }
+    await this.assertNoPendingApplication(email);
+    if (hasAccount) {
+      throw new ConflictException(
+        "This email already has a GRS Learning account. Use a different email to register your organization.",
+      );
+    }
+  }
+
+  /** Learner, instructor and delivery partner sign-up are all refused while
+   *  this email has any role application under review — and a learner account
+   *  created now would also block approval of a pending organization. */
+  private async assertNoPendingApplication(email: string): Promise<void> {
+    const kind = await this.repo.findPendingApplicationKind(email);
+    if (kind) throw pendingApplicationConflict(kind);
   }
 
   async login(input: LoginInput, meta: SessionMeta) {

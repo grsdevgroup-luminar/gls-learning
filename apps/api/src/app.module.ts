@@ -32,6 +32,7 @@ import { OrgBillingModule } from "./modules/billing/org-billing.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { CreditsModule } from "./modules/credits/credits.module";
 import { JobsModule } from "./modules/jobs/jobs.module";
+import { BlogModule } from "./modules/blog/blog.module";
 import { HealthController } from "./modules/health/health.controller";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
@@ -91,6 +92,7 @@ import { RequestLoggingMiddleware } from "./logging/request-logging.middleware";
     NotificationsModule,
     CreditsModule,
     JobsModule,
+    BlogModule,
   ],
   controllers: [HealthController],
   providers: [

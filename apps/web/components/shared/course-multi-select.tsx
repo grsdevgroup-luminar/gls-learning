@@ -31,10 +31,13 @@ export function CourseMultiSelect({
   selectedIds,
   onChange,
   disabled,
+  publicOnly = false,
 }: {
   selectedIds: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
+  /** Only list public courses (hide organization-private ones). */
+  publicOnly?: boolean;
 }) {
   const [qInput, setQInput] = useState("");
   const [category, setCategory] = useState(ALL_CATEGORIES);
@@ -47,10 +50,11 @@ export function CourseMultiSelect({
 
   const { data: categories = [] } = useCategories();
   const { data: coursePage, isLoading } = useQuery({
-    queryKey: ["admin", "courses", "campaign-scope", { q, category, page }],
+    queryKey: ["admin", "courses", "campaign-scope", { q, category, page, publicOnly }],
     queryFn: () =>
       adminApi.courses({
         status: "PUBLISHED",
+        visibility: publicOnly ? "PUBLIC" : undefined,
         q: q || undefined,
         category: category === ALL_CATEGORIES ? undefined : category,
         page,
@@ -79,7 +83,7 @@ export function CourseMultiSelect({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -91,7 +95,7 @@ export function CourseMultiSelect({
           />
         </div>
         <Select value={category} onValueChange={(v) => v && setCategory(v)}>
-          <SelectTrigger className="h-8 w-44 shrink-0" disabled={disabled}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 w-full shrink-0 sm:w-44" disabled={disabled}><SelectValue /></SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
             <SelectItem value={ALL_CATEGORIES}>All categories</SelectItem>
             {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
