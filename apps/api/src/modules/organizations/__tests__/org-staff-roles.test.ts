@@ -45,6 +45,7 @@ function makeService(repo: Partial<OrganizationsRepository>) {
     { record: vi.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { service, repo: fullRepo };
 }

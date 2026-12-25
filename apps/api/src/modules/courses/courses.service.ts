@@ -5,8 +5,10 @@ import {
   type CourseDetailDto,
   type CourseListQuery,
   type CourseSummaryDto,
+  type HomeCoursesDto,
   type Paginated,
   LEARNING_CATEGORIES,
+  parseHomeCourses,
   compactCourseSearchQuery,
 } from "@grslearning/shared";
 import { toCourseDetail, toCourseSummary } from "./course.mapper";
@@ -184,6 +186,27 @@ export class CoursesService {
       Math.min(Math.max(limit, 1), 24),
     );
     return rows.map(toCourseSummary);
+  }
+
+  /**
+   * Admin-picked home page courses, in the chosen order. Picks that are no
+   * longer published and public are skipped; a section with no usable picks
+   * returns null so the home page falls back to its automatic list.
+   */
+  async homeCourses(): Promise<HomeCoursesDto> {
+    const picks = parseHomeCourses((await this.repo.findHomeCoursePicks())?.homeCourses);
+    const ids = [...new Set([...picks.top, ...picks.popular])];
+    if (ids.length === 0) return { top: null, popular: null };
+    const rows = await this.repo.findPublicCourseSummariesByIds(ids);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const section = (list: string[]) => {
+      const courses = list.flatMap((id) => {
+        const row = byId.get(id);
+        return row ? [toCourseSummary(row)] : [];
+      });
+      return courses.length > 0 ? courses : null;
+    };
+    return { top: section(picks.top), popular: section(picks.popular) };
   }
 
   async bestsellers(limit = 4): Promise<CourseSummaryDto[]> {

@@ -1,3 +1,4 @@
+import { OrgApplicationLinks } from "./org-application-links";
 import { forwardRef, Module } from "@nestjs/common";
 import { AdminModule } from "../admin/admin.module";
 import { OrganizationsController } from "./organizations.controller";
@@ -14,7 +15,7 @@ import { CoursesModule } from "../courses/courses.module";
   // that cycle.
   imports: [forwardRef(() => AdminModule), StorageModule, CoursesModule],
   controllers: [OrganizationsController],
-  providers: [OrganizationsService, OrganizationsRepository, OrgCertificateBrandingService],
+  providers: [OrganizationsService, OrganizationsRepository, OrgCertificateBrandingService, OrgApplicationLinks],
   exports: [OrganizationsService],
 })
 export class OrganizationsModule {}

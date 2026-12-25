@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { Db } from "../../common/types";
+import type { PendingApplicationKind } from "../../common/utils/pending-application";
 
 @Injectable()
 export class AuthRepository {
@@ -12,7 +13,34 @@ export class AuthRepository {
   }
 
   findPendingOrganizationApplication(email: string) {
-    return this.prisma.organizationApplication.findFirst({ where: { email, status: "PENDING" }, select: { id: true } });
+    return this.prisma.organizationApplication.findFirst({ where: { email, status: "PENDING" }, select: { id: true, orgName: true } });
+  }
+
+  /** The role application (if any) this email has under review. One open
+   *  application per email across organization, instructor and delivery
+   *  partner, until an admin rejects it. */
+  async findPendingApplicationKind(email: string): Promise<PendingApplicationKind | null> {
+    const where = { email: { equals: email, mode: "insensitive" as const }, status: "PENDING" as const };
+    const [org, instructor, partner] = await Promise.all([
+      this.prisma.organizationApplication.findFirst({ where, select: { id: true } }),
+      this.prisma.instructorApplication.findFirst({ where, select: { id: true } }),
+      this.prisma.deliveryPartnerApplication.findFirst({ where, select: { id: true } }),
+    ]);
+    if (org) return "organization";
+    if (instructor) return "instructor";
+    if (partner) return "delivery partner";
+    return null;
+  }
+
+  /** True when this account's latest instructor application was rejected —
+   *  the only case where an existing learner account may apply (to teach). */
+  async canReapplyAsInstructor(userId: string): Promise<boolean> {
+    const latest = await this.prisma.instructorApplication.findFirst({
+      where: { userId },
+      orderBy: { appliedAt: "desc" },
+      select: { status: true },
+    });
+    return latest?.status === "REJECTED";
   }
 
   createOrganizationApplication(data: { orgName: string; name: string; email: string; country: string; seatCount: number; businessNumber: string; customFields: { label: string; value: string }[] }) {

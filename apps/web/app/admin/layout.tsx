@@ -38,6 +38,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/plans", label: "Plans", icon: "Receipt", searchKeywords: ["subscriptions", "billing", "org plans"] },
     { href: "/admin/reviews", label: "Reviews", icon: "Star", searchKeywords: ["review moderation", "review management", "ratings", "feedback", "approval"] },
     { href: "/admin/marketing", label: "Automation", icon: "Megaphone", searchKeywords: ["marketing", "notifications", "campaigns", "rules"] },
+    { href: "/admin/blog", label: "Blog", icon: "Newspaper", searchKeywords: ["posts", "articles", "news", "footer blog"] },
     { href: "/admin/email-templates", label: "Email Templates", icon: "Mail", searchKeywords: ["mail", "notifications", "subject", "templates", "copy"] },
     { href: "/admin/settings", label: "Settings", icon: "Settings", searchKeywords: ["configuration", "preferences", "system"] },
   ];

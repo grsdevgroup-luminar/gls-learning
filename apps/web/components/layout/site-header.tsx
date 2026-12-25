@@ -158,15 +158,9 @@ export function SiteHeader() {
               Courses
             </Button>
           )}
-          {!isLoading && (!isAuthed || role === "INSTRUCTOR") && (
-            <Button
-              render={
-                <Link href={role === "INSTRUCTOR" ? "/instructor" : "/teach"} />
-              }
-              variant="ghost"
-              size="sm"
-            >
-              {role === "INSTRUCTOR" ? "Instructor" : "Teach"}
+          {!isLoading && role === "INSTRUCTOR" && (
+            <Button render={<Link href="/instructor" />} variant="ghost" size="sm">
+              Instructor
             </Button>
           )}
         </nav>

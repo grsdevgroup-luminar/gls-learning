@@ -13,6 +13,7 @@ import { OtpService } from "./otp.service";
 import { AuthRepository } from "./auth.repository";
 import { AvatarFilePipe } from "./pipes/avatar-file.pipe";
 import { EnvAdminBootstrap } from "./env-admin.bootstrap";
+import { OrgApplicationLinks } from "../organizations/org-application-links";
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { EnvAdminBootstrap } from "./env-admin.bootstrap";
     AuthRepository,
     AvatarFilePipe,
     EnvAdminBootstrap,
+    OrgApplicationLinks,
   ],
   exports: [AuthService, TokenService],
 })

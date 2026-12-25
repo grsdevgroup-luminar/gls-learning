@@ -141,3 +141,30 @@ describe("admin instructor CV actions", () => {
     expect(storage.getBuffer).not.toHaveBeenCalled();
   });
 });
+
+describe("applying to teach while another role application is pending", () => {
+  it("refuses when a delivery partner application is under review", async () => {
+    const { service, repo } = setup();
+    Object.assign(repo, {
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: user.id, name: "Learner", email: user.email }),
+      findPendingApplication: vi.fn().mockResolvedValue(null),
+      findPendingDeliveryPartnerApplication: vi.fn().mockResolvedValue({ id: "dpa_1" }),
+    });
+    await expect(
+      service.apply(user as never, { headline: "Trainer", expertise: "Sales", bio: "Ten years of sales training." } as never),
+    ).rejects.toThrow("already has a delivery partner application under review");
+  });
+
+  it("refuses a learner account that never applied to teach", async () => {
+    const { service, repo } = setup();
+    Object.assign(repo, {
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: user.id, name: "Learner", email: user.email }),
+      findPendingApplication: vi.fn().mockResolvedValue(null),
+      findPendingDeliveryPartnerApplication: vi.fn().mockResolvedValue(null),
+      findLatestApplicationByUser: vi.fn().mockResolvedValue(null),
+    });
+    await expect(
+      service.apply(user as never, { headline: "Trainer", expertise: "Sales", bio: "Ten years of sales training." } as never),
+    ).rejects.toThrow("already registered as a learner account");
+  });
+});

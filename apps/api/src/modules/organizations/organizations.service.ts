@@ -1,3 +1,4 @@
+import { OrgApplicationLinks } from "./org-application-links";
 import {
   BadRequestException,
   ConflictException,
@@ -19,6 +20,7 @@ import type {
   InviteOrgMemberInput,
   OrganizationDto,
   OrganizationApplicationDto,
+  OrganizationApplicationStatusDto,
   UpdateOrganizationInput,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
@@ -60,6 +62,7 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
     private readonly courses: CoursesService,
+    private readonly applicationLinks: OrgApplicationLinks,
   ) {}
 
   private toDto(o: OrgRow): OrganizationDto {
@@ -242,6 +245,27 @@ export class OrganizationsService {
     return { ...this.toDto(org), welcomeEmailSent };
   }
 
+  /** Public, read-only: the applicant's own status page. A wrong key and an
+   *  unknown id give the same 404 so links can't be probed. */
+  async applicationStatus(id: string, key: unknown): Promise<OrganizationApplicationStatusDto> {
+    if (!this.applicationLinks.verify(id, key)) throw new NotFoundException("Application not found");
+    const app = await this.repo.findOrganizationApplication(id);
+    if (!app) throw new NotFoundException("Application not found");
+    return {
+      orgName: app.orgName,
+      name: app.name,
+      email: app.email,
+      country: app.country,
+      seatCount: app.seatCount,
+      businessNumber: app.businessNumber,
+      customFields: parsePartnerCustomFields(app.customFields),
+      appliedAt: app.appliedAt.toISOString(),
+      status: app.status,
+      reviewedAt: app.reviewedAt?.toISOString() ?? null,
+      note: app.status === "REJECTED" ? app.note : null,
+    };
+  }
+
   async listApplications(): Promise<OrganizationApplicationDto[]> {
     const rows = await this.repo.findPendingOrganizationApplications();
     return rows.map((r) => ({ ...r, customFields: parsePartnerCustomFields(r.customFields), appliedAt: r.appliedAt.toISOString() }));
@@ -258,7 +282,7 @@ export class OrganizationsService {
         "ORG_APPLICATION_REJECTED", app.email, app.name,
         "Organization application update",
         `Your application for ${app.orgName} was not approved. Reason: ${note}`,
-        "/",
+        this.applicationLinks.statusPath(app.id),
       )
       .catch(() => {});
     return { ok: true };

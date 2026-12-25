@@ -9,7 +9,7 @@ import { orgApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -38,7 +38,7 @@ export function ApplicationsPanel({ onReview }: { onReview: (app: OrganizationAp
 
   return (
     <Card>
-      <CardContent className="space-y-3 pt-6">
+      <CardContent className="space-y-3">
         <h2 className="font-semibold">Pending applications ({apps.length})</h2>
         <ul className="divide-y">
           {apps.map((a) => (
@@ -78,7 +78,15 @@ export function ApplicationsPanel({ onReview }: { onReview: (app: OrganizationAp
           </DialogHeader>
           <div className="space-y-1">
             <Label htmlFor="reject-note">Reason (emailed to the applicant)</Label>
-            <Input id="reject-note" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+            <Textarea
+              id="reject-note"
+              rows={3}
+              value={note}
+              maxLength={1000}
+              placeholder="e.g. We couldn't verify the business registration number."
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <p className="text-right text-xs text-muted-foreground">{note.length.toLocaleString()} / 1,000</p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setRejecting(null)}>Cancel</Button>

@@ -1,3 +1,4 @@
+import { learnerAccountConflict, pendingApplicationConflict } from "../../common/utils/pending-application";
 import {
   BadRequestException,
   ForbiddenException,
@@ -123,6 +124,12 @@ export class InstructorService {
     const pending = await this.repo.findPendingApplication(user.id);
     if (pending)
       throw new BadRequestException("You already have a pending application");
+    if (await this.repo.findPendingDeliveryPartnerApplication(user.id))
+      throw pendingApplicationConflict("delivery partner");
+    // Learner accounts can't become instructors; only an applicant whose
+    // instructor application was rejected may reapply from their account.
+    const latest = await this.repo.findLatestApplicationByUser(user.id);
+    if (latest?.status !== "REJECTED") throw learnerAccountConflict();
 
     // The CV was uploaded in a separate multipart request before this JSON
     // body was submitted — the client only carries the key forward, so make

@@ -156,7 +156,7 @@ describe("AuthService passwordless flows", () => {
       hasPendingRoleApplication: vi.fn().mockResolvedValue(false),
     };
     otp = { issue: vi.fn().mockResolvedValue({ id: "otp_1", code: "123456" }), verify: vi.fn().mockResolvedValue(true) };
-    repo = { markEmailVerified: vi.fn().mockResolvedValue(undefined) };
+    repo = { markEmailVerified: vi.fn().mockResolvedValue(undefined), findPendingApplicationKind: vi.fn().mockResolvedValue(null), canReapplyAsInstructor: vi.fn().mockResolvedValue(true) };
     email = {
       sendLoginCode: vi.fn().mockResolvedValue(undefined),
       sendWelcome: vi.fn().mockResolvedValue(undefined),
@@ -247,7 +247,15 @@ describe("AuthService passwordless flows", () => {
   describe("registerInstructor resuming an existing account", () => {
     const input = { name: "Ann", email: "a@b.co", code: "123456", country: "US", phone: "+15555550100" } as never;
 
-    it("lets an existing student apply once the code proves inbox ownership", async () => {
+    it("refuses a learner account that never applied to teach, before spending the code", async () => {
+      users.findByEmail!.mockResolvedValue(student);
+      repo.canReapplyAsInstructor!.mockResolvedValue(false);
+      await expect(service.registerInstructor(input, meta)).rejects.toThrow("already registered as a learner account");
+      expect(otp.verify).not.toHaveBeenCalled();
+      expect(instructor.createSignupApplication).not.toHaveBeenCalled();
+    });
+
+    it("lets a rejected instructor applicant reapply once the code proves inbox ownership", async () => {
       users.findByEmail!.mockResolvedValue(student);
       await service.registerInstructor(input, meta);
       expect(otp.verify).toHaveBeenCalledWith("a@b.co", "123456");

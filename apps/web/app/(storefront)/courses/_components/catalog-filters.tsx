@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Search } from "lucide-react";
 import { CourseLevel, MIN_COURSE_SEARCH_LENGTH } from "@grslearning/shared";
-import { levelLabel } from "@/lib/format";
+// import { levelLabel } from "@/lib/format"; // TEMP-HIDDEN: Level filter hidden for now
 
 export const LEVELS: CourseLevel[] = [
   CourseLevel.BEGINNER,
@@ -27,12 +27,13 @@ export function CatalogFilters({
   onQChange,
   cats,
   onCatsChange,
-  lvl,
-  onLvlChange,
-  price,
-  onPriceChange,
-  minRating,
-  onMinRatingChange,
+  // TEMP-HIDDEN: the Level, Price and Rating filters are hidden for now.
+  // lvl,
+  // onLvlChange,
+  // price,
+  // onPriceChange,
+  // minRating,
+  // onMinRatingChange,
 }: {
   categories: string[];
   q: string;
@@ -68,6 +69,7 @@ export function CatalogFilters({
         ))}
       </FilterGroup>
 
+      {/* TEMP-HIDDEN: Level, Price and Rating filters hidden for now.
       <FilterGroup title="Level">
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={lvl === null} onCheckedChange={() => onLvlChange(null)} />
@@ -117,6 +119,7 @@ export function CatalogFilters({
           Clear rating
         </button>
       </FilterGroup>
+      */}
     </div>
   );
 }

@@ -158,6 +158,7 @@ export function OtpField({
   onChange,
   onError,
   invalid,
+  intent = "signup",
 }: {
   id: string;
   email: string;
@@ -165,8 +166,11 @@ export function OtpField({
   onChange: (code: string) => void;
   onError: (message: string) => void;
   invalid?: boolean;
+  /** "organization" makes the API refuse an email with an account or an
+   *  application under review before it sends a code. */
+  intent?: RequestOtpInput["intent"];
 }) {
-  const otp = useOtpSender("signup");
+  const otp = useOtpSender(intent);
   const sent = !!email && otp.sentTo === email;
   return (
     <div className="space-y-1.5">

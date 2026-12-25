@@ -333,6 +333,22 @@ export const RejectOrganizationApplicationSchema = z.object({
 });
 export type RejectOrganizationApplicationInput = z.infer<typeof RejectOrganizationApplicationSchema>;
 
+/** What the applicant sees on their private status page (signed link from
+ *  the "received" and "rejected" emails). `note` is only the rejection reason. */
+export interface OrganizationApplicationStatusDto {
+  orgName: string;
+  name: string;
+  email: string;
+  country: string;
+  seatCount: number;
+  businessNumber: string;
+  customFields: PartnerCustomField[];
+  appliedAt: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewedAt: string | null;
+  note: string | null;
+}
+
 export interface OrganizationApplicationDto {
   id: string;
   orgName: string;

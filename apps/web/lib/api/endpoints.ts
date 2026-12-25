@@ -23,6 +23,11 @@ import type {
   CourseDetailDto,
   CourseResourceDto,
   CourseSummaryDto,
+  HomeCoursesDto,
+  BlogPostDto,
+  BlogPostInput,
+  BlogPostSummaryDto,
+  UpdateBlogPostInput,
   CreateCommentInput,
   CreateReviewInput,
   EmailTemplateDto,
@@ -216,6 +221,18 @@ export const api = {
   courses: (params: Record<string, string | string[] | number | undefined> = {}) =>
     apiFetch<Paginated<CourseSummaryDto>>(`/courses${qs(params)}`),
   bestsellers: () => apiFetch<CourseSummaryDto[]>("/courses/bestsellers"),
+  /** Admin-picked home page courses; a null section means "automatic". */
+  homeCourses: () => apiFetch<HomeCoursesDto>("/courses/home"),
+  blogPosts: (page = 1, pageSize = 12) =>
+    apiFetch<Paginated<BlogPostSummaryDto>>(`/blog?page=${page}&pageSize=${pageSize}`),
+  adminBlogPosts: () => apiFetch<BlogPostSummaryDto[]>("/admin/blog"),
+  adminBlogPost: (id: string) => apiFetch<BlogPostDto>(`/admin/blog/${id}`),
+  adminCreateBlogPost: (body: BlogPostInput) =>
+    apiFetch<BlogPostDto>("/admin/blog", { method: "POST", body }),
+  adminUpdateBlogPost: (id: string, body: UpdateBlogPostInput) =>
+    apiFetch<BlogPostDto>(`/admin/blog/${id}`, { method: "PATCH", body }),
+  adminDeleteBlogPost: (id: string) =>
+    apiFetch<{ ok: true }>(`/admin/blog/${id}`, { method: "DELETE" }),
   course: (slug: string) => apiFetch<CourseDetailDto>(`/courses/${slug}`),
   learningCourse: (courseId: string) =>
     apiFetch<CourseDetailDto>(`/me/courses/${courseId}/learning`),
