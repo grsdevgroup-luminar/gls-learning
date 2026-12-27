@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import type { AuthUserDto, OrganizationDto } from "@grslearning/shared";
+import type { AuthUserDto, MyOrganizationDto } from "@grslearning/shared";
 import { PortalShell, type NavItem } from "@/components/shared/portal-shell";
 import { serverApiOptional } from "@/lib/api/server";
 import { initials } from "@/lib/format";
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default async function StudentLayout({ children }: { children: React.ReactNode }) {
   const [user, orgs] = await Promise.all([
     serverApiOptional<AuthUserDto>("/auth/me"),
-    serverApiOptional<OrganizationDto[]>("/me/organizations"),
+    serverApiOptional<MyOrganizationDto[]>("/me/organizations"),
   ]);
   // A pending delivery-partner application keeps `role: STUDENT` (see
   // DELIVERY_PARTNER_MEMBER_FLOW_PLAN.md §2.1), so it would otherwise pass

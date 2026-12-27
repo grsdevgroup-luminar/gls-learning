@@ -24,6 +24,9 @@ export const UpdateOrganizationSchema = z.object({
   suspensionMode: z.nativeEnum(OrgSuspensionMode).optional(),
   /** Required when `suspensionMode` is GRACE_PERIOD. */
   graceDays: z.number().int().min(1).max(90).optional(),
+  /** Platform-admin only: seats the org asked for (drives its upgrade prompt).
+   *  null clears it. */
+  requestedSeats: z.number().int().min(1).max(100000).nullable().optional(),
 });
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationSchema>;
 
@@ -171,8 +174,6 @@ export type OrgCertificateBrandingInput = z.infer<typeof OrgCertificateBrandingS
 
 /** GET /organizations/:id/certificate-branding */
 export interface OrgCertificateBrandingStateDto {
-  /** Switched on by GRS Learning; editing is refused while off. */
-  enabled: boolean;
   /** Current (newest) version, or null if never saved. */
   current: (OrgCertificateBrandingInput & { id: string; createdAt: string }) | null;
 }
@@ -239,7 +240,6 @@ export const OrganizationDto = z.object({
   courseUploadEnabled: z.boolean(),
   courseLimit: z.number(),
   courseMinutesLimit: z.number(),
-  customCertificatesEnabled: z.boolean(),
   staffLimit: z.number(),
   storageGbLimit: z.number().nullable(),
   streamingGbMonthly: z.number().nullable(),
@@ -247,13 +247,32 @@ export const OrganizationDto = z.object({
   /** Current plan; its limits are the ones above. */
   planId: z.string(),
   planName: z.string(),
+  /** True while the org is on the Free plan (shown as "Free trial"). */
+  planIsFree: z.boolean(),
   planPeriodEnd: z.string().nullable(),
+  /** Seats the org asked for when it applied; null when unknown. */
+  requestedSeats: z.number().nullable(),
+  /** Set while the owner's custom plan request is open. */
+  customPlanRequestedAt: z.string().nullable(),
+  customPlanRequestNote: z.string().nullable(),
   /** Org-authored course usage — populated by the admin list and GET /organizations/:id. */
   courseUsage: z
     .object({ courses: z.number(), publishedCourses: z.number(), minutes: z.number() })
     .optional(),
 });
 export type OrganizationDto = z.infer<typeof OrganizationDto>;
+
+/** What any member (including ordinary learners) may see of their own org:
+ *  GET /me/organizations and claiming an invite. No other members, emails or
+ *  plan details. */
+export const MyOrganizationDto = OrganizationDto.pick({
+  id: true,
+  slug: true,
+  name: true,
+  accessLocked: true,
+  assignedCourseCount: true,
+});
+export type MyOrganizationDto = z.infer<typeof MyOrganizationDto>;
 
 /** Returned only by POST /organizations. The admin signs in with an emailed
  *  one-time code, so there are no credentials to hand over — only whether the

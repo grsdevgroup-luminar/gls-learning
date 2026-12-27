@@ -8,6 +8,7 @@ import { PaymentGateway as PaymentGatewayName } from "@prisma/client";
 import type { Env } from "../../../../config/env";
 import type {
   PaymentGateway,
+  PaymentReversal,
   PaymentUrls,
   PendingPaymentResolution,
   StartPaymentResult,
@@ -26,8 +27,14 @@ export type PaypalWebhookBody = {
     custom_id?: string;
     amount?: { currency_code?: string; value?: string };
     purchase_units?: { custom_id?: string }[];
+    links?: { rel?: string; href?: string }[];
+    seller_payable_breakdown?: { total_refunded_amount?: PaypalMoney };
+    disputed_transactions?: { seller_transaction_id?: string }[];
+    dispute_outcome?: { outcome_code?: string; amount_refunded?: PaypalMoney };
   };
 };
+
+type PaypalMoney = { currency_code?: string; value?: string };
 
 /** Orders v2 GET/capture response — only the fields we act on. */
 type PaypalOrderResponse = {
@@ -324,6 +331,41 @@ export class PaypalGateway implements PaymentGateway {
         amountCents: toCents(r.amount?.value),
         currency: r.amount?.currency_code ?? "",
       };
-    return { eventId };
+    const reversal = paypalReversal(type, r);
+    return reversal ? { eventId, reversal } : { eventId };
   }
+}
+
+/** Dispute results that leave the money with us. */
+const DISPUTE_KEPT = ["RESOLVED_SELLER_FAVOUR", "CANCELED_BY_BUYER", "RESOLVED_WITH_PAYOUT"];
+
+/** Reads refund/dispute events. PayPal doesn't document these webhook bodies
+ *  precisely, so an amount that isn't clearly stated is reported as unknown
+ *  (an admin reviews it) rather than assumed to be the whole payment. */
+export function paypalReversal(type: string, r: PaypalWebhookBody["resource"]): PaymentReversal | null {
+  const money = (m?: PaypalMoney) => {
+    const cents = m?.value === undefined ? NaN : toCents(m.value);
+    return { amountCents: cents >= 0 ? cents : null, currency: m?.currency_code ?? "" };
+  };
+  if (type === "PAYMENT.CAPTURE.REFUNDED" || type === "PAYMENT.CAPTURE.REVERSED") {
+    // A refund links "up" to the capture it returns; that id is our payment id.
+    const captureId = r?.links?.map((l) => l.href?.match(/\/payments\/captures\/([^/?]+)$/)?.[1]).find((id) => id && id !== r.id);
+    // Without that link the resource is the capture itself, whose `amount` is
+    // what was paid, not what was returned.
+    const returned = captureId ? r?.seller_payable_breakdown?.total_refunded_amount ?? r?.amount : r?.status === "REFUNDED" ? r.amount : undefined;
+    const id = captureId ?? r?.id;
+    return { kind: "REFUND", paymentIds: id ? [id] : [], ...money(returned) };
+  }
+  if (type === "CUSTOMER.DISPUTE.CREATED" || type === "CUSTOMER.DISPUTE.RESOLVED") {
+    const paymentIds = (r?.disputed_transactions ?? []).map((t) => t.seller_transaction_id).filter((id): id is string => !!id);
+    const outcome = r?.dispute_outcome;
+    if (type === "CUSTOMER.DISPUTE.CREATED") return { kind: "DISPUTE_OPENED", paymentIds, ...money() };
+    if (DISPUTE_KEPT.includes(outcome?.outcome_code ?? "")) return null;
+    return {
+      kind: outcome?.outcome_code === "RESOLVED_BUYER_FAVOUR" ? "DISPUTE_LOST" : "DISPUTE_UNCLEAR",
+      paymentIds,
+      ...money(outcome?.amount_refunded),
+    };
+  }
+  return null;
 }

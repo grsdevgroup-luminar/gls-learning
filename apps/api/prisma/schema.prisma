@@ -312,6 +312,8 @@ enum NotificationEvent {
   ORG_PLAN_EXPIRING
   ORG_PLAN_EXPIRED
   ORG_USAGE_LIMIT
+  ORG_CUSTOM_PLAN_REQUESTED
+  ORG_CUSTOM_PLAN_READY
 }
 
 // ─── Identity & roles ─────────────────────────────────────────────────────────
@@ -1092,6 +1094,9 @@ model Order {
   orgPlanId    String?
   orgPlan      OrgPlan?         @relation(fields: [orgPlanId], references: [id], onDelete: Restrict)
   planInterval BillingInterval?
+  /// Part of this payment carried into the org's current plan when it switched
+  /// plans. Null = never carried; 0 = used up or replaced since.
+  planCarriedCents Int?
 
   /// Set when the buyer checked out with a delivery-partner campaign code —
   /// the sole attribution path (there is no non-campaign referral). Denormalized
@@ -1612,8 +1617,7 @@ model Organization {
   courseLimit               Int                @default(0)
   /// Max total lesson minutes across the org's owned courses.
   courseMinutesLimit        Int                @default(0)
-  /// Platform-admin controlled: certificates for courses this org owns carry
-  /// the org's own branding (OrgCertificateBranding) instead of GRS's.
+  /// Unused: every org can brand its certificates, whatever its plan.
   customCertificatesEnabled Boolean            @default(false)
   /// Max STAFF (team) users, counting pending invites.
   staffLimit                Int                @default(5)
@@ -1634,14 +1638,24 @@ model Organization {
   planPeriodStart DateTime?
   /// null = no expiry (Free, or an open-ended admin assignment).
   planPeriodEnd   DateTime?
+  /// The planPeriodEnd each expiry notice was last sent for (once per period).
+  planEndingNoticeFor DateTime?
+  planEndedNoticeFor  DateTime?
   /// Value (AUD cents) of the current paid period — carried over on a plan
-  /// switch. 0 for Free and admin-assigned periods.
+  /// switch or an admin plan change. 0 for Free and unpaid periods.
   planPaidCents   Int              @default(0)
   /// When the plan last changed. A subscription order created before this is
   /// stale and may not switch the plan (see OrgSubscriptionActivator).
   planChangedAt   DateTime?
   /// The order that bought the current period (null if none / admin-assigned).
   planOrderId     String?
+  /// Seats the organization asked for when it applied. Platform admin only;
+  /// drives the upgrade prompt while the plan has fewer seats.
+  requestedSeats        Int?
+  /// Set while the owner's custom plan request is open; cleared when an admin
+  /// creates or assigns a custom plan for this org.
+  customPlanRequestedAt DateTime?
+  customPlanRequestNote String?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -1679,6 +1693,7 @@ model OrgPlan {
   storageGbLimit       Int?
   streamingGbMonthly   Int?
   uploadMinutesMonthly Int?
+  /// Unused: custom certificates are no longer a plan feature.
   customCertificates   Boolean       @default(false)
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt

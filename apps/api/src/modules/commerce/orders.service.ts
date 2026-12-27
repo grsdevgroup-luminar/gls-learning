@@ -28,7 +28,7 @@ import {
 import { CreditsService } from "../credits/credits.service";
 import { OrdersRepository, type OrderRow } from "./orders.repository";
 import { CartService } from "./cart.service";
-import { OrgSubscriptionActivator } from "../billing/org-subscription.activator";
+import { OrgSubscriptionActivator, type SubscriptionReversal } from "../billing/org-subscription.activator";
 
 export interface CreateOrderInput {
   userId: string;
@@ -233,6 +233,15 @@ export class OrdersService {
       ),
       paidCount: groups.reduce((sum, g) => sum + g._count._all, 0),
     };
+  }
+
+  /** Org plan payments: take back what a refunded or disputed payment bought. */
+  reverseSubscription(order: OrderRow, reversal: SubscriptionReversal): Promise<void> {
+    return this.orgSubscriptions.reverse(order, reversal);
+  }
+
+  flagSubscriptionForReview(order: OrderRow, what: string): Promise<void> {
+    return this.orgSubscriptions.flagForReview(order, what);
   }
 
   /**

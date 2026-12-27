@@ -62,6 +62,7 @@ import type {
   CreateTusUploadInput,
   CreateOrganizationInput,
   CreateOrganizationResultDto,
+  MyOrganizationDto,
   OrganizationDto,
   OrgPlanDto,
   OrgBillingDto,
@@ -761,7 +762,7 @@ export const orgApi = {
     apiFetch<{ ok: true }>(`/organizations/${orgId}`, { method: "DELETE" }),
   bySlug: (idOrSlug: string) =>
     apiFetch<OrganizationDto>(`/organizations/${idOrSlug}`),
-  mine: () => apiFetch<OrganizationDto[]>("/me/organizations"),
+  mine: () => apiFetch<MyOrganizationDto[]>("/me/organizations"),
   /** `status`, `suspensionMode` and `graceDays` are platform-admin only — the
    *  API rejects them from an org admin. Limits come from the org's plan. */
   update: (
@@ -814,7 +815,7 @@ export const orgApi = {
       orgSlug: string | null;
     }>(`/organizations/invitations/${token}`),
   claim: (token: string) =>
-    apiFetch<OrganizationDto>(`/organizations/claim/${token}`, { method: "POST" }),
+    apiFetch<MyOrganizationDto>(`/organizations/claim/${token}`, { method: "POST" }),
   decline: (token: string) =>
     apiFetch<{ ok: true }>(`/organizations/decline/${token}`, { method: "POST" }),
   courses: (orgId: string) =>
@@ -847,6 +848,12 @@ export const orgApi = {
       body,
       signal,
       headers: { "Idempotency-Key": idempotencyKey },
+    }),
+  /** Owner only: ask GRS Learning for a custom plan (one open request at a time). */
+  requestCustomPlan: (orgId: string, note?: string) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request`, {
+      method: "POST",
+      body: { note: note || undefined },
     }),
 };
 

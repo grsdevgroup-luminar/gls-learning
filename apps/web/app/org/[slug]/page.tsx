@@ -5,12 +5,14 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { orgApi } from "@/lib/api/endpoints";
 import { StatStrip, Stat } from "@/components/shared/stat-strip";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CourseArt } from "@/components/shared/course-art";
 import { Users, BookOpen, Layers, Mail, Activity, Clock3, GraduationCap, TrendingUp } from "lucide-react";
 import { initials } from "@/lib/format";
+import { useSession } from "@/lib/api/session";
+import { SeatUpgradeCard } from "./_components/seat-upgrade-card";
 
 const statusColors: Record<string, string> = {
   ACTIVE: "text-success",
@@ -20,6 +22,7 @@ const statusColors: Record<string, string> = {
 
 export default function OrgOverview() {
   const params = useParams<{ slug: string }>();
+  const { user } = useSession();
   const { data: org } = useQuery({
     queryKey: ["org", params.slug],
     queryFn: () => orgApi.bySlug(params.slug),
@@ -82,26 +85,16 @@ export default function OrgOverview() {
 
       </section>
 
-      {/* Seat usage bar */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Seat usage</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-2 flex items-center justify-between text-sm">
-            <span>{org.usedSeats} of {org.seatCount} seats used</span>
-            <span className="text-muted-foreground">
-              {org.seatCount - org.usedSeats} available
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-all"
-              style={{ width: `${Math.min(100, (org.usedSeats / org.seatCount) * 100)}%` }}
-            />
-          </div>
-        </CardContent>
-      </Card>
+      {/* Seat usage, with an upgrade prompt while the plan is below the requested seats */}
+      <SeatUpgradeCard
+        slug={params.slug}
+        planName={org.planName}
+        planIsFree={org.planIsFree}
+        seatCount={org.seatCount}
+        usedSeats={org.usedSeats}
+        requestedSeats={org.requestedSeats}
+        canManageBilling={!org.members.some((m) => m.userId === user?.id && m.role === "STAFF")}
+      />
 
       {/* Assigned courses */}
       <div>

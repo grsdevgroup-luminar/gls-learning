@@ -30,7 +30,7 @@ These are the starting plans. Every price and limit can be changed by our admins
 | Video storage | 3 GB | 50 GB | 250 GB |
 | Video streaming per month | 20 GB | 300 GB | 1,000 GB |
 | Video uploads per month | 60 minutes | 300 minutes | 1,000 minutes |
-| Own branded certificates | No | Yes | Yes |
+| Own branded certificates | Yes | Yes | Yes |
 
 Paying yearly costs the same as 10 months, so 2 months are free.
 
@@ -43,7 +43,7 @@ Paying yearly costs the same as 10 months, so 2 months are free.
 - **Video storage:** the space the organization's own videos take up. A video only counts while a lesson still uses it, so removing or replacing a video frees its space.
 - **Video streaming per month:** how much video the organization's learners watch in a month, measured in data. It resets on the 1st of every month.
 - **Video uploads per month:** how many minutes of video the organization can upload in a month. This exists because our video provider charges us every time a video is uploaded and processed, even if it's deleted later. It resets on the 1st of every month.
-- **Branded certificates:** certificates for the organization's own courses carry the organization's logo and signature instead of ours.
+- **Branded certificates:** not a plan limit; every organization has them, on any plan including Free and after a plan ends. Once the owner saves a design in Certificates, new certificates for the organization's own courses carry the organization's logo and signature instead of ours.
 
 ---
 
@@ -95,6 +95,7 @@ Acme's Standard plan ends on **15 April** and nobody renews.
 - **About 12 April:** the owner gets "Your plan ends soon."
 - **15 April:** the plan ends and the owner gets "Your plan has ended. Renew by 22 April to keep your limits." For the next 7 days (the grace period) Acme keeps its Standard limits.
 - **About 22 April:** the grace period is over. Acme moves to the Free plan and the owner gets "Moved to the Free plan."
+- The last two messages also say how much video streaming the Free plan includes. If our daily check misses a day, the next one sends whatever was missed; no message is sent twice for the same period.
 
 ### Example 5: Renewing during the grace period
 
@@ -116,12 +117,14 @@ Acme has 80 learners and is on Premium. The owner tries to switch to Standard (5
 
 - The purchase is refused before any payment, with a clear message: "Your organization uses more than the Standard plan allows: 80 learners (plan allows 50). Remove some first or choose a larger plan."
 - This protects customers from paying for a plan they can't actually use.
+- **Renewing the plan they're already on is always allowed,** even if they are over its limits (for example because we lowered them). They still can't add more until they are back under.
 
 ### Example 8: Moved back to Free with more than Free allows
 
 Acme had Premium with 40 learners and 8 courses, didn't renew, and is now on Free (15 learners, 3 courses).
 
 - **Nothing is deleted.** All 40 learners keep their access, and all 8 courses stay published and keep working.
+- **Streaming starts fresh.** What Acme streamed on Premium this month doesn't count against Free, so its videos don't stop on the day it moves. It gets Free's full 20 GB for the rest of the month; after that, its own videos pause until the 1st (see Example 9). The same applies to any move to a plan with less streaming.
 - Acme **can't add** new learners or create new courses until it is back under the Free limits or upgrades.
 - Acme **can still fix and edit** its existing courses. Only changes that would add more video minutes are blocked.
 
@@ -151,6 +154,7 @@ Acme bought two Standard months ($99 each), so its plan runs until **15 May**. O
 - **Only the time that payment bought is taken back.** The plan now ends on **15 April** instead of 15 May.
 - If a refund would remove all the remaining time, the organization moves to Free.
 - If the refunded payment's time was already used up, the plan isn't changed.
+- **After an upgrade,** refunding the old plan's payment takes back only the extra days it added to the new plan. In Example 3, refunding the $99 Standard payment removes the 6 extra days; the paid Premium month stays.
 
 ### Example 12: An old, unfinished payment completes later
 
@@ -176,11 +180,13 @@ From the admin panel (Admin → Plans, and the organization list):
 
 - **Create and edit plans.** Set the name, monthly and yearly price, and every limit. A limit can also be left as **unlimited**.
 - **Changes apply to everyone on the plan straight away.** Lowering a limit never deletes anything; organizations over the new limit simply can't add more.
-- **Create a special plan for one organization.** Only that organization sees it and can buy it. This is useful for large or negotiated deals.
-- **Put an organization on any plan without payment,** for example a deal paid by invoice, with an optional "paid until" date. With no date, the plan doesn't expire.
-- **Hide a plan** (make it inactive) so no new organizations can buy it. Organizations already on it keep it.
+- **Create a special plan for one organization.** Only that organization sees it and can buy it. This is useful for large or negotiated deals. When an owner requests one, open the organization's **Plan** dialog and click **Create custom plan**: the form starts from their current plan and requested seats.
+- **Put an organization on any plan without payment,** for example a deal paid by invoice, with an optional "paid until" date. With no date, the plan doesn't expire. If the organization still has unused paid time, its value is kept when we change the plan or the date, so later upgrades and refunds still count it. It is not kept when we move them to Free or remove the end date.
+- **Deals with no end date are protected.** The owner can't "renew" one, since that would only give it an end date. They can still buy a different plan, but must first tick a box confirming that the deal ends. If we give an organization a no-expiry plan while it is paying for that same plan, the payment isn't applied and our admins are told to refund it.
+- **Hide a plan** (make it inactive) so no new organizations can buy it. Organizations already on it keep it and can keep renewing it.
 - **Delete a plan,** but only if no organization uses it and nobody has paid for it. Otherwise hide it instead.
 - **Refund a subscription payment.** This works as in Example 11.
+- **Refunds and disputes at Stripe or PayPal are picked up automatically.** A full refund made in their dashboard, or a dispute we lose, takes back the time that payment bought, the same as Example 11. When a dispute opens, our admins are alerted and the plan stays until it's decided.
 
 The Free plan always stays free and available.
 
@@ -266,7 +272,7 @@ These are streaming costs only. If most people watch in HD (720p) rather than fu
 
 - **No automatic renewal.** Owners renew by paying again; we remind them before and after the end date.
 - **No tax invoice (GST) or receipt document** for plan payments. Owners get a confirmation notification and email.
-- **Card disputes and chargebacks** aren't handled automatically. If one happens, an admin can refund or move the organization to Free.
+- **Partial refunds made at Stripe or PayPal** don't change the plan; our admins are alerted to adjust it. SSLCommerz refunds and disputes aren't reported to us at all, so refund those from the admin panel.
 - **Moving to a smaller plan keeps existing data.** An organization that bought Premium once and let it lapse keeps its existing learners and courses on Free; it just can't add more.
 - **Learner places are "at the same time", not lifetime.** Removing a learner frees their place for someone new.
 

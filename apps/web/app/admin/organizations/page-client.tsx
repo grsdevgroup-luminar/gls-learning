@@ -230,6 +230,9 @@ export default function AdminOrganizations() {
                     <TableCell className="text-sm text-muted-foreground">{o.domain ?? "—"}</TableCell>
                     <TableCell className="text-sm">
                       {o.planName}
+                      {o.customPlanRequestedAt && (
+                        <Badge variant="outline" className="ml-1.5 border-warning/40 text-warning">Custom plan requested</Badge>
+                      )}
                       {o.planPeriodEnd && (
                         <div className="text-xs text-muted-foreground">
                           until {new Date(o.planPeriodEnd).toLocaleDateString()}
@@ -241,6 +244,9 @@ export default function AdminOrganizations() {
                       <span className="ml-1.5 text-xs text-muted-foreground">
                         ({o.totalInvitesSent} invited)
                       </span>
+                      {o.requestedSeats != null && o.requestedSeats > o.seatCount && (
+                        <div className="text-xs text-muted-foreground">requested {o.requestedSeats}</div>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm">{o.assignedCourseCount}</TableCell>
                     <TableCell className="text-sm">

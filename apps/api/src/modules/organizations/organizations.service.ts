@@ -18,6 +18,7 @@ import type {
   CreateOrganizationInput,
   CreateOrganizationResultDto,
   InviteOrgMemberInput,
+  MyOrganizationDto,
   OrganizationDto,
   OrganizationApplicationDto,
   OrganizationApplicationStatusDto,
@@ -39,6 +40,7 @@ import { STORAGE_DRIVER } from "../storage/storage.constants";
 import type { StorageDriver } from "../storage/storage.driver";
 import {
   OrganizationsRepository,
+  type MyOrgRow,
   type OrgRow,
 } from "./organizations.repository";
 
@@ -98,14 +100,28 @@ export class OrganizationsService {
       courseUploadEnabled: o.courseUploadEnabled,
       courseLimit: o.courseLimit,
       courseMinutesLimit: o.courseMinutesLimit,
-      customCertificatesEnabled: o.customCertificatesEnabled,
       staffLimit: o.staffLimit,
       storageGbLimit: o.storageGbLimit,
       streamingGbMonthly: o.streamingGbMonthly,
       uploadMinutesMonthly: o.uploadMinutesMonthly,
       planId: o.planId,
       planName: o.plan.name,
+      planIsFree: o.plan.isFree,
       planPeriodEnd: o.planPeriodEnd?.toISOString() ?? null,
+      requestedSeats: o.requestedSeats,
+      customPlanRequestedAt: o.customPlanRequestedAt?.toISOString() ?? null,
+      customPlanRequestNote: o.customPlanRequestNote,
+    };
+  }
+
+  /** For any member, learners included — never the full toDto. */
+  private toMyDto(o: MyOrgRow): MyOrganizationDto {
+    return {
+      id: o.id,
+      slug: o.slug,
+      name: o.name,
+      accessLocked: isOrgAccessLocked(o),
+      assignedCourseCount: o._count.courseAssignments,
     };
   }
 
@@ -205,9 +221,16 @@ export class OrganizationsService {
     const adminName = input.adminName?.trim() || adminEmail.split("@")[0];
 
     const org = await this.prisma.$transaction(async (tx) => {
+      let requestedSeats: number | null = null;
       if (input.applicationId) {
         const { count } = await this.repo.reviewOrganizationApplication(input.applicationId, "APPROVED", reviewerId ?? null, null, tx);
         if (!count) throw new ConflictException("This application was already reviewed");
+        // Keep the seat count the applicant asked for: it drives the upgrade prompt.
+        const application = await tx.organizationApplication.findUnique({
+          where: { id: input.applicationId },
+          select: { seatCount: true },
+        });
+        requestedSeats = application?.seatCount ?? null;
       }
       // Every new org starts on the Free plan (limits copied from it).
       const free = await findFreePlan(tx);
@@ -221,6 +244,7 @@ export class OrganizationsService {
           ...planLimitsData(free),
           plan: { connect: { id: free.id } },
           planChangedAt: new Date(),
+          requestedSeats,
         },
         { email: adminEmail, name: adminName },
         tx,
@@ -228,7 +252,7 @@ export class OrganizationsService {
       await this.notifyOrgAdmins(created.id, {
         event: "ORG_INVITE_RECEIVED",
         title: "Welcome to GRS Learning",
-        body: `${created.name} has invited you to manage its learning account. Your organization is ready.`,
+        body: `${created.name} is ready on GRS Learning and you're its admin. Invite your team and assign courses to get started.`,
         href: `/org/${created.slug}`,
         skipEmail: true, // the welcome email below already greets the new admin
       }, tx);
@@ -338,11 +362,15 @@ export class OrganizationsService {
     // Let the authenticated organization admin read the lock state so the
     // portal can render a suspension screen. Every operational org endpoint
     // still goes through assertOrgAdmin and remains blocked while locked.
+    const dto = this.toDto(row);
     if (user.role !== "ADMIN") {
       const member = await this.repo.findAdminMembership(row.id, user.id, true);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
+      // Billing is the owner's: team users don't see its dates or requests.
+      if (member.role === "STAFF")
+        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
     }
-    return (await this.withCourseUsage([this.toDto(row)]))[0];
+    return (await this.withCourseUsage([dto]))[0];
   }
 
   /**
@@ -363,9 +391,9 @@ export class OrganizationsService {
         "Plan limits and status are managed by GRS Learning — see Billing to change your plan",
       );
 
-    const { suspensionMode, graceDays, name, domain, logoUrl, status } = input;
+    const { suspensionMode, graceDays, name, domain, logoUrl, status, requestedSeats } = input;
     const previousOrg = status ? await this.getRow(orgId) : null;
-    const data: Prisma.OrganizationUpdateInput = { name, domain, logoUrl, status };
+    const data: Prisma.OrganizationUpdateInput = { name, domain, logoUrl, status, requestedSeats };
     if (input.status === "SUSPENDED") {
       const mode = suspensionMode ?? "LOCK_NOW";
       if (mode === "GRACE_PERIOD" && !graceDays)
@@ -498,7 +526,7 @@ export class OrganizationsService {
    *    instructor and learner roles are kept separate (see the certificate/
    *    enrollment ownership checks in EnrollmentService for the same rule
    *    applied the other direction). */
-  async claimInvitation(user: RequestUser, token: string): Promise<OrganizationDto> {
+  async claimInvitation(user: RequestUser, token: string): Promise<MyOrganizationDto> {
     const invite = await this.repo.findInvitationByTokenPlain(token);
     if (!invite || invite.claimedAt || invite.declinedAt || invite.expiresAt < new Date())
       throw new BadRequestException("Invalid or expired invitation");
@@ -603,7 +631,7 @@ export class OrganizationsService {
       void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
     }
 
-    return this.toDto(await this.getRow(invite.orgId));
+    return this.toMyDto(await this.getRow(invite.orgId));
   }
 
   /** The invited person turning down an invite — no seat is consumed, so
@@ -926,13 +954,13 @@ export class OrganizationsService {
   }
 
   /** Orgs the current user belongs to (for the member/org-admin portal). */
-  async myOrganizations(user: RequestUser): Promise<OrganizationDto[]> {
+  async myOrganizations(user: RequestUser): Promise<MyOrganizationDto[]> {
     const memberships = await this.repo.findUserMemberships(user.id);
     if (!memberships.length) return [];
     const rows = await this.repo.findOrganizationsByIds(
       memberships.map((m) => m.orgId),
     );
-    return rows.map((o) => this.toDto(o));
+    return rows.map((o) => this.toMyDto(o));
   }
 
   // ── scheduled ─────────────────────────────────────────────────────────────

@@ -30,7 +30,6 @@ export const UpsertOrgPlanSchema = z
     storageGbLimit: optionalLimit(1_000_000),
     streamingGbMonthly: optionalLimit(10_000_000),
     uploadMinutesMonthly: optionalLimit(10_000_000),
-    customCertificates: z.boolean(),
   })
   .refine((p) => p.monthlyPriceCents === 0 || p.monthlyPriceCents >= ORG_PLAN_MIN_PRICE_CENTS, {
     path: ["monthlyPriceCents"],
@@ -50,7 +49,6 @@ export interface OrgPlanLimitsDto {
   storageGbLimit: number | null;
   streamingGbMonthly: number | null;
   uploadMinutesMonthly: number | null;
-  customCertificates: boolean;
 }
 
 export interface OrgPlanDto extends OrgPlanLimitsDto {
@@ -79,7 +77,7 @@ export const AssignOrgPlanSchema = z.object({
 export type AssignOrgPlanInput = z.infer<typeof AssignOrgPlanSchema>;
 
 /** POST /admin/org-billing/orders/:id/refund — refunds through the gateway;
- *  if that payment bought the org's current period, the org moves to Free. */
+ *  the unused time it bought is taken back (Free if nothing is left). */
 export const RefundOrgSubscriptionSchema = z.object({
   reason: z.string().trim().min(1, "A reason is required.").max(500),
 });
@@ -91,8 +89,18 @@ export const OrgBillingCheckoutSchema = z.object({
   gateway: z.enum(["STRIPE", "PAYPAL", "SSLCOMMERZ"]),
   /** The price the owner was shown; the server refuses (409) any other amount. */
   expectedTotalCents: z.number().int().min(0),
+  /** Must be true to buy a plan while on a paid plan with no expiry: the owner
+   *  has confirmed that deal ends. The server refuses (409) without it. */
+  endNoExpiryPlan: z.boolean().optional(),
 });
 export type OrgBillingCheckoutInput = z.infer<typeof OrgBillingCheckoutSchema>;
+
+/** POST /organizations/:id/billing/custom-plan-request (org owner). */
+export const CUSTOM_PLAN_NOTE_MAX = 1000;
+export const RequestCustomPlanSchema = z.object({
+  note: z.string().trim().max(CUSTOM_PLAN_NOTE_MAX).optional(),
+});
+export type RequestCustomPlanInput = z.infer<typeof RequestCustomPlanSchema>;
 
 export interface OrgUsageDto {
   seats: number;
@@ -115,7 +123,7 @@ export interface OrgBillingOrderDto {
   status: string;
   createdAt: string;
   paidAt: string | null;
-  /** Admin view only: true when this payment bought the current period. */
+  /** Admin view only: true when this payment still has unused time in the current period. */
   current?: boolean;
 }
 
@@ -135,4 +143,8 @@ export interface OrgBillingDto {
   /** Plans this org can buy (public + its own custom plans), paid only. */
   plans: OrgPlanDto[];
   orders: OrgBillingOrderDto[];
+  /** Seats the org asked for when it applied; null when unknown. */
+  requestedSeats: number | null;
+  /** The owner's open custom plan request, if any. */
+  customPlanRequest: { requestedAt: string; note: string | null } | null;
 }

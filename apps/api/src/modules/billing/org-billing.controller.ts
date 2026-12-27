@@ -5,10 +5,12 @@ import {
   AssignOrgPlanSchema,
   OrgBillingCheckoutSchema,
   RefundOrgSubscriptionSchema,
+  RequestCustomPlanSchema,
   UpsertOrgPlanSchema,
   type AssignOrgPlanInput,
   type OrgBillingCheckoutInput,
   type RefundOrgSubscriptionInput,
+  type RequestCustomPlanInput,
   type UpsertOrgPlanInput,
 } from "@grslearning/shared";
 import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/decorators";
@@ -85,6 +87,18 @@ export class OrgBillingController {
   @Get("organizations/:id/billing")
   get(@CurrentUser() user: RequestUser, @Param("id") id: string) {
     return this.billing.billing(user, id);
+  }
+
+  @Roles("ORG_ADMIN")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UseGuards(JsonBodyGuard)
+  @Post("organizations/:id/billing/custom-plan-request")
+  requestCustomPlan(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(RequestCustomPlanSchema) body: RequestCustomPlanInput,
+  ) {
+    return this.billing.requestCustomPlan(user, id, body);
   }
 
   @Roles("ORG_ADMIN")

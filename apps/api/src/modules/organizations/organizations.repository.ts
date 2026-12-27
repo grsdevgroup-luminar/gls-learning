@@ -10,12 +10,23 @@ export const ORG_INCLUDE = {
   // via findMembershipHistory below.
   members: { where: { removedAt: null }, orderBy: { joinedAt: "asc" } },
   _count: { select: { courseAssignments: true } },
-  plan: { select: { name: true } },
+  plan: { select: { name: true, isFree: true } },
 } satisfies Prisma.OrganizationInclude;
 
 export type OrgRow = Prisma.OrganizationGetPayload<{
   include: typeof ORG_INCLUDE;
 }>;
+
+/** The only org columns ordinary members get back (see MyOrganizationDto). */
+const MY_ORG_SELECT = {
+  id: true,
+  slug: true,
+  name: true,
+  status: true,
+  accessLocksAt: true,
+  _count: { select: { courseAssignments: true } },
+} satisfies Prisma.OrganizationSelect;
+export type MyOrgRow = Prisma.OrganizationGetPayload<{ select: typeof MY_ORG_SELECT }>;
 
 @Injectable()
 export class OrganizationsRepository {
@@ -495,7 +506,7 @@ export class OrganizationsRepository {
   findOrganizationsByIds(ids: string[]) {
     return this.prisma.organization.findMany({
       where: { id: { in: ids } },
-      include: ORG_INCLUDE,
+      select: MY_ORG_SELECT,
     });
   }
 

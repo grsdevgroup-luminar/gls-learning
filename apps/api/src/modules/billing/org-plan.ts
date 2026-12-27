@@ -1,4 +1,4 @@
-import { Prisma, type BillingInterval, type OrgPlan } from "@prisma/client";
+import { Prisma, type BillingInterval, type OrgPlan, type Organization } from "@prisma/client";
 import { ORG_PLAN_GRACE_DAYS } from "@grslearning/shared";
 import type { Db } from "../../common/types";
 
@@ -20,7 +20,6 @@ export function planLimitsData(plan: OrgPlan) {
     storageGbLimit: plan.storageGbLimit,
     streamingGbMonthly: plan.streamingGbMonthly,
     uploadMinutesMonthly: plan.uploadMinutesMonthly,
-    customCertificatesEnabled: plan.customCertificates,
   } satisfies Prisma.OrganizationUncheckedUpdateInput;
 }
 
@@ -44,6 +43,48 @@ export interface CurrentSubscription {
   planPaidCents: number;
 }
 
+/** What's left at `now` of the money paid for the current period. */
+export function remainingCents({ planPeriodStart: start, planPeriodEnd: end, planPaidCents: paid }: Omit<CurrentSubscription, "planId">, now: Date): number {
+  if (!start || !end || end <= now || paid <= 0 || end <= start) return 0;
+  return Math.floor((paid * (end.getTime() - now.getTime())) / (end.getTime() - start.getTime()));
+}
+
+export interface PlanPayment {
+  id: string;
+  totalCents: number;
+  paidAt: Date | null;
+  planCarriedCents: number | null;
+}
+
+/**
+ * The payments that still have unused time in the org's current period.
+ * `value` is what the payment put into the current plan (its total, or what was
+ * carried over when the org switched plans); `unused` is how much of that is
+ * left. Older payments are used up first. `payments` = the org's PAID plan orders.
+ */
+export function unusedPayments(
+  org: Omit<CurrentSubscription, "planId"> & { planOrderId: string | null; planChangedAt: Date | null },
+  payments: PlanPayment[],
+  now: Date,
+): Map<string, { value: number; unused: number }> {
+  const out = new Map<string, { value: number; unused: number }>();
+  let left = remainingCents(org, now);
+  const newestFirst = payments
+    .filter((p) =>
+      p.id === org.planOrderId ||
+      (p.planCarriedCents ?? 0) > 0 ||
+      (!!org.planChangedAt && !!p.paidAt && p.paidAt >= org.planChangedAt))
+    .sort((a, b) => (b.paidAt?.getTime() ?? 0) - (a.paidAt?.getTime() ?? 0));
+  for (const p of newestFirst) {
+    if (left <= 0) break;
+    const value = p.planCarriedCents ?? p.totalCents;
+    const unused = Math.min(value, left);
+    if (unused > 0) out.set(p.id, { value, unused });
+    left -= unused;
+  }
+  return out;
+}
+
 /**
  * The period a paid subscription order buys.
  * - Unused paid time is never lost: its value (what was paid × fraction left)
@@ -58,18 +99,11 @@ export function nextPeriod(
   order: { orgPlanId: string; planInterval: BillingInterval; totalCents: number },
   now: Date,
 ): { start: Date; end: Date; paidCents: number } {
-  const { planPeriodStart: start, planPeriodEnd: end } = current;
-  const active = !!end && end > now;
+  const { planPeriodEnd: end } = current;
   // Renewing the same plan during grace continues from the old end, so grace
   // days aren't free time.
   const renewable = !!end && now < graceEndsAt(end)!;
-  const leftoverCents =
-    active && start && current.planPaidCents > 0 && end.getTime() > start.getTime()
-      ? Math.floor(
-          (current.planPaidCents * (end.getTime() - now.getTime())) /
-            (end.getTime() - start.getTime()),
-        )
-      : 0;
+  const leftoverCents = remainingCents(current, now);
   const paidCents = leftoverCents + order.totalCents;
 
   if (renewable && current.planId === order.orgPlanId) {
@@ -117,8 +151,17 @@ export interface PlanPeriod {
 /** The one write that puts an org on a plan: limits + period, together.
  *  `planChanged` false = a renewal of the same plan: planChangedAt stays, so
  *  every payment since the plan started counts as part of the current period
- *  (see OrgBillingService.refundOrder). */
-export function applyPlan(db: Db, orgId: string, plan: OrgPlan, period: PlanPeriod, now = new Date(), planChanged = true) {
+ *  (see unusedPayments). Otherwise value carried into the old plan is cleared.
+ *  Moving to a smaller streaming allowance starts it afresh, so what was
+ *  streamed on the bigger plan can't pause the org's videos on the spot. */
+export async function applyPlan(db: Db, orgId: string, plan: OrgPlan, period: PlanPeriod, now = new Date(), planChanged = true) {
+  if (planChanged)
+    await db.order.updateMany({ where: { orgId, planCarriedCents: { gt: 0 } }, data: { planCarriedCents: 0 } });
+  if (plan.streamingGbMonthly !== null)
+    await db.organization.updateMany({
+      where: { id: orgId, OR: [{ streamingGbMonthly: null }, { streamingGbMonthly: { gt: plan.streamingGbMonthly } }] },
+      data: { streamingBytesMonth: 0 },
+    });
   return db.organization.update({
     where: { id: orgId },
     data: {
@@ -134,6 +177,23 @@ export function applyPlan(db: Db, orgId: string, plan: OrgPlan, period: PlanPeri
   });
 }
 
+/** applyPlan for a period that keeps the unused paid value (`period.paidCents`
+ *  includes it): on a plan switch, records how much of each earlier payment
+ *  carried over so a refund can take exactly that back. */
+export async function applyPlanKeepingValue(db: Db, org: Organization, plan: OrgPlan, period: PlanPeriod, now: Date) {
+  const switched = org.planId !== plan.id;
+  // Read before applyPlan clears what the old plan carried.
+  const carried = switched && !plan.isFree && period.end && remainingCents(org, now) > 0
+    ? unusedPayments(org, await db.order.findMany({
+        where: { orgId: org.id, purpose: "ORG_SUBSCRIPTION", status: "PAID", ...(period.orderId ? { id: { not: period.orderId } } : {}) },
+        select: { id: true, totalCents: true, paidAt: true, planCarriedCents: true },
+      }), now)
+    : [];
+  const updated = await applyPlan(db, org.id, plan, period, now, switched);
+  for (const [id, { unused }] of carried) await db.order.update({ where: { id }, data: { planCarriedCents: unused } });
+  return updated;
+}
+
 /** Free (or open-ended, unpaid) period. */
 export const NO_PERIOD: PlanPeriod = { interval: null, start: null, end: null, paidCents: 0, orderId: null };
 
@@ -147,4 +207,11 @@ export function planPrice(plan: Pick<OrgPlan, "monthlyPriceCents" | "yearlyPrice
 export async function lockOrg(db: Db, orgId: string): Promise<boolean> {
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT "id" FROM "Organization" WHERE "id" = ${orgId} FOR UPDATE`);
   return rows.length > 0;
+}
+
+/** Tells owners what a move to this plan means for their own videos. */
+export function streamingNote(plan: Pick<OrgPlan, "name" | "streamingGbMonthly">): string {
+  return plan.streamingGbMonthly === null
+    ? ""
+    : ` On the ${plan.name} plan your own course videos can stream ${plan.streamingGbMonthly} GB a month; once that's used they pause until the next month.`;
 }

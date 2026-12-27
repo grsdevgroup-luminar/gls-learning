@@ -16,6 +16,7 @@ import { formatAud, formatMoney, formatNumber } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -23,6 +24,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Meter } from "@/components/shared/meter";
+import { CustomPlanRequestCard } from "../_components/custom-plan-request-card";
 import { StripeIcon, PaypalIcon } from "@/components/shared/payment-icons";
 import { AlertTriangle, Check, CreditCard, Loader2, Lock, Receipt } from "lucide-react";
 import { toast } from "sonner";
@@ -71,7 +73,7 @@ function features(p: OrgPlanLimitsDto): string[] {
     capped(p.storageGbLimit, "GB video storage", "Unlimited video storage"),
     capped(p.streamingGbMonthly, "GB video streaming / month", "Unlimited video streaming"),
     capped(p.uploadMinutesMonthly, "min of video uploads / month", "Unlimited video uploads"),
-    ...(p.customCertificates ? ["Custom certificates"] : []),
+    "Custom certificates", // included in every plan
   ];
 }
 
@@ -87,6 +89,8 @@ export default function OrgBilling() {
 
   const [shownInterval, setShownInterval] = useState<BillingInterval>("MONTHLY");
   const [selected, setSelected] = useState<{ planId: string; interval: BillingInterval } | null>(null);
+  // The owner accepts that buying ends their no-expiry plan.
+  const [endsDeal, setEndsDeal] = useState(false);
   const [method, setMethod] = useState<Gateway>("STRIPE");
   const [processing, setProcessing] = useState(false);
   // Bumped on 409 so the next attempt gets a fresh Idempotency-Key.
@@ -205,6 +209,7 @@ export default function OrgBilling() {
           gateway,
           // The server refuses (409) if this no longer matches its price.
           expectedTotalCents: selectedPrice,
+          ...(endsDeal ? { endNoExpiryPlan: true } : {}),
         },
         idempotencyKey,
         AbortSignal.timeout(CHECKOUT_TIMEOUT_MS),
@@ -276,6 +281,17 @@ export default function OrgBilling() {
     { label: "Video uploads this month", used: usage.uploadMinutesThisMonth, limit: limits.uploadMinutesMonthly, unit: "min" },
   ];
   const hasYearly = billing.plans.some((p) => p.yearlyPriceCents != null);
+  // While the plan has fewer seats than the org asked for, point at the
+  // smallest plan that covers the request.
+  const wantedSeats = billing.requestedSeats;
+  const suggestedPlanId =
+    wantedSeats != null && wantedSeats > limits.seatLimit
+      ? [...billing.plans]
+          .filter((p) => p.seatLimit >= wantedSeats && p.id !== plan.id)
+          .sort((a, b) => a.seatLimit - b.seatLimit || a.monthlyPriceCents - b.monthlyPriceCents)[0]?.id
+      : undefined;
+  // A paid plan without an end date: a deal set up by GRS Learning.
+  const noExpiry = !plan.isFree && !billing.periodEnd;
   const periodFuture = !!billing.periodEnd && new Date(billing.periodEnd) > new Date();
 
   return (
@@ -344,9 +360,17 @@ export default function OrgBilling() {
         </Card>
       </div>
 
-      <section className="space-y-4">
+      <section id="plans" className="scroll-mt-20 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Plans</h2>
+          <div>
+            <h2 className="text-lg font-semibold">Plans</h2>
+            {wantedSeats != null && wantedSeats > limits.seatLimit && (
+              <p className="text-sm text-muted-foreground">
+                Your organization requested {wantedSeats.toLocaleString("en-US")} seats.
+                {suggestedPlanId ? " The recommended plan covers them." : " No standard plan covers that — request a custom plan below."}
+              </p>
+            )}
+          </div>
           {hasYearly && (
             <div className="flex gap-2">
               <Button size="sm" variant={shownInterval === "MONTHLY" ? "default" : "outline"} onClick={() => setShownInterval("MONTHLY")}>
@@ -365,16 +389,18 @@ export default function OrgBilling() {
             {billing.plans.map((p) => {
               const iv = intervalFor(p, shownInterval);
               const current = p.id === plan.id;
+              const suggested = p.id === suggestedPlanId;
               const savePct =
                 iv === "YEARLY" && p.monthlyPriceCents > 0
                   ? Math.round((1 - priceFor(p, iv) / (12 * p.monthlyPriceCents)) * 100)
                   : 0;
               return (
-                <Card key={p.id} variant="elevated" className={current ? "ring-2 ring-primary" : undefined}>
+                <Card key={p.id} variant="elevated" className={current || suggested ? "ring-2 ring-primary" : undefined}>
                   <CardContent className="flex h-full flex-col gap-4 pt-6">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-heading text-lg font-semibold">{p.name}</span>
                       {current && <Badge>Current plan</Badge>}
+                      {suggested && <Badge>Recommended</Badge>}
                     </div>
                     <div>
                       <span className="text-2xl font-bold">{formatAud(priceFor(p, iv) / 100)}</span>
@@ -390,11 +416,14 @@ export default function OrgBilling() {
                       ))}
                     </ul>
                     <Button
-                      variant={current ? "outline" : "default"}
-                      disabled={processing || !!waitingFor}
-                      onClick={() => setSelected({ planId: p.id, interval: iv })}
+                      variant={current || (suggestedPlanId && !suggested) ? "outline" : "default"}
+                      disabled={processing || !!waitingFor || (current && noExpiry)}
+                      onClick={() => {
+                        setEndsDeal(false);
+                        setSelected({ planId: p.id, interval: iv });
+                      }}
                     >
-                      {current ? "Renew" : "Choose"}
+                      {current ? (noExpiry ? "No renewal needed" : "Renew") : "Choose"}
                     </Button>
                   </CardContent>
                 </Card>
@@ -403,6 +432,8 @@ export default function OrgBilling() {
           </div>
         )}
       </section>
+
+      <CustomPlanRequestCard orgId={org.id} requestedSeats={billing.requestedSeats} request={billing.customPlanRequest} />
 
       <Card>
         <CardHeader>
@@ -471,6 +502,18 @@ export default function OrgBilling() {
                   The extra time is added after your current period ends.
                 </p>
               )}
+              {noExpiry && (
+                <div role="alert" className="space-y-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+                  <p>
+                    Your {plan.name} plan has no end date. Buying {selectedPlan.name} ends it now, and you&apos;ll need to
+                    renew every {selected!.interval === "YEARLY" ? "year" : "month"}. You can&apos;t switch back yourself.
+                  </p>
+                  <label className="flex items-start gap-2 font-medium">
+                    <Checkbox className="mt-0.5" checked={endsDeal} onCheckedChange={(v) => setEndsDeal(v === true)} />
+                    I understand my {plan.name} plan will end
+                  </label>
+                </div>
+              )}
               {gatewaysLoading ? (
                 <div className="h-16 animate-pulse rounded-xl bg-muted" />
               ) : enabledMethods.length > 0 ? (
@@ -506,7 +549,7 @@ export default function OrgBilling() {
                     : "No payment methods are currently available. Please try again later."}
                 </div>
               )}
-              <Button className="w-full" size="lg" onClick={pay} disabled={processing || !gateway}>
+              <Button className="w-full" size="lg" onClick={pay} disabled={processing || !gateway || (noExpiry && !endsDeal)}>
                 {processing ? <><Loader2 className="animate-spin" /> Processing…</> : <><Lock /> Pay {formatAud(selectedPrice / 100)}</>}
               </Button>
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
