@@ -39,6 +39,7 @@ import {
   toBaseCents,
   automationConditionFromParams,
   parseAutomationRuleParams,
+  parseHomeCourses,
 } from "@grslearning/shared";
 import type { Db } from "../../common/types";
 import { toCourseSummary } from "../courses/course.mapper";
@@ -615,7 +616,19 @@ export class AdminService {
   }
 
   // ── platform settings ──────────────────────────────────────────────────────
-  private toSettingsDto(s: PlatformSettings): PlatformSettingsDto {
+  private async toSettingsDto(s: PlatformSettings): Promise<PlatformSettingsDto> {
+    const picks = parseHomeCourses(s.homeCourses);
+    const courses = await this.repo.findHomeCourseRefs([...picks.top, ...picks.popular]);
+    const byId = new Map(courses.map((c) => [c.id, c]));
+    const refs = (ids: string[]) =>
+      ids.map((id) => {
+        const c = byId.get(id);
+        return {
+          id,
+          title: c?.title ?? "Deleted course",
+          available: !!c && c.status === "PUBLISHED" && c.visibility === "PUBLIC" && !c.archivedAt,
+        };
+      });
     return {
       platformName: s.platformName,
       supportEmail: s.supportEmail,
@@ -623,6 +636,7 @@ export class AdminService {
       paypalEnabled: s.paypalEnabled,
       sslcommerzEnabled: s.sslcommerzEnabled,
       notifications: (s.notifications ?? {}) as Record<string, boolean>,
+      homeCourses: { top: refs(picks.top), popular: refs(picks.popular) },
       updatedAt: s.updatedAt.toISOString(),
     };
   }

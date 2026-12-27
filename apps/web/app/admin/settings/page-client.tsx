@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { CreditCard, Building2, Users2, Bell, Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FormSkeleton, PageHeaderSkeleton } from '@/components/shared/loading-skeletons';
+import { HomeCoursesCard } from './_components/home-courses-card';
 import { ChangePasswordCard } from '@/components/shared/change-password-card';
 
 /** Admin notification toggles. Keys are persisted in `settings.notifications`. */
@@ -136,6 +137,8 @@ export default function AdminSettings() {
           </Button>
         </CardContent>
       </Card>
+
+      <HomeCoursesCard settings={settings} />
 
       {/* Payments */}
       <Card>

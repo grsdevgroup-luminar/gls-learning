@@ -172,6 +172,13 @@ export interface SectionDto {
   lessons: LessonPublicDto[];
 }
 
+/** Home page course sections. null = no admin picks (or none still public),
+ *  so the home page uses its automatic list for that section. */
+export interface HomeCoursesDto {
+  top: CourseSummaryDto[] | null;
+  popular: CourseSummaryDto[] | null;
+}
+
 export interface CourseSummaryDto {
   id: string;
   courseNumber: string;

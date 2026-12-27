@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CourseDetailDto } from "@grslearning/shared";
 import { useStore } from "@/lib/context/store";
-import { Price } from "@/components/shared/price";
+// import { Price } from "@/components/shared/price"; // TEMP-HIDDEN: prices hidden for now
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+// import { Badge } from "@/components/ui/badge"; // TEMP-HIDDEN: "% off" badge hidden for now
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { courseArticleCount, courseResourceCount } from "@/lib/course-stats";
 import { formatDurationSec } from "@/lib/format";
-import { regionalAud } from "@/lib/pricing";
+// import { regionalAud } from "@/lib/pricing"; // TEMP-HIDDEN: "% off" badge hidden for now
 import { toast } from "sonner";
 import { useSession } from "@/lib/api/session";
 import { useEnrollFree } from "@/lib/api/hooks";
@@ -31,11 +31,12 @@ import { useEnrollFree } from "@/lib/api/hooks";
  *  cart membership, add/buy) comes from client-only store state, so it
  *  takes just the static `course` and reads the rest itself. */
 export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
-  const { inCart, addToCart, isEnrolled, region } = useStore();
+  const { inCart, addToCart, isEnrolled /*, region */ } = useStore(); // TEMP-HIDDEN: region feeds the hidden "% off" badge
+  // TEMP-HIDDEN: prices are hidden for now, so the "% off" badge is too.
   // Badge from the same regional figures the Price above shows.
-  const nowAud = regionalAud(course.basePriceCents / 100, region);
-  const wasAud = course.originalPriceCents ? regionalAud(course.originalPriceCents / 100, region) : 0;
-  const pctOff = wasAud > nowAud ? Math.round((1 - nowAud / wasAud) * 100) : 0;
+  // const nowAud = regionalAud(course.basePriceCents / 100, region);
+  // const wasAud = course.originalPriceCents ? regionalAud(course.originalPriceCents / 100, region) : 0;
+  // const pctOff = wasAud > nowAud ? Math.round((1 - nowAud / wasAud) * 100) : 0;
   const { user, role, isLoading } = useSession();
   const isInstructor = !isLoading && role === "INSTRUCTOR";
   const hasPendingApplication =
@@ -120,6 +121,7 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
     <Card className="overflow-hidden shadow-xl lg:sticky lg:top-20">
       <div className="brand-gradient h-2" />
       <CardContent className="space-y-4 pt-6">
+        {/* TEMP-HIDDEN: course price hidden for now.
         <Price
           basePrice={course.basePriceCents / 100}
           originalPrice={
@@ -134,6 +136,7 @@ export function CoursePurchaseCard({ course }: { course: CourseDetailDto }) {
             {pctOff}% off · limited time
           </Badge>
         )}
+        */}
 
         {isLoading ? null : managesCourseAccess ? (
           <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-center text-sm text-muted-foreground">

@@ -20,6 +20,7 @@ import { MAX_PAGE_SIZE } from "@grslearning/shared";
 import type {
   AuthUserDto,
   CourseSummaryDto,
+  HomeCoursesDto,
   InstructorRosterDto,
   Paginated,
   ReviewDto,
@@ -81,7 +82,7 @@ export default async function HomePage() {
   if (user?.role === "DELIVERY_PARTNER") redirect("/delivery-partner");
 
   // Server-fetched so the landing page ships real, indexable content.
-  const [coursePage, bestsellers, instructors, categories, testimonials] = await Promise.all([
+  const [coursePage, autoBestsellers, instructors, categories, testimonials, homePicks] = await Promise.all([
     safe(serverApi<Paginated<CourseSummaryDto>>(`/courses?pageSize=${MAX_PAGE_SIZE}`), {
       items: [],
       page: 1,
@@ -93,10 +94,14 @@ export default async function HomePage() {
     safe(serverApi<InstructorRosterDto[]>("/instructors"), []),
     safe(serverApi<string[]>("/categories"), []),
     safe(serverApi<ReviewDto[]>("/reviews/featured"), []),
+    safe(serverApi<HomeCoursesDto>("/courses/home"), { top: null, popular: null }),
   ]);
 
   const publishedCourses = coursePage.items;
-  const popular = publishedCourses?.slice(0, 8) ?? [];
+  // Admin picks (Admin → Settings → Home page courses) win; a section with no
+  // picks keeps its automatic list.
+  const bestsellers = homePicks.top ?? autoBestsellers;
+  const popular = homePicks.popular ?? publishedCourses?.slice(0, 8) ?? [];
   // Course counts per category — feeds the neutral hero showcase and lets it
   // rank categories by volume without promoting any single course.
   const countByCategory = publishedCourses.reduce<Record<string, number>>(
@@ -220,6 +225,9 @@ export default async function HomePage() {
 
       <PersonalizedRecommendations />
 
+      {/* ── Popular ────────────────────────────────────────────── */}
+      <SectionGrid title="Popular right now" courses={popular} />
+
       {/* ── Features (integrated panel, not floating cards) ─────── */}
       <Section tinted size="lg">
           <SectionHeading
@@ -242,9 +250,6 @@ export default async function HomePage() {
             ))}
           </Stagger>
       </Section>
-
-      {/* ── Popular ────────────────────────────────────────────── */}
-      <SectionGrid title="Popular right now" courses={popular} />
 
       {/* ── Instructors ────────────────────────────────────────── */}
       {instructors.length > 0 && (
