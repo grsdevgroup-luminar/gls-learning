@@ -272,7 +272,41 @@ export interface PlatformSettingsDto {
   paypalEnabled: boolean;
   sslcommerzEnabled: boolean;
   notifications: Record<string, boolean>;
+  /** Courses admins picked for the home page, in display order. */
+  homeCourses: { top: HomeCourseRefDto[]; popular: HomeCourseRefDto[] };
   updatedAt: string;
+}
+
+export const HOME_TOP_COURSE_LIMIT = 4;
+export const HOME_POPULAR_COURSE_LIMIT = 8;
+
+/** A picked course as the admin settings screen shows it. `available` is false
+ *  when the course is no longer published and public, so the home page skips it. */
+export interface HomeCourseRefDto {
+  id: string;
+  title: string;
+  available: boolean;
+}
+
+const homeCourseIds = (max: number) =>
+  z
+    .array(z.string().min(1).max(64))
+    .max(max, `Choose at most ${max} courses`)
+    .refine((ids) => new Set(ids).size === ids.length, { message: "Each course can only be chosen once" });
+
+/** Home page picks, in display order. An empty list means "automatic". */
+export const homeCoursesSchema = z.object({
+  top: homeCourseIds(HOME_TOP_COURSE_LIMIT),
+  popular: homeCourseIds(HOME_POPULAR_COURSE_LIMIT),
+});
+export type HomeCoursesInput = z.infer<typeof homeCoursesSchema>;
+
+/** Reads the stored picks, treating anything missing or malformed as empty. */
+export function parseHomeCourses(value: unknown): HomeCoursesInput {
+  const v = (value ?? {}) as Partial<Record<keyof HomeCoursesInput, unknown>>;
+  const ids = (list: unknown, max: number) =>
+    Array.isArray(list) ? [...new Set(list.filter((id): id is string => typeof id === "string"))].slice(0, max) : [];
+  return { top: ids(v.top, HOME_TOP_COURSE_LIMIT), popular: ids(v.popular, HOME_POPULAR_COURSE_LIMIT) };
 }
 
 /** Every field optional: the settings form saves one card at a time. */
@@ -284,6 +318,7 @@ export const updatePlatformSettingsSchema = z
     paypalEnabled: z.boolean(),
     sslcommerzEnabled: z.boolean(),
     notifications: z.record(z.boolean()),
+    homeCourses: homeCoursesSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CourseDetailDto } from "@grslearning/shared";
 import { useStore } from "@/lib/context/store";
-import { Price } from "@/components/shared/price";
+// import { Price } from "@/components/shared/price"; // TEMP-HIDDEN: prices hidden for now
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PlayCircle, ShoppingCart, ChevronUp, Loader2 } from "lucide-react";
@@ -83,6 +83,7 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
               onClick={() => setOpen(true)}
               className="flex min-w-0 flex-1 items-center gap-1 text-left"
             >
+              {/* TEMP-HIDDEN: course price hidden for now.
               <Price
                 basePrice={course.basePriceCents / 100}
                 originalPrice={
@@ -92,6 +93,8 @@ export function MobilePurchaseBar({ course }: { course: CourseDetailDto }) {
                 }
                 size="sm"
               />
+              */}
+              <span className="truncate text-sm font-medium">Course options</span>
               <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
 

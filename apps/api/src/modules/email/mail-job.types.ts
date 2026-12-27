@@ -13,6 +13,8 @@ export interface MailJobData {
   to: string;
   vars: Record<string, unknown>;
   ctaHref?: string;
+  /** Where replies go, when not the configured default (contact messages). */
+  replyTo?: string;
   protectedHtml?: string;
   attachments?: MailAttachment[];
 }

@@ -241,6 +241,21 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     ],
   },
   ...notificationEventTemplates(),
+  contact_message: {
+    key: "contact_message",
+    label: "Contact form message",
+    category: "admin_alerts",
+    description: "Sent to the support email (Admin → Settings) when someone uses the Contact page. Replying answers the sender.",
+    defaultSubject: "{{topic}}: message from {{sender_name}}",
+    defaultBody: "{{message}}\n\nName: {{sender_name}}\nEmail: {{sender_email}}\nPhone: {{sender_phone}}\n\nReply to this email to answer {{sender_name}}.",
+    variables: [
+      v("sender_name", "The sender's name", "Priya Nair"),
+      v("sender_email", "The sender's email address", "priya@example.com"),
+      v("sender_phone", "The sender's phone number, or \"Not given\"", "Not given"),
+      v("topic", "The topic they chose", "Courses and training"),
+      v("message", "What they wrote", "Do you run ISO 9001 training for teams?"),
+    ],
+  },
   admin_alert_new_enrollment: {
     key: "admin_alert_new_enrollment",
     label: "Admin alert — new enrollment",

@@ -5,7 +5,7 @@ import type { CourseSummaryDto, Paginated } from "@grslearning/shared";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3001";
 
-const STATIC_ROUTES = ["", "/courses", "/teach", "/login", "/signup"];
+const STATIC_ROUTES = ["", "/courses", "/about", "/careers", "/contact", "/help", "/terms", "/teach", "/login", "/signup"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = STATIC_ROUTES.map((path) => ({

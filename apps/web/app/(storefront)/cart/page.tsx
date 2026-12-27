@@ -12,7 +12,7 @@ import { formatLocal, regionalAud } from "@/lib/pricing";
 import { formatMoney } from "@/lib/format";
 import { BASE_CURRENCY } from "@grslearning/shared";
 import { CourseArt } from "@/components/shared/course-art";
-import { Stars } from "@/components/shared/stars";
+// import { Stars } from "@/components/shared/stars"; // TEMP-HIDDEN: course rating hidden for now
 import { BestsellerBadge } from "@/components/shared/bestseller-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -195,7 +195,9 @@ export default function CartPage() {
                     </Link>
                     <p className="break-words text-xs text-muted-foreground">{c.instructor.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                      {/* TEMP-HIDDEN: course rating hidden for now.
                       <Stars rating={c.ratingAvg} size={12} showValue />
+                      */}
                       {c.bestseller && <BestsellerBadge />}
                     </div>
                     {ineligible && (

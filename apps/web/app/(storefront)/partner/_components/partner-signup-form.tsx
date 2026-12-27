@@ -8,6 +8,7 @@ import { DeliveryPartnerSignupSchema, ReapplyDeliveryPartnerSchema, type Partner
 import { api, type DeliveryPartnerApplicationDto } from "@/lib/api/endpoints";
 import { Magnetic, Stagger } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
+import { LegalLinks } from "@/components/shared/legal-links";
 import { CountryField } from "@/components/shared/country-field";
 import { CustomFieldsEditor } from "@/components/shared/custom-fields-editor";
 import { StagedDocumentPicker, type StagedDocument } from "@/components/shared/staged-document-picker";
@@ -220,7 +221,7 @@ export function PartnerSignupForm({ previous }: { previous?: DeliveryPartnerAppl
           </Button>
         </Magnetic>
         {!reapplying && <p className="mt-4 text-center text-xs text-muted-foreground">
-          By continuing you agree to our Terms &amp; Privacy Policy.
+          By continuing you agree to our <LegalLinks />.
         </p>}
       </form>
     </AuthCard>

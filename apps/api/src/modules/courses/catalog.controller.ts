@@ -32,6 +32,13 @@ export class CatalogController {
     return this.courses.recommendedFor(user.id, preferences.categories, preferences.keywords, Number(limit) || 8);
   }
 
+  /** Admin-picked home page courses (Admin → Settings → Home page courses). */
+  @Public()
+  @Get("courses/home")
+  home() {
+    return this.courses.homeCourses();
+  }
+
   @Public()
   @Get("courses/bestsellers")
   bestsellers() {

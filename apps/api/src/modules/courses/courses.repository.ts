@@ -117,6 +117,13 @@ export class CoursesRepository {
     });
   }
 
+  findHomeCoursePicks() {
+    return this.prisma.platformSettings.findUnique({
+      where: { id: "singleton" },
+      select: { homeCourses: true },
+    });
+  }
+
   findPublicCourseSummariesByIds(ids: string[]) {
     return this.prisma.course.findMany({
       where: {

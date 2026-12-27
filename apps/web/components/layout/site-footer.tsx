@@ -8,7 +8,8 @@ import { ArrowRight, ArrowUp, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/shared/logo';
 import { Stagger, StaggerItem } from '@/components/shared/motion';
 import { useSession } from '@/lib/api/session';
-import { useCategories } from '@/lib/api/hooks';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api/endpoints';
 
 const cols = [
   {
@@ -23,36 +24,50 @@ const cols = [
   {
     title: 'Company',
     links: [
-      ['About', '#'],
-      ['Careers', '#'],
-      ['Blog', '#'],
+      ['About', '/about'],
+      ['Careers', '/careers'],
+      ['Blog', '/blog'],
     ],
   },
   {
     title: 'Support',
     links: [
       ['Verify a certificate', '/verify'],
-      ['Help center', '#'],
-      ['Contact', '#'],
-      ['Terms & privacy', '#'],
+      ['Help center', '/help'],
+      ['Contact', '/contact'],
+      ['Terms & privacy', '/terms'],
     ],
   },
 ];
 
-const MAX_CATEGORIES = 5;
+const MAX_FOOTER_COURSES = 5;
+
+/** The home page's "Popular right now" courses: the admin's picks
+ *  (Admin → Settings → Home page courses), else the first courses of the list. */
+function usePopularCourses() {
+  return useQuery({
+    queryKey: ['footer', 'popular-courses'],
+    queryFn: async () => {
+      const home = await api.homeCourses();
+      if (home.popular) return home.popular;
+      return (await api.courses({ pageSize: MAX_FOOTER_COURSES })).items;
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+}
 
 export function SiteFooter() {
   const { user, role, isLoading } = useSession();
   const showTeachLink = !isLoading && (!user || role === 'INSTRUCTOR');
-  const { data: categories = [] } = useCategories();
+  const { data: popularCourses = [] } = usePopularCourses();
 
-  // Always rendered (even before categories load) so it joins the stagger
+  // Always rendered (even before the courses load) so it joins the stagger
   // cascade on first view; a column mounted later would stay hidden.
   const columns = [
     {
-      title: 'Categories',
+      title: 'Popular courses',
       links: [
-        ...categories.slice(0, MAX_CATEGORIES).map((c) => [c, `/courses?category=${encodeURIComponent(c)}`]),
+        ...popularCourses.slice(0, MAX_FOOTER_COURSES).map((c) => [c.title, `/courses/${encodeURIComponent(c.slug)}`]),
         ['All courses', '/courses'],
       ],
     },

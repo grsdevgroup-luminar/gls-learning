@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { LegalLinks } from '@/components/shared/legal-links';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useRegister } from '@/lib/api/session';
@@ -163,7 +164,7 @@ function SignupForm() {
         </Magnetic>
       </form>
       <p className="mt-4 text-center text-xs text-muted-foreground">
-        By signing up you agree to our Terms & Privacy Policy.
+        By signing up you agree to our <LegalLinks />.
       </p>
       <AuthDivider />
       <div className="space-y-2 text-center text-sm text-muted-foreground">
