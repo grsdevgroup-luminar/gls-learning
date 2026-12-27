@@ -205,6 +205,8 @@ export const NotificationEvent = {
   ORG_PLAN_EXPIRING: "ORG_PLAN_EXPIRING",
   ORG_PLAN_EXPIRED: "ORG_PLAN_EXPIRED",
   ORG_USAGE_LIMIT: "ORG_USAGE_LIMIT",
+  ORG_CUSTOM_PLAN_REQUESTED: "ORG_CUSTOM_PLAN_REQUESTED",
+  ORG_CUSTOM_PLAN_READY: "ORG_CUSTOM_PLAN_READY",
 } as const;
 export type NotificationEvent =
   (typeof NotificationEvent)[keyof typeof NotificationEvent];

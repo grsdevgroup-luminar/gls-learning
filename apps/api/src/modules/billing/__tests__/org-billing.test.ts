@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { addInterval, nextPeriod } from "../org-plan";
 import { OrgSubscriptionActivator } from "../org-subscription.activator";
@@ -63,10 +63,10 @@ describe("nextPeriod", () => {
 });
 
 // ── activation ───────────────────────────────────────────────────────────
-function makeActivator(org: Record<string, unknown>, plan: Record<string, unknown> = { id: "plan_std", name: "Standard", isFree: false, monthlyPriceCents: 9900, yearlyPriceCents: null, seatLimit: 50, courseLimit: 15, courseMinutesLimit: 1200, staffLimit: 5, storageGbLimit: 50, streamingGbMonthly: 300, uploadMinutesMonthly: 300, customCertificates: true }) {
+function makeActivator(org: Record<string, unknown>, plan: Record<string, unknown> = { id: "plan_std", name: "Standard", isFree: false, monthlyPriceCents: 9900, yearlyPriceCents: null, seatLimit: 50, courseLimit: 15, courseMinutesLimit: 1200, staffLimit: 5, storageGbLimit: 50, streamingGbMonthly: 300, uploadMinutesMonthly: 300 }) {
   const tx = {
     order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    organization: { findUniqueOrThrow: vi.fn().mockResolvedValue(org), update: vi.fn().mockResolvedValue(org) },
+    organization: { findUniqueOrThrow: vi.fn().mockResolvedValue(org), update: vi.fn().mockResolvedValue(org), updateMany: vi.fn() },
     orgPlan: { findUniqueOrThrow: vi.fn().mockResolvedValue(plan) },
     orgMember: { findMany: vi.fn().mockResolvedValue([{ userId: "owner_1" }]) },
     $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
@@ -115,6 +115,14 @@ describe("OrgSubscriptionActivator", () => {
     const data = tx.organization.update.mock.calls[0][0].data;
     expect(data.planId).toBeUndefined(); // stays on Premium
     expect(data.planPeriodEnd.getTime()).toBeGreaterThan(premiumOrg.planPeriodEnd.getTime()); // money → extra time
+  });
+
+  it("never puts an end date on a plan an admin made no-expiry during the checkout", async () => {
+    const deal = { ...freeOrg, planId: "plan_std", plan: { id: "plan_std", name: "Standard", isFree: false, monthlyPriceCents: 9900, yearlyPriceCents: null } };
+    const { activator, tx, notifications } = makeActivator(deal);
+    await activator.activate(paidOrder());
+    expect(tx.organization.update).not.toHaveBeenCalled();
+    expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: "Subscription payment needs review" }), tx);
   });
 
   it("flags a stale payment for review when the org is on Free", async () => {
@@ -182,6 +190,29 @@ describe("OrgBillingService.checkout", () => {
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
+  it("lets an org renew its own plan when it's hidden or over its limits, but not buy a hidden one", async () => {
+    const hidden = { ...stdPlan, active: false };
+    const own = makeBilling({ plan: hidden, usedSeats: 80 });
+    own.prisma.organization.findFirst.mockResolvedValue({ ...(await own.prisma.organization.findFirst()), planId: "plan_std" });
+    await own.service.checkout(owner, "acme", body);
+    expect(own.prisma.order.create).toHaveBeenCalled();
+    await expect(makeBilling({ plan: hidden }).service.checkout(owner, "acme", body)).rejects.toThrow(NotFoundException);
+  });
+
+  it("protects a no-expiry plan: no renewal, and switching needs confirmation", async () => {
+    const onDeal = async (planId: string) => {
+      const w = makeBilling();
+      w.prisma.organization.findFirst.mockResolvedValue({ ...(await w.prisma.organization.findFirst()), planId, planPeriodEnd: null, plan: { id: planId, name: "Deal", isFree: false } });
+      return w;
+    };
+    await expect((await onDeal("plan_std")).service.checkout(owner, "acme", { ...body, endNoExpiryPlan: true })).rejects.toThrow("nothing to renew");
+    const w = await onDeal("plan_deal");
+    await expect(w.service.checkout(owner, "acme", body)).rejects.toThrow("review and confirm");
+    expect(w.prisma.order.create).not.toHaveBeenCalled();
+    await w.service.checkout(owner, "acme", { ...body, endNoExpiryPlan: true });
+    expect(w.prisma.order.create).toHaveBeenCalled();
+  });
+
   it("won't replay an Idempotency-Key that was used for a different checkout", async () => {
     const { service, prisma } = makeBilling();
     prisma.order.findUnique.mockResolvedValue({ id: "ord_old" });
@@ -194,17 +225,24 @@ describe("OrgBillingService.checkout", () => {
 describe("OrgBillingService.refundOrder", () => {
   function makeRefund(org: Record<string, unknown>, paid: Record<string, unknown>) {
     const tx = {
-      order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-      organization: { findUniqueOrThrow: vi.fn().mockResolvedValue(org), update: vi.fn().mockResolvedValue(org) },
-      orgPlan: { findFirst: vi.fn().mockResolvedValue({ id: "plan_free", isFree: true, seatLimit: 15, courseLimit: 3, courseMinutesLimit: 60, staffLimit: 5, storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60, customCertificates: false }) },
+      order: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi.fn().mockResolvedValue([
+          { id: "ord_b", totalCents: 9900, paidAt: new Date(t0 - DAY), planCarriedCents: null },
+          { id: "ord_a", totalCents: 9900, planCarriedCents: null, ...paid },
+        ].filter((o) => o.id === "ord_a" || org.planOrderId === "ord_b")),
+      },
+      organization: { findUniqueOrThrow: vi.fn().mockResolvedValue(org), update: vi.fn().mockResolvedValue(org), updateMany: vi.fn() },
+      orgPlan: { findFirst: vi.fn().mockResolvedValue({ id: "plan_free", isFree: true, seatLimit: 15, courseLimit: 3, courseMinutesLimit: 60, staffLimit: 5, storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60 }) },
       orgMember: { findMany: vi.fn().mockResolvedValue([]) },
       $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
     };
     const prisma = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
     const payments = { refundGatewayPayment: vi.fn().mockResolvedValue(undefined) };
     const orders = { findById: vi.fn().mockResolvedValue({ id: "ord_a", purpose: "ORG_SUBSCRIPTION", status: "PAID", orgId: "org_1", userId: "u", totalCents: 9900, items: [], ...paid }) };
-    const notifications = { notify: vi.fn(), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
-    const service = new OrgBillingService(prisma as never, {} as never, payments as never, orders as never, notifications as never, { record: vi.fn() } as never, {} as never);
+    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn(), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
+    const activator = new OrgSubscriptionActivator(prisma as never, notifications as never, { record: vi.fn() } as never);
+    const service = new OrgBillingService(prisma as never, {} as never, payments as never, { ...orders, reverseSubscription: activator.reverse.bind(activator) } as never, notifications as never, { record: vi.fn() } as never, {} as never);
     return { service, tx, payments };
   }
   const t0 = Date.now();
@@ -230,5 +268,232 @@ describe("OrgBillingService.refundOrder", () => {
     const { service, tx } = makeRefund(oneMonth, { id: "ord_a", paidAt: new Date(t0 - 15 * DAY) });
     await service.refundOrder("admin", "ord_a", "requested");
     expect(tx.organization.update.mock.calls[0][0].data).toMatchObject({ planId: "plan_free", planPaidCents: 0 });
+  });
+});
+
+// Real activation + refund code over one in-memory org, so what one writes the other reads.
+describe("pay, renew or switch, then refund", () => {
+  const limits = { seatLimit: 50, courseLimit: 15, courseMinutesLimit: 1200, staffLimit: 5, storageGbLimit: 50, streamingGbMonthly: 300, uploadMinutesMonthly: 300 };
+  const plans: Record<string, Record<string, unknown>> = {
+    free: { id: "free", name: "Free", isFree: true, monthlyPriceCents: 0, yearlyPriceCents: null, ...limits, streamingGbMonthly: 20 },
+    std: { id: "std", name: "Standard", isFree: false, monthlyPriceCents: 9900, yearlyPriceCents: null, ...limits },
+    prem: { id: "prem", name: "Premium", isFree: false, monthlyPriceCents: 24900, yearlyPriceCents: null, ...limits },
+  };
+  function world() {
+    vi.useFakeTimers({ now: new Date("2026-03-15T00:00:00Z") });
+    const org: Record<string, any> = { id: "o", slug: "o", name: "Acme", planId: "free", planInterval: null, planPeriodStart: null, planPeriodEnd: null, planPaidCents: 0, planOrderId: null, planChangedAt: new Date("2026-03-01T00:00:00Z"), streamingGbMonthly: 20, streamingBytesMonth: 0 };
+    const rows: Record<string, any> = {};
+    // Every query takes a moment, as in production.
+    const tick = () => vi.setSystemTime(Date.now() + 3);
+    const tx = {
+      order: {
+        updateMany: async ({ where, data }: any) => {
+          tick();
+          const hit = Object.values(rows).filter((o) =>
+            where.id ? o.id === where.id && [where.status.in ?? where.status].flat().includes(o.status) : (o.planCarriedCents ?? 0) > 0);
+          hit.forEach((o) => Object.assign(o, data));
+          return { count: hit.length };
+        },
+        findMany: async ({ where }: any) => (tick(), Object.values(rows).filter((o) => o.status === "PAID" && o.id !== where.id?.not).map((o) => ({ ...o }))),
+        update: async ({ where, data }: any) => (tick(), Object.assign(rows[where.id], data)),
+      },
+      organization: {
+        findUniqueOrThrow: async () => (tick(), { ...org, plan: plans[org.planId] }),
+        update: async ({ data }: any) => (tick(), Object.assign(org, data)),
+        // applyPlan's "smaller streaming allowance starts afresh".
+        updateMany: async ({ where, data }: any) => {
+          if (org.streamingGbMonthly === null || org.streamingGbMonthly > where.OR[1].streamingGbMonthly.gt) Object.assign(org, data);
+        },
+      },
+      orgPlan: { findUniqueOrThrow: async ({ where }: any) => plans[where.id], findFirst: async () => plans.free },
+      orgMember: { findMany: async () => [] },
+      $queryRaw: async () => (tick(), [{ id: "o" }]),
+    };
+    const prisma = { ...tx, orgPlan: { findUnique: async ({ where }: any) => plans[where.id] }, $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn(), notifyEmailAfterCommit: vi.fn() };
+    const audit = { record: vi.fn() };
+    const activator = new OrgSubscriptionActivator(prisma as never, notifications as never, audit as never);
+    const billing = new OrgBillingService(prisma as never, {} as never, { refundGatewayPayment: vi.fn() } as never, { findById: async (id: string) => ({ ...rows[id] }), reverseSubscription: activator.reverse.bind(activator) } as never, notifications as never, audit as never, {} as never);
+    return {
+      org, rows,
+      at: (iso: string) => vi.setSystemTime(new Date(iso)),
+      pay: async (id: string, planId: string) => {
+        rows[id] = { id, userId: "u", orgId: "o", orgPlanId: planId, planInterval: "MONTHLY", totalCents: plans[planId].monthlyPriceCents, purpose: "ORG_SUBSCRIPTION", status: "PENDING", createdAt: new Date(), paidAt: null, planCarriedCents: null, items: [] };
+        tick();
+        await activator.activate({ ...rows[id] } as never);
+      },
+      assign: (planId: string, end: string | null) => billing.assignPlan("admin", "o", { planId, periodEnd: end }),
+      notifications, audit,
+      reversedByProvider: (id: string) => activator.reverse({ ...rows[id] } as never, { actorUserId: null, reason: "REFUND reported by STRIPE", how: "refunded" }),
+      refund: (id: string) => billing.refundOrder("admin", id, "requested"),
+      daysLeft: () => (org.planPeriodEnd - Date.now()) / DAY,
+    };
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it("takes back the first payment's month after a renewal", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    await w.pay("b", "std");
+    expect(w.daysLeft()).toBeCloseTo(61, 0);
+    await w.refund("a");
+    expect(w.org.planId).toBe("std");
+    expect(w.daysLeft()).toBeCloseTo(30.5, 0);
+  });
+
+  it("a provider's refund takes the time back once, tells admins, and the admin's own refund stays on record", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    await w.pay("b", "std");
+    w.notifications.notifyAdmins.mockClear();
+    await w.reversedByProvider("a");
+    await w.reversedByProvider("a");
+    expect(w.daysLeft()).toBeCloseTo(30.5, 0);
+    expect(w.notifications.notifyAdmins).toHaveBeenCalledTimes(1);
+    // Admin clicked refund, but Stripe's message got here first.
+    w.rows.b.status = "PAID";
+    const refund = w.refund("b");
+    await w.reversedByProvider("b");
+    await refund;
+    expect(w.org.planId).toBe("free");
+    expect(w.audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: "admin", action: "ADMIN_ORG_SUBSCRIPTION_REFUNDED" }), expect.anything());
+  });
+
+  it("leaves the plan alone when the refunded payment is already used up", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    w.at("2026-04-10T00:00:00Z");
+    await w.pay("b", "std");
+    w.at("2026-04-25T00:00:00Z");
+    const end = w.org.planPeriodEnd;
+    await w.refund("a");
+    expect(w.rows.a.status).toBe("REFUNDED");
+    expect(w.org.planPeriodEnd).toEqual(end);
+  });
+
+  it("takes back only the carried-over days when the old plan's payment is refunded after an upgrade", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    w.at("2026-03-30T12:00:00Z"); // half the month left
+    await w.pay("b", "prem");
+    expect(w.rows.a.planCarriedCents).toBeCloseTo(4950, -1);
+    expect(w.daysLeft()).toBeGreaterThan(36);
+    await w.refund("a");
+    expect(w.org.planId).toBe("prem");
+    expect(w.daysLeft()).toBeCloseTo(31, 0); // the Premium month itself
+    expect(w.org.planPaidCents).toBeCloseTo(24900, -1);
+  });
+
+  it("forgets carried value once the org is back on Free", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    await w.pay("b", "prem");
+    await w.refund("b");
+    // Only a's carried days are left on Premium; refunding it too ends the plan.
+    expect(w.org.planId).toBe("prem");
+    await w.refund("a");
+    expect(w.org.planId).toBe("free");
+    await w.pay("c", "std");
+    expect(w.org.planPaidCents).toBe(9900);
+  });
+
+  it("keeps paid value when an admin changes the paid-until date", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    await w.assign("std", "2026-05-15T00:00:00.000Z");
+    expect(w.org.planPaidCents).toBeCloseTo(9900, -1);
+    await w.pay("b", "prem"); // the unused $99 still becomes extra Premium time
+    expect(w.org.planPaidCents).toBeCloseTo(9900 + 24900, -1);
+    expect(w.rows.a.planCarriedCents).toBeCloseTo(9900, -1);
+  });
+
+  it("keeps paid value when an admin moves the org to another plan, and a refund takes it back", async () => {
+    const w = world();
+    await w.pay("a", "std");
+    await w.assign("prem", "2026-04-15T00:00:00.000Z");
+    expect(w.org.planPaidCents).toBeCloseTo(9900, -1);
+    await w.refund("a");
+    expect(w.org.planId).toBe("free");
+  });
+
+  it("holds no paid value on Free or a no-expiry plan", async () => {
+    for (const [plan, end] of [["free", null], ["prem", null]] as const) {
+      const w = world();
+      await w.pay("a", "std");
+      await w.assign(plan, end);
+      expect(w.org.planPaidCents).toBe(0);
+      expect(w.rows.a.planCarriedCents ?? 0).toBe(0);
+    }
+  });
+
+  it("starts streaming afresh on a smaller allowance, but not on an upgrade", async () => {
+    const w = world();
+    w.org.streamingBytesMonth = 5;
+    await w.pay("a", "std");
+    expect(w.org.streamingBytesMonth).toBe(5);
+    w.org.streamingBytesMonth = 200;
+    await w.assign("free", null);
+    expect(w.org.streamingBytesMonth).toBe(0);
+  });
+});
+
+describe("OrgBillingService.sweep", () => {
+  const free = { id: "free", name: "Free", isFree: true, streamingGbMonthly: 20, courseLimit: 3 };
+  const std = { id: "std", name: "Standard", isFree: false };
+  const at = (days: number) => new Date(now.getTime() + days * DAY);
+  function makeSweep(ends: Record<string, number>) {
+    const orgs: Record<string, any> = Object.fromEntries(Object.entries(ends).map(([id, d]) =>
+      [id, { id, slug: id, name: id, planId: "std", planPeriodEnd: at(d), planEndingNoticeFor: null, planEndedNoticeFor: null }]));
+    const broken = new Set<string>();
+    const organization = {
+      findMany: async ({ where: { planPeriodEnd: w } }: any) => Object.values(orgs).filter((o) => {
+        const e = o.planPeriodEnd;
+        return o.planId === "std" && e && (!w.gt || e > w.gt) && (!w.gte || e >= w.gte) && (!w.lt || e < w.lt) && (!w.lte || e <= w.lte);
+      }).map((o) => ({ ...o })),
+      findUniqueOrThrow: async ({ where }: any) => {
+        if (broken.has(where.id)) throw new Error("boom");
+        return { ...orgs[where.id], plan: std };
+      },
+      update: async ({ where, data }: any) => ({ ...Object.assign(orgs[where.id], data) }),
+      updateMany: async () => ({ count: 0 }),
+    };
+    const tx = {
+      organization, order: { updateMany: vi.fn() }, orgPlan: { findFirst: async () => free },
+      orgMember: { findMany: async ({ where }: any) => [{ userId: where.orgId }] }, $queryRaw: async () => [{ id: "x" }],
+    };
+    const sent: string[] = [];
+    const bodies: string[] = [];
+    const notifications = { notify: vi.fn(async (n: any) => { sent.push(`${n.userId}: ${n.title}`); bodies.push(n.body); }), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
+    const service = new OrgBillingService({ ...tx, $transaction: (fn: any) => fn(tx) } as never, {} as never, {} as never, {} as never, notifications as never, { record: vi.fn() } as never, {} as never);
+    return { service, orgs, broken, sent, bodies, notifications };
+  }
+
+  it("sends each notice once, even when a run was missed or repeated", async () => {
+    // 1 day left and 3 days into grace: the old 24-hour windows had both passed.
+    const { service, sent, bodies } = makeSweep({ soon: 1, over: -3, later: 10 });
+    await service.sweep(now);
+    await service.sweep(new Date(now.getTime() + 3600_000));
+    expect(sent).toEqual(["soon: Your plan ends soon", "over: Your plan has ended"]);
+    expect(bodies[1]).toContain("20 GB a month");
+  });
+
+  it("sends the notices again for a renewed period", async () => {
+    const { service, orgs, sent } = makeSweep({ a: 2 });
+    await service.sweep(now);
+    orgs.a.planPeriodEnd = at(32);
+    await service.sweep(at(30));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("carries on past an organization that fails, and retries it next run", async () => {
+    const { service, orgs, broken, sent, notifications } = makeSweep({ bad: -8, good: -8, soon: 2 });
+    broken.add("bad");
+    expect(await service.sweep(now)).toEqual({ downgraded: 1, failed: 1 });
+    expect(orgs.good.planId).toBe("free");
+    expect(sent).toEqual(["soon: Your plan ends soon", "good: Moved to the Free plan"]);
+    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(2);
+    broken.clear();
+    expect(await service.sweep(now)).toEqual({ downgraded: 1, failed: 0 });
+    expect(orgs.bad.planId).toBe("free");
   });
 });

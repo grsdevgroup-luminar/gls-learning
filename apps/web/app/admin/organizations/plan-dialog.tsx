@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { orgApi, orgPlansAdminApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatMoney } from "@/lib/format";
+import { formatAud, formatMoney } from "@/lib/format";
 import type { OrganizationDto } from "@grslearning/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,8 +17,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { ReasonConfirmDialog } from "@/components/shared/reason-confirm-dialog";
-import { Loader2, Settings2 } from "lucide-react";
+import { Loader2, Plus, Settings2 } from "lucide-react";
 import { toast } from "sonner";
+import { PlanFormDialog } from "../plans/plan-form-dialog";
 
 type SuspensionMode = NonNullable<OrganizationDto["suspensionMode"]>;
 
@@ -36,6 +37,7 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
     org.suspensionMode ?? "LOCK_NOW",
   );
   const [graceDays, setGraceDays] = useState("14");
+  const [requestedSeats, setRequestedSeats] = useState(org.requestedSeats?.toString() ?? "");
 
   const plansQuery = useQuery({
     queryKey: ["admin", "org-plans"],
@@ -53,6 +55,13 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
     (p) => p.id === org.planId || (p.active && (!p.orgId || p.orgId === org.id)),
   );
   const isFree = plans.find((p) => p.id === planId)?.isFree ?? false;
+  const customPlans = (plansQuery.data ?? []).filter((p) => p.orgId === org.id);
+  const createCustom = (variant: "default" | "outline") => (
+    <PlanFormDialog
+      forOrg={{ org, current: plansQuery.data?.find((p) => p.id === org.planId) }}
+      trigger={<Button variant={variant} size="sm" disabled={!plansQuery.data}><Plus /> Create custom plan</Button>}
+    />
+  );
   const planItems = plans.map((p) => ({ value: p.id, label: p.name }));
 
   const save = useMutation({
@@ -61,8 +70,10 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
       if (planId !== org.planId || end?.slice(0, 10) !== org.planPeriodEnd?.slice(0, 10)) {
         await orgPlansAdminApi.assign(org.id, { planId, periodEnd: end });
       }
+      const wanted = requestedSeats.trim() ? Math.max(1, Math.floor(Number(requestedSeats))) : null;
       await orgApi.update(org.id, {
         status,
+        ...(wanted !== org.requestedSeats && (wanted === null || Number.isFinite(wanted)) ? { requestedSeats: wanted } : {}),
         ...(status === "SUSPENDED"
           ? {
               suspensionMode,
@@ -104,6 +115,7 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           setPlanId(org.planId);
           setPeriodEnd(org.planPeriodEnd?.slice(0, 10) ?? "");
           setStatus(org.status);
+          setRequestedSeats(org.requestedSeats?.toString() ?? "");
         }
         setOpen(next);
       }}
@@ -143,9 +155,57 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           <p className="-mt-2 text-xs text-muted-foreground">
             {isFree
               ? "Free never expires."
-              : "Leave the date empty for no expiry (e.g. an invoiced deal). After it passes the org keeps the plan for a short grace period, then moves to Free."}{" "}
+              : "Leave the date empty for no expiry (e.g. an invoiced deal). After it passes the org keeps the plan for a short grace period, then moves to Free. Unused paid value is kept when you change the plan or date, but not with Free or no expiry."}{" "}
             {org.usedSeats} of {org.seatCount} seats in use.
           </p>
+          {org.customPlanRequestedAt && (
+            <div className="space-y-1 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+              <p className="font-medium">
+                Custom plan requested on {new Date(org.customPlanRequestedAt).toLocaleDateString()}
+              </p>
+              {org.customPlanRequestNote && (
+                <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">&ldquo;{org.customPlanRequestNote}&rdquo;</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Set the seats, courses, storage and price. Saving closes the request and tells the owner to subscribe in Billing.
+              </p>
+              <div className="pt-2">{createCustom("default")}</div>
+            </div>
+          )}
+          {(customPlans.length > 0 || !org.customPlanRequestedAt) && (
+            <div className="space-y-2">
+              <Label className="text-xs">Custom plans</Label>
+              {customPlans.map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{p.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {formatAud(p.monthlyPriceCents / 100)} / month ·{" "}
+                      {p.id === org.planId ? "current plan" : p.active ? "not subscribed" : "inactive"}
+                    </div>
+                  </div>
+                  <PlanFormDialog plan={p} trigger={<Button variant="outline" size="sm" className="h-7 text-xs">Edit</Button>} />
+                </div>
+              ))}
+              {!org.customPlanRequestedAt && createCustom("outline")}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor={`requested-seats-${org.id}`}>Requested seats</Label>
+            <Input
+              id={`requested-seats-${org.id}`}
+              type="number"
+              min={1}
+              max={100000}
+              inputMode="numeric"
+              placeholder="Not set"
+              value={requestedSeats}
+              onChange={(e) => setRequestedSeats(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              From the application. The owner sees an upgrade prompt while their plan has fewer seats. Leave empty to hide it.
+            </p>
+          </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Status</Label>
             <Select value={status} onValueChange={(v) => v && setStatus(v as OrganizationDto["status"])}>
@@ -235,8 +295,8 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
                         title={`Refund ${formatMoney(o.totalCents / 100, o.currency)}?`}
                         description={
                           o.current
-                            ? "Refunds through the payment gateway. This payment bought the current period, so the organization moves to Free."
-                            : "Refunds through the payment gateway."
+                            ? "Refunds through the payment gateway and takes back the time this payment added. If no time is left, the organization moves to Free."
+                            : "Refunds through the payment gateway. This payment's time is already used up, so the plan doesn't change."
                         }
                         reasonPlaceholder="Why is this payment being refunded?"
                         confirmLabel="Refund"

@@ -64,6 +64,37 @@ describe("org STAFF roles", () => {
     await expect(service.revokeInvitation(staffUser, "org_1", "inv_1")).rejects.toThrow(ForbiddenException);
   });
 
+  it("hides billing details from STAFF but not from the owner", async () => {
+    const row = { ...org, planPeriodEnd: new Date(), customPlanRequestedAt: new Date(), customPlanRequestNote: "secret" };
+    const findOrgBySlugOrId = vi.fn().mockResolvedValue(row);
+    const asStaff = makeService({ findOrgBySlugOrId, findAdminMembership: vi.fn().mockResolvedValue({ role: "STAFF" }) });
+    await expect(asStaff.service.get(staffUser, "org_1")).resolves.toMatchObject({ planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
+    const asOwner = makeService({ findOrgBySlugOrId, findAdminMembership: vi.fn().mockResolvedValue({ role: "ADMIN" }) });
+    await expect(asOwner.service.get(owner, "org_1")).resolves.toMatchObject({ customPlanRequestNote: "secret" });
+  });
+
+  it("gives a learner only their org's basics, from the list and when joining", async () => {
+    const row = {
+      ...org, adminEmail: "boss@techcorp.io", customPlanRequestNote: "secret",
+      members: [{ id: "m", orgId: "org_1", userId: "x", name: "X", email: "x@techcorp.io", role: "MEMBER", title: null, joinedAt: new Date() }],
+    };
+    const { service } = makeService({
+      findUserMemberships: vi.fn().mockResolvedValue([{ orgId: "org_1" }]),
+      findOrganizationsByIds: vi.fn().mockResolvedValue([row]),
+      findOrgBySlugOrId: vi.fn().mockResolvedValue(row),
+      findInvitationByTokenPlain: vi.fn().mockResolvedValue({
+        orgId: "org_1", email: "l@techcorp.io", role: "MEMBER", title: null,
+        claimedAt: null, declinedAt: null, expiresAt: new Date(Date.now() + 60_000),
+      }),
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: "u", email: "l@techcorp.io", name: "L", role: "STUDENT" }),
+      takeSeat: vi.fn().mockResolvedValue(true),
+    });
+    const learner = { id: "u", email: "l@techcorp.io", role: "STUDENT" as const };
+    const basics = ["accessLocked", "assignedCourseCount", "id", "name", "slug"];
+    expect(Object.keys((await service.myOrganizations(learner))[0]).sort()).toEqual(basics);
+    expect(Object.keys(await service.claimInvitation(learner, "tok")).sort()).toEqual(basics);
+  });
+
   it("owner invites STAFF without a free seat, up to the limit", async () => {
     const { service, repo } = makeService({
       findAdminMembership: ownerMembership,

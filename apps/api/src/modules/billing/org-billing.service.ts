@@ -10,6 +10,7 @@ import { ConfigService } from "@nestjs/config";
 import { Prisma, type OrgPlan, type Organization } from "@prisma/client";
 import {
   BASE_CURRENCY,
+  ORG_PLAN_GRACE_DAYS,
   ORG_PLAN_MIN_PRICE_CENTS,
   isOrgAccessLocked,
   type AssignOrgPlanInput,
@@ -19,6 +20,7 @@ import {
   type OrgPlanDto,
   type OrgPlanLimitsDto,
   type OrgUsageDto,
+  type RequestCustomPlanInput,
   type UpsertOrgPlanInput,
 } from "@grslearning/shared";
 import type { Env } from "../../config/env";
@@ -34,11 +36,15 @@ import { orgCourseUsage } from "../organizations/org-course-usage";
 import {
   NO_PERIOD,
   applyPlan,
+  applyPlanKeepingValue,
   findFreePlan,
   graceEndsAt,
   lockOrg,
   planLimitsData,
   planPrice,
+  remainingCents,
+  streamingNote,
+  unusedPayments,
   usageMonth,
 } from "./org-plan";
 import { GB, orgStorageBytes, orgStreamingBytes, orgUploadMinutesThisMonth } from "./org-usage";
@@ -85,6 +91,9 @@ export class OrgBillingService {
       .create({ data: { ...planData(input), orgId: input.orgId ?? null } })
       .catch(uniqueCode);
     void this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_PLAN_CREATED", entity: "OrgPlan", entityId: plan.id, metadata: { after: planData(input) } });
+    // The plan is saved; a failed notification must not turn that into an error
+    // (the admin would retry and create a duplicate).
+    if (plan.orgId && plan.active) await this.customPlanReady(plan.orgId, plan).catch(() => undefined);
     return toPlanDto(plan);
   }
 
@@ -111,6 +120,13 @@ export class OrgBillingService {
       entityId: id,
       metadata: { before: planData(toPlanDto(before)), after: planData(toPlanDto(plan)), orgsUpdated: orgs },
     });
+    // Changing the org's own plan answers its open request, like creating one.
+    if (plan.orgId && plan.active) {
+      const open = await this.prisma.organization
+        .count({ where: { id: plan.orgId, customPlanRequestedAt: { not: null } } })
+        .catch(() => 0);
+      if (open) await this.customPlanReady(plan.orgId, plan, "updated").catch(() => undefined);
+    }
     return toPlanDto(plan);
   }
 
@@ -129,7 +145,9 @@ export class OrgBillingService {
   }
 
   /** Platform admin puts an org on a plan without payment (invoiced or custom
-   *  deals). Carries no paid value, so it never yields carry-over credit. */
+   *  deals), or changes its paid-until date. Adds no paid value, but keeps what's
+   *  left of the org's own payments so later refunds and upgrades still count
+   *  it. Free and no-expiry periods can't hold value. */
   async assignPlan(adminId: string, orgId: string, input: AssignOrgPlanInput): Promise<void> {
     const plan = await this.prisma.orgPlan.findUnique({ where: { id: input.planId } });
     if (!plan) throw new NotFoundException("Plan not found");
@@ -140,8 +158,20 @@ export class OrgBillingService {
     const emails = await this.prisma.$transaction(async (tx) => {
       if (!(await lockOrg(tx, orgId))) throw new NotFoundException("Organization not found");
       const now = new Date();
-      const org = await applyPlan(tx, orgId, plan, { interval: null, start: end ? now : null, end, paidCents: 0, orderId: null }, now);
-      await this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_PLAN_ASSIGNED", entity: "Organization", entityId: orgId, metadata: { planId: plan.id, periodEnd: end?.toISOString() ?? null } }, tx);
+      const before = await tx.organization.findUniqueOrThrow({ where: { id: orgId } });
+      const samePlan = before.planId === plan.id;
+      const paidCents = end ? remainingCents(before, now) : 0;
+      const org = await applyPlanKeepingValue(tx, before, plan, {
+        interval: samePlan ? before.planInterval : null,
+        start: end ? now : null,
+        end,
+        paidCents,
+        orderId: samePlan ? before.planOrderId : null,
+      }, now);
+      // Putting the org on its own custom plan answers any open request.
+      if (plan.orgId === orgId)
+        await tx.organization.update({ where: { id: orgId }, data: { customPlanRequestedAt: null, customPlanRequestNote: null } });
+      await this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_PLAN_ASSIGNED", entity: "Organization", entityId: orgId, metadata: { planId: plan.id, periodEnd: end?.toISOString() ?? null, paidCentsKept: paidCents } }, tx);
       return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_CHANGED",
         title: `${plan.name} plan active`,
@@ -153,8 +183,9 @@ export class OrgBillingService {
 
   /** Refunds a subscription payment through its gateway and takes back the
    *  time it bought: its value comes off the end of the current period (Free
-   *  if nothing is left). A payment whose time is already used up or replaced
-   *  is refunded without touching the plan. */
+   *  if nothing is left). After a plan switch that value is what was carried
+   *  over. A payment whose time is already used up is refunded without
+   *  touching the plan. */
   async refundOrder(adminId: string, orderId: string, reason: string): Promise<{ ok: true }> {
     const order = await this.orders.findById(orderId);
     if (!order || order.purpose !== "ORG_SUBSCRIPTION") throw new NotFoundException("Subscription payment not found");
@@ -162,41 +193,7 @@ export class OrgBillingService {
     // Gateway first: if it fails nothing changes here and the admin can retry
     // (Stripe/PayPal refunds are keyed on the order, so a retry won't double-refund).
     await this.payments.refundGatewayPayment(order);
-    const emails = await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.order.updateMany({
-        where: { id: orderId, status: "PAID" },
-        data: { status: "REFUNDED", refundedCents: order.totalCents },
-      });
-      if (!count) return [];
-      await this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_SUBSCRIPTION_REFUNDED", entity: "Order", entityId: orderId, affectedUserId: order.userId, metadata: { orgId: order.orgId, reason } }, tx);
-      if (!order.orgId || !(await lockOrg(tx, order.orgId))) return [];
-      const org = await tx.organization.findUniqueOrThrow({ where: { id: order.orgId }, include: { plan: true } });
-      const now = new Date();
-      const { planPeriodStart: start, planPeriodEnd: end, planPaidCents: paid } = org;
-      if (!paysCurrentPeriod(org, order) || !start || !end || end <= now || paid <= 0) return [];
-      // planPaidCents is the value of [start, end]; remove this order's share.
-      const msPerCent = (end.getTime() - start.getTime()) / paid;
-      const newEnd = new Date(end.getTime() - Math.ceil(order.totalCents * msPerCent));
-      if (newEnd > now) {
-        await tx.organization.update({
-          where: { id: org.id },
-          data: { planPeriodEnd: newEnd, planPaidCents: Math.max(0, paid - order.totalCents) },
-        });
-        return this.notifyOwners(tx, org, {
-          event: "ORG_PLAN_CHANGED",
-          title: "Subscription payment refunded",
-          body: `A payment was refunded, so ${org.name}'s ${org.plan.name} plan now ends on ${fmtDate(newEnd)}.`,
-        });
-      }
-      const free = await findFreePlan(tx);
-      const updated = await applyPlan(tx, org.id, free, NO_PERIOD);
-      return this.notifyOwners(tx, updated, {
-        event: "ORG_PLAN_EXPIRED",
-        title: "Moved to the Free plan",
-        body: `Your subscription payment was refunded, so ${org.name} is now on the Free plan.`,
-      });
-    });
-    this.sendEmails(emails);
+    await this.orders.reverseSubscription(order, { actorUserId: adminId, reason, how: "refunded" });
     return { ok: true };
   }
 
@@ -208,7 +205,11 @@ export class OrgBillingService {
     const [usage, plans, orders] = await Promise.all([
       this.usage(org),
       this.prisma.orgPlan.findMany({
-        where: { active: true, isFree: false, OR: [{ orgId: null }, { orgId: org.id }] },
+        // The org's own plan stays renewable after an admin hides it.
+        where: {
+          isFree: false,
+          AND: [{ OR: [{ active: true }, { id: org.planId }] }, { OR: [{ orgId: null }, { orgId: org.id }] }],
+        },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       }),
       this.prisma.order.findMany({
@@ -220,6 +221,7 @@ export class OrgBillingService {
     ]);
     const now = new Date();
     const graceEnd = graceEndsAt(org.planPeriodEnd);
+    const current = unusedPayments(org, orders.filter((o) => o.status === "PAID"), now);
     return {
       plan: toPlanDto(org.plan),
       interval: org.planInterval,
@@ -230,6 +232,10 @@ export class OrgBillingService {
       limits: orgLimits(org),
       usage,
       plans: plans.filter((p) => planPrice(p, "MONTHLY") || planPrice(p, "YEARLY")).map(toPlanDto),
+      requestedSeats: org.requestedSeats,
+      customPlanRequest: org.customPlanRequestedAt
+        ? { requestedAt: org.customPlanRequestedAt.toISOString(), note: org.customPlanRequestNote }
+        : null,
       orders: orders
         .filter((o) => o.status !== "FAILED" || o.paidAt)
         .map((o) => ({
@@ -242,7 +248,7 @@ export class OrgBillingService {
           status: o.status,
           createdAt: o.createdAt.toISOString(),
           paidAt: o.paidAt?.toISOString() ?? null,
-          ...(user.role === "ADMIN" ? { current: o.status === "PAID" && paysCurrentPeriod(org, o) } : {}),
+          ...(user.role === "ADMIN" ? { current: current.has(o.id) } : {}),
         })),
     };
   }
@@ -267,7 +273,10 @@ export class OrgBillingService {
     if (isOrgAccessLocked(org)) throw new ForbiddenException("This organization's access is currently suspended");
 
     const plan = await this.prisma.orgPlan.findUnique({ where: { id: input.planId } });
-    if (!plan || !plan.active || plan.isFree || (plan.orgId !== null && plan.orgId !== org.id))
+    // Renewing the plan it's already on: allowed even if the plan was hidden, or
+    // its limits now sit below the org's usage — refusing would drop it to Free.
+    const renewal = plan?.id === org.planId;
+    if (!plan || (!plan.active && !renewal) || plan.isFree || (plan.orgId !== null && plan.orgId !== org.id))
       throw new NotFoundException("Plan not found");
     const price = planPrice(plan, input.interval);
     if (!price || price < ORG_PLAN_MIN_PRICE_CENTS)
@@ -275,6 +284,12 @@ export class OrgBillingService {
     await this.assertGatewayEnabled(input.gateway);
     if (input.expectedTotalCents !== price)
       throw new ConflictException("This plan's price has changed — please review it and try again");
+    // A paid plan with no end date (an admin's deal): paying would give it one.
+    if (!org.plan.isFree && !org.planPeriodEnd) {
+      if (renewal) throw new ConflictException(`Your ${org.plan.name} plan has no end date, so there's nothing to renew`);
+      if (!input.endNoExpiryPlan)
+        throw new ConflictException(`Your ${org.plan.name} plan has no end date and buying another plan ends it — please review and confirm`);
+    }
 
     const urls = this.returnUrls(org.slug);
     if (idempotencyKey) {
@@ -284,7 +299,7 @@ export class OrgBillingService {
       if (existing) return this.replay(existing.id, org.id, plan.id, input, price, urls);
     }
 
-    await this.assertFitsPlan(org, plan);
+    if (!renewal) await this.assertFitsPlan(org, plan);
     await this.settleOlderCheckouts(org.id);
 
     let orderId: string;
@@ -320,60 +335,73 @@ export class OrgBillingService {
 
   // ── scheduled ───────────────────────────────────────────────────────────
   /** Daily. Warns before a paid period ends and when grace starts, then moves
-   *  orgs whose grace is over to Free. Window-based (24h), so each notice is
-   *  sent once per period without a "notified" flag. */
-  async sweep(now = new Date()): Promise<{ downgraded: number }> {
+   *  orgs whose grace is over to Free. Each notice is recorded against the
+   *  period end it was sent for, so a missed run is caught up by the next one
+   *  and nothing is sent twice. One org failing never stops the others. */
+  async sweep(now = new Date()): Promise<{ downgraded: number; failed: number }> {
     const paid = { plan: { isFree: false } } satisfies Prisma.OrganizationWhereInput;
-    const [ending, ended] = await Promise.all([
-      this.prisma.organization.findMany({
-        where: { ...paid, planPeriodEnd: { gte: new Date(now.getTime() + 3 * DAY_MS), lt: new Date(now.getTime() + 4 * DAY_MS) } },
-        include: { plan: true },
-      }),
-      this.prisma.organization.findMany({
-        where: { ...paid, planPeriodEnd: { gte: new Date(now.getTime() - DAY_MS), lt: now } },
-        include: { plan: true },
-      }),
+    const graceStart = new Date(now.getTime() - ORG_PLAN_GRACE_DAYS * DAY_MS);
+    const select = { id: true, planId: true, planPeriodEnd: true, planEndingNoticeFor: true, planEndedNoticeFor: true } as const;
+    const [ending, ended, lapsed, free] = await Promise.all([
+      this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { gt: now, lt: new Date(now.getTime() + 4 * DAY_MS) } }, select }),
+      this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { gte: graceStart, lte: now } }, select }),
+      this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { lt: graceStart } }, select }),
+      findFreePlan(this.prisma),
     ]);
-    const emails: NotifyInput[] = [];
-    for (const org of ending)
-      emails.push(...(await this.notifyOwners(this.prisma, org, {
+    const unsent = (field: "planEndingNoticeFor" | "planEndedNoticeFor") => (o: (typeof ending)[number]) =>
+      o[field]?.getTime() !== o.planPeriodEnd!.getTime();
+
+    let downgraded = 0;
+    let failed = 0;
+    /** Runs `act` on each org under its row lock, unless its plan moved on
+     *  since the read above (a renewal or admin change wins). */
+    const each = async (
+      candidates: typeof ending,
+      act: (tx: Prisma.TransactionClient, org: OrgWithPlan) => Promise<NotifyInput[]>,
+    ) => {
+      for (const candidate of candidates) {
+        try {
+          this.sendEmails(await this.prisma.$transaction(async (tx) => {
+            if (!(await lockOrg(tx, candidate.id))) return [];
+            const org = await tx.organization.findUniqueOrThrow({ where: { id: candidate.id }, include: { plan: true } });
+            if (org.planId !== candidate.planId || org.planPeriodEnd?.getTime() !== candidate.planPeriodEnd?.getTime()) return [];
+            return act(tx, org);
+          }));
+        } catch (err) {
+          failed++;
+          this.logger.error(`Org plan sweep failed for organization ${candidate.id}: ${(err as Error).message}`);
+        }
+      }
+    };
+
+    await each(ending.filter(unsent("planEndingNoticeFor")), async (tx, org) => {
+      await tx.organization.update({ where: { id: org.id }, data: { planEndingNoticeFor: org.planPeriodEnd } });
+      return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_EXPIRING",
         title: "Your plan ends soon",
         body: `${org.name}'s ${org.plan.name} plan ends on ${fmtDate(org.planPeriodEnd!)}. Renew to keep your limits.`,
-      })));
-    for (const org of ended)
-      emails.push(...(await this.notifyOwners(this.prisma, org, {
+      });
+    });
+    await each(ended.filter(unsent("planEndedNoticeFor")), async (tx, org) => {
+      await tx.organization.update({ where: { id: org.id }, data: { planEndedNoticeFor: org.planPeriodEnd } });
+      return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_EXPIRING",
         title: "Your plan has ended",
-        body: `${org.name}'s ${org.plan.name} plan ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits — after that you move to the Free plan.`,
-      })));
-
-    const cutoff = graceEndsAt(now)!.getTime() - 2 * (graceEndsAt(now)!.getTime() - now.getTime()); // now − grace
-    const lapsed = await this.prisma.organization.findMany({
-      where: { ...paid, planPeriodEnd: { lt: new Date(cutoff) } },
-      select: { id: true, planId: true, planPeriodEnd: true },
-    });
-    let downgraded = 0;
-    for (const candidate of lapsed) {
-      const sent = await this.prisma.$transaction(async (tx) => {
-        if (!(await lockOrg(tx, candidate.id))) return [];
-        const org = await tx.organization.findUniqueOrThrow({ where: { id: candidate.id }, include: { plan: true } });
-        // A renewal or admin change since the read above wins.
-        if (org.planId !== candidate.planId || org.planPeriodEnd?.getTime() !== candidate.planPeriodEnd?.getTime()) return [];
-        const free = await findFreePlan(tx);
-        const updated = await applyPlan(tx, org.id, free, NO_PERIOD);
-        await this.audit.record({ actorUserId: null, action: "ORG_PLAN_EXPIRED", entity: "Organization", entityId: org.id, metadata: { from: org.planId } }, tx);
-        downgraded++;
-        return this.notifyOwners(tx, updated, {
-          event: "ORG_PLAN_EXPIRED",
-          title: "Moved to the Free plan",
-          body: `${org.name}'s ${org.plan.name} plan wasn't renewed, so it's now on the Free plan. Your courses and learners are kept; adding more is limited to the Free plan. Upgrade any time from Billing.`,
-        });
+        body: `${org.name}'s ${org.plan.name} plan ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits — after that you move to the Free plan.${streamingNote(free)}`,
       });
-      emails.push(...sent);
-    }
-    this.sendEmails(emails);
-    return { downgraded };
+    });
+    await each(lapsed, async (tx, org) => {
+      const updated = await applyPlan(tx, org.id, free, NO_PERIOD);
+      await this.audit.record({ actorUserId: null, action: "ORG_PLAN_EXPIRED", entity: "Organization", entityId: org.id, metadata: { from: org.planId } }, tx);
+      const sent = await this.notifyOwners(tx, updated, {
+        event: "ORG_PLAN_EXPIRED",
+        title: "Moved to the Free plan",
+        body: `${org.name}'s ${org.plan.name} plan wasn't renewed, so it's now on the Free plan. Your courses and learners are kept; adding more is limited to the Free plan.${streamingNote(free)} Upgrade any time from Billing.`,
+      });
+      downgraded++;
+      return sent;
+    });
+    return { downgraded, failed };
   }
 
   /**
@@ -555,6 +583,44 @@ export class OrgBillingService {
     return org;
   }
 
+  /** The owner asks GRS Learning for a custom plan. One open request at a
+   *  time; it closes when an admin creates or assigns a custom plan. */
+  async requestCustomPlan(user: RequestUser, idOrSlug: string, input: RequestCustomPlanInput): Promise<{ ok: true }> {
+    const org = await this.findOrg(idOrSlug);
+    await this.assertOwner(user, org.id);
+    const note = input.note?.trim() || null;
+    // Conditional update so two clicks can't both succeed.
+    const { count } = await this.prisma.organization.updateMany({
+      where: { id: org.id, customPlanRequestedAt: null },
+      data: { customPlanRequestedAt: new Date(), customPlanRequestNote: note },
+    });
+    if (!count) throw new ConflictException("A custom plan request is already open — we'll be in touch soon");
+    void this.audit.record({ actorUserId: user.id, action: "ORG_CUSTOM_PLAN_REQUESTED", entity: "Organization", entityId: org.id, metadata: { note, requestedSeats: org.requestedSeats } });
+    const seats = org.requestedSeats ? ` Requested seats: ${org.requestedSeats}.` : "";
+    void this.notifications
+      .notifyAdmins({
+        event: "ORG_CUSTOM_PLAN_REQUESTED",
+        title: "Custom plan requested",
+        body: `${org.name} requested a custom plan${note ? `: "${note}".` : "."}${seats}`,
+        href: "/admin/organizations",
+      })
+      .catch(() => undefined);
+    return { ok: true };
+  }
+
+  /** A custom plan now exists for the org: close its request and tell the owners. */
+  private async customPlanReady(orgId: string, plan: OrgPlan, change: "created" | "updated" = "created") {
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, slug: true, name: true } });
+    if (!org) return;
+    await this.prisma.organization.update({ where: { id: orgId }, data: { customPlanRequestedAt: null, customPlanRequestNote: null } });
+    const emails = await this.notifyOwners(this.prisma, org, {
+      event: "ORG_CUSTOM_PLAN_READY",
+      title: "Your custom plan is ready",
+      body: `A custom plan, "${plan.name}", has been ${change} for ${org.name}. Open Billing to ${change === "created" ? "subscribe" : "see it"}.`,
+    });
+    this.sendEmails(emails);
+  }
+
   /** Billing is for the org's owner(s) — role ADMIN members — not team users. */
   private async assertOwner(user: RequestUser, orgId: string) {
     const member = await this.prisma.orgMember.findFirst({
@@ -587,17 +653,6 @@ export class OrgBillingService {
   }
 }
 
-/** Whether a paid order's time is part of the org's current period: the order
- *  that started it, or any payment since (renewals and late extensions). */
-function paysCurrentPeriod(
-  org: Pick<Organization, "planOrderId" | "planChangedAt" | "planPeriodEnd">,
-  order: { id: string; paidAt: Date | null },
-): boolean {
-  if (!org.planPeriodEnd) return false;
-  if (org.planOrderId === order.id) return true;
-  return !!org.planChangedAt && !!order.paidAt && order.paidAt >= org.planChangedAt;
-}
-
 function planData(p: Omit<UpsertOrgPlanInput, "orgId"> | OrgPlanDto) {
   return {
     code: p.code,
@@ -614,7 +669,6 @@ function planData(p: Omit<UpsertOrgPlanInput, "orgId"> | OrgPlanDto) {
     storageGbLimit: p.storageGbLimit,
     streamingGbMonthly: p.streamingGbMonthly,
     uploadMinutesMonthly: p.uploadMinutesMonthly,
-    customCertificates: p.customCertificates,
   };
 }
 
@@ -643,7 +697,6 @@ export function toPlanDto(p: OrgPlan): OrgPlanDto {
     storageGbLimit: p.storageGbLimit,
     streamingGbMonthly: p.streamingGbMonthly,
     uploadMinutesMonthly: p.uploadMinutesMonthly,
-    customCertificates: p.customCertificates,
   };
 }
 
@@ -656,6 +709,5 @@ function orgLimits(o: Organization): OrgPlanLimitsDto {
     storageGbLimit: o.storageGbLimit,
     streamingGbMonthly: o.streamingGbMonthly,
     uploadMinutesMonthly: o.uploadMinutesMonthly,
-    customCertificates: o.customCertificatesEnabled,
   };
 }

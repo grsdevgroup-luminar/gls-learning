@@ -38,7 +38,8 @@ export default async function OrgLayout({
     ...(org?.courseUploadEnabled && !staff
       ? [{ href: `/org/${slug}/authoring`, label: "My Courses", icon: "GraduationCap" } satisfies NavItem]
       : []),
-    ...(org?.customCertificatesEnabled && !staff
+    // Custom certificates are available on every plan.
+    ...(org && !staff
       ? [{ href: `/org/${slug}/certificates`, label: "Certificates", icon: "Award" } satisfies NavItem]
       : []),
     { href: `/org/${slug}/members`, label: "Members", icon: "Users" },

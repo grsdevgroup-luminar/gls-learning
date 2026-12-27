@@ -430,11 +430,10 @@ export class EnrollmentRepository {
         courseNumber: true,
         title: true,
         instructorId: true,
-        // The owning org's current certificate branding, if it has custom
-        // certificates — the version a new certificate is issued with.
+        // The owning org's current certificate branding, if it saved
+        // any — the version a new certificate is issued with.
         ownerOrg: {
           select: {
-            customCertificatesEnabled: true,
             certificateBrandings: {
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               take: 1,

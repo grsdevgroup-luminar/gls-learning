@@ -46,7 +46,7 @@ function makeOrgRow(overrides: Partial<OrgRow> = {}): OrgRow {
 
 const FREE_PLAN = {
   id: "plan_free", isFree: true, seatLimit: 15, courseLimit: 3, courseMinutesLimit: 60, staffLimit: 5,
-  storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60, customCertificates: false,
+  storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60,
 };
 const tx = { orgPlan: { findFirst: vi.fn().mockResolvedValue(FREE_PLAN) } };
 

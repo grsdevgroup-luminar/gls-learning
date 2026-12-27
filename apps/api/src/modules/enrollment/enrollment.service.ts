@@ -788,11 +788,9 @@ export class EnrollmentService {
       href: "/dashboard/certificates",
     };
 
-    // Org-owned course with custom certificates and saved branding → issue
-    // with that branding version. Otherwise (incl. not yet set up) GRS's.
-    const brandingId = course.ownerOrg?.customCertificatesEnabled
-      ? course.ownerOrg.certificateBrandings[0]?.id ?? null
-      : null;
+    // Org-owned course with saved branding → issue with that branding
+    // version, whatever the org's plan. Otherwise (incl. not set up) GRS's.
+    const brandingId = course.ownerOrg?.certificateBrandings[0]?.id ?? null;
 
     let serial = generateCertificateSerial();
     let uniqueId = generateCertificateUniqueId();

@@ -170,10 +170,9 @@ describe("EnrollmentService certificate persistence", () => {
   });
 
   it.each([
-    ["enabled with saved branding", { customCertificatesEnabled: true, certificateBrandings: [{ id: "brand-v2" }] }, "brand-v2"],
-    ["enabled but branding not saved yet", { customCertificatesEnabled: true, certificateBrandings: [] }, null],
-    ["switched off", { customCertificatesEnabled: false, certificateBrandings: [{ id: "brand-v2" }] }, null],
-  ])("org-owned course, custom certificates %s → issued with branding %s", async (_label, ownerOrg, expected) => {
+    ["saved", { certificateBrandings: [{ id: "brand-v2" }] }, "brand-v2"],
+    ["not saved yet", { certificateBrandings: [] }, null],
+  ])("org-owned course on any plan, branding %s → issued with branding %s", async (_label, ownerOrg, expected) => {
     const { service, repo } = makeService({});
     mockSequentialAccess(repo, [lesson1]);
     vi.mocked(repo.findLessonProgress).mockResolvedValue(null);

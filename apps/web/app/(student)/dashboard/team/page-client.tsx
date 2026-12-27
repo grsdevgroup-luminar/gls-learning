@@ -10,7 +10,7 @@ import { CourseArt } from "@/components/shared/course-art";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type { OrganizationDto } from "@grslearning/shared";
+import type { MyOrganizationDto } from "@grslearning/shared";
 import {
   Building2,
   BookOpen,
@@ -112,7 +112,7 @@ function OrgCourseList({
   onEnroll,
   enrolling,
 }: {
-  org: OrganizationDto;
+  org: MyOrganizationDto;
   enrolledIds: Set<string>;
   ownUserId?: string;
   onEnroll: (courseId: string) => void;

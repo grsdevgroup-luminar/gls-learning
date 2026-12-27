@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Award, ImageUp, Loader2, Lock, Trash2 } from "lucide-react";
+import { Award, ImageUp, Loader2, Trash2 } from "lucide-react";
 import { encodeCertificateImage } from "./image-encode";
 
 const EMPTY: OrgCertificateBrandingInput = {
@@ -118,22 +118,6 @@ export default function OrgCertificatesClient() {
       <div className="space-y-4 p-6 md:p-8">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-96 w-full" />
-      </div>
-    );
-  }
-
-  if (!data.enabled) {
-    return (
-      <div className="p-6 md:p-8">
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-            <Lock className="h-8 w-8 text-muted-foreground" />
-            <h1 className="text-lg font-semibold">Custom certificates aren&apos;t enabled</h1>
-            <p className="max-w-md text-sm text-muted-foreground">
-              Contact GRS Learning to issue certificates with your organization&apos;s logo and details.
-            </p>
-          </CardContent>
-        </Card>
       </div>
     );
   }
