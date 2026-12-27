@@ -136,6 +136,7 @@ export class CoursesService {
       const textMatches = searchTerms.flatMap((term) => [
         { title: { contains: term, mode: "insensitive" as const } },
         { category: { contains: term, mode: "insensitive" as const } },
+        { isoStandard: { contains: term, mode: "insensitive" as const } },
       ]);
 
       // Prisma's `contains` cannot ignore separators inside a field. Restrict

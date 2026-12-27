@@ -334,6 +334,7 @@ describe("CoursesService.list — compact search", () => {
     expect(where.OR).toEqual([
       { title: { contains: "learncloudcomputing", mode: "insensitive" } },
       { category: { contains: "learncloudcomputing", mode: "insensitive" } },
+      { isoStandard: { contains: "learncloudcomputing", mode: "insensitive" } },
       { id: { in: ["course_1"] } },
     ]);
     expect(findIdsByCompactSearch).toHaveBeenCalledOnce();

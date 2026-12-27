@@ -8,6 +8,7 @@ import { useCategories } from "@/lib/api/hooks";
 import { ApiError } from "@/lib/api/errors";
 import { Stagger, Magnetic } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
+import { LegalLinks } from "@/components/shared/legal-links";
 import { CountryField } from "@/components/shared/country-field";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { Button } from "@/components/ui/button";
@@ -386,7 +387,7 @@ export function InstructorSignupForm() {
           </Button>
         </Magnetic>
         <p className="mt-4 text-center text-xs leading-relaxed text-muted-foreground">
-          By continuing you agree to our Terms &amp; Privacy Policy.
+          By continuing you agree to our <LegalLinks />.
         </p>
       </form>
     </AuthCard>

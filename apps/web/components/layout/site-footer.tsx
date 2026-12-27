@@ -24,8 +24,8 @@ const cols = [
   {
     title: 'Company',
     links: [
-      ['About', '#'],
-      ['Careers', '#'],
+      ['About', '/about'],
+      ['Careers', '/careers'],
       ['Blog', '/blog'],
     ],
   },
@@ -33,9 +33,9 @@ const cols = [
     title: 'Support',
     links: [
       ['Verify a certificate', '/verify'],
-      ['Help center', '#'],
-      ['Contact', '#'],
-      ['Terms & privacy', '#'],
+      ['Help center', '/help'],
+      ['Contact', '/contact'],
+      ['Terms & privacy', '/terms'],
     ],
   },
 ];
