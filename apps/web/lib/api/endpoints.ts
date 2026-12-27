@@ -17,6 +17,7 @@ import type {
   AutomationRuleDto,
   AutomationScheduleDto,
   CommentDto,
+  ContactMessageInput,
   CouponDto,
   CourseDeletionRequestDto,
   CourseRevisionRequestDto,
@@ -223,6 +224,8 @@ export const api = {
     apiFetch<Paginated<CourseSummaryDto>>(`/courses${qs(params)}`),
   bestsellers: () => apiFetch<CourseSummaryDto[]>("/courses/bestsellers"),
   /** Admin-picked home page courses; a null section means "automatic". */
+  sendContactMessage: (input: ContactMessageInput) =>
+    apiFetch<{ ok: true }>("/contact", { method: "POST", body: input }),
   homeCourses: () => apiFetch<HomeCoursesDto>("/courses/home"),
   blogPosts: (page = 1, pageSize = 12) =>
     apiFetch<Paginated<BlogPostSummaryDto>>(`/blog?page=${page}&pageSize=${pageSize}`),

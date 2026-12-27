@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { ContactMessageInput } from "@grslearning/shared";
 import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
 import type { Env } from "../../config/env";
@@ -208,6 +210,23 @@ export class EmailService {
     });
   }
 
+  /** A message from the public contact form, to the support inbox. Replies go
+   *  to the visitor. A random job id, so the same person can write twice. */
+  async sendContactMessage(to: string, message: Omit<ContactMessageInput, "trap">): Promise<void> {
+    await this.enqueue(safeJobId("contact_message", randomUUID()), {
+      key: "contact_message",
+      to,
+      replyTo: message.email,
+      vars: {
+        sender_name: message.name,
+        sender_email: message.email,
+        sender_phone: message.phone || "Not given",
+        topic: message.topic,
+        message: message.message,
+      },
+    });
+  }
+
   // ── Direct (already running inside a retrying BullMQ worker) ──────────────
 
   /** Engagement reminder (marketing automation). Reminders stay on
@@ -273,12 +292,13 @@ export class EmailService {
     key: string,
     to: string,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string; attachments?: MailAttachment[] },
+    opts: { ctaHref?: string; protectedHtml?: string; attachments?: MailAttachment[]; replyTo?: string },
   ): Promise<{ subject: string }> {
     const { subject, html, text } = await this.templates.render(key, vars, opts);
     try {
       await this.provider.send({
         to,
+        replyTo: opts.replyTo,
         subject,
         html,
         text,

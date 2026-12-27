@@ -33,8 +33,8 @@ export function formatStandardName(value: string): string {
 }
 
 export const ISO_STANDARD_OPTIONS = [
-  "ISO 9001:2015 — Quality Management",
-  "ISO 14001:2015 — Environmental Management",
+  "ISO 9001:2026 — Quality Management",
+  "ISO 14001:2026 — Environmental Management",
   "ISO 45001:2018 — Occupational Health and Safety",
   "ISO 27001:2022 — Information Security",
   "ISO 22000:2018 — Food Safety Management",
