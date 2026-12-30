@@ -271,9 +271,19 @@ export default function DashboardClient() {
                     {e.course.title}
                   </span>
                   {e.accessRevoked ? (
-                    <Badge variant="outline" className="w-fit text-destructive">
-                      Access revoked
-                    </Badge>
+                    e.accessPaused ? (
+                      <Badge
+                        variant="outline"
+                        className="w-fit border-warning/40 text-warning"
+                        title="Your organization's current plan doesn't cover this right now. Your progress and certificates are safe."
+                      >
+                        Paused by your organization&apos;s plan
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="w-fit text-destructive">
+                        Access revoked
+                      </Badge>
+                    )
                   ) : (
                     <div className="flex min-w-0 items-center gap-3">
                       <Meter

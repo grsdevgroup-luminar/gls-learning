@@ -8,7 +8,7 @@ export const ORG_INCLUDE = {
   // Active roster only — a soft-removed member (see OrgMember.removedAt) is
   // no longer part of the org's day-to-day view; their history is admin-only,
   // via findMembershipHistory below.
-  members: { where: { removedAt: null }, orderBy: { joinedAt: "asc" } },
+  members: { where: { removedAt: null }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }] },
   _count: { select: { courseAssignments: true } },
   plan: { select: { name: true, isFree: true } },
 } satisfies Prisma.OrganizationInclude;

@@ -1656,6 +1656,11 @@ model Organization {
   /// creates or assigns a custom plan for this org.
   customPlanRequestedAt DateTime?
   customPlanRequestNote String?
+  /// What the owner picked in "Build a custom plan" (limits + estimated price),
+  /// snapshotted when the request was sent. null = a note-only request.
+  customPlanRequestDetails Json?
+  /// When platform admins were last reminded about this open request.
+  customPlanRequestRemindedAt DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -1910,4 +1915,32 @@ model BlogPost {
   updatedAt   DateTime  @updatedAt
 
   @@index([publishedAt])
+}
+
+/// The limits an owner picks when requesting a custom plan (Billing → Build a custom plan).
+enum OrgPlanOptionKind {
+  SEATS
+  COURSES
+  COURSE_MINUTES
+  STAFF
+  STORAGE_GB
+  STREAMING_GB
+  UPLOAD_MINUTES
+}
+
+/// One admin-priced choice for one limit. An owner picks one per limit to
+/// request a custom plan; the estimate is the sum of the picks' prices, and the
+/// request keeps a copy, so editing or deleting an option never changes it.
+model OrgPlanOption {
+  id                String            @id @default(cuid())
+  kind              OrgPlanOptionKind
+  value             Int
+  monthlyPriceCents Int
+  /// null = no yearly price (a build using it is monthly only).
+  yearlyPriceCents  Int?
+  active            Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([kind, value])
 }

@@ -23,6 +23,7 @@ import type {
   OrganizationApplicationDto,
   OrganizationApplicationStatusDto,
   UpdateOrganizationInput,
+  CustomPlanRequestDetailsDto,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -68,6 +69,12 @@ export class OrganizationsService {
   ) {}
 
   private toDto(o: OrgRow): OrganizationDto {
+    // Learners keep their seat in joining order; anyone past the plan's seat
+    // count is paused (same rule as EnrollmentRepository.findSeatPausedOrgIds).
+    let learnerIndex = 0;
+    const seatPaused = new Map(
+      o.members.map((m) => [m.id, m.role === "MEMBER" && learnerIndex++ >= o.seatCount]),
+    );
     return {
       id: o.id,
       slug: o.slug,
@@ -95,6 +102,7 @@ export class OrganizationsService {
         role: m.role,
         title: m.title,
         joinedAt: m.joinedAt.toISOString(),
+        seatPaused: seatPaused.get(m.id) ?? false,
       })),
       assignedCourseCount: o._count.courseAssignments,
       courseUploadEnabled: o.courseUploadEnabled,
@@ -111,6 +119,7 @@ export class OrganizationsService {
       requestedSeats: o.requestedSeats,
       customPlanRequestedAt: o.customPlanRequestedAt?.toISOString() ?? null,
       customPlanRequestNote: o.customPlanRequestNote,
+      customPlanRequestDetails: (o.customPlanRequestDetails as CustomPlanRequestDetailsDto | null) ?? null,
     };
   }
 
@@ -368,7 +377,7 @@ export class OrganizationsService {
       if (!member) throw new ForbiddenException("Not an admin of this organization");
       // Billing is the owner's: team users don't see its dates or requests.
       if (member.role === "STAFF")
-        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
+        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: null });
     }
     return (await this.withCourseUsage([dto]))[0];
   }

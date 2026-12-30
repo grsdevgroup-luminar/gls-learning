@@ -1420,8 +1420,20 @@ export class AuthoringService {
 
   async myCourses(user: RequestUser) {
     const rows = await this.repo.findManyCoursesByInstructor(user.id);
+    // Organization courses beyond the plan's course limit (counted in creation
+    // order, like EnrollmentRepository.isCourseOnHold) are on hold for learners.
+    const held = new Set<string>();
+    for (const orgId of new Set(rows.map((r) => r.ownerOrgId).filter((id): id is string => !!id))) {
+      const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { courseLimit: true } });
+      const ordered = await this.prisma.course.findMany({
+        where: { ownerOrgId: orgId, revisionOfId: null },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      ordered.slice(org?.courseLimit ?? ordered.length).forEach((c) => held.add(c.id));
+    }
     // Owners also get their own revenue figure (not part of the public summary).
-    return rows.map((r) => ({ ...toCourseSummary(r), revenueCents: r.revenueCents }));
+    return rows.map((r) => ({ ...toCourseSummary(r), revenueCents: r.revenueCents, onHold: held.has(r.id) }));
   }
 
   // ── sections ───────────────────────────────────────────────────────────
@@ -1472,7 +1484,9 @@ export class AuthoringService {
   async addLesson(user: RequestUser, sectionId: string, input: LessonInput) {
     const courseId = await this.courseIdOfSection(sectionId);
     const course = await this.assertCourseWritable(courseId, user);
-    if (input.durationSec > 0) await this.assertOrgMinutes(user, courseId, input.durationSec);
+    // Only video lessons count toward the plan's course video minutes.
+    if (input.type === "VIDEO" && input.durationSec > 0)
+      await this.assertOrgMinutes(user, courseId, input.durationSec);
     if (input.cfVideoUid) {
       await this.media.assertAttachableUpload({
         uid: input.cfVideoUid,
@@ -1514,8 +1528,12 @@ export class AuthoringService {
     const priorUid = priorVideo?.cfVideoUid ?? null;
 
     if (user.role === "ORG_ADMIN" && input.durationSec !== undefined) {
-      const prior = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { durationSec: true } });
-      const delta = input.durationSec - (prior?.durationSec ?? 0);
+      const prior = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { durationSec: true, type: true } });
+      // Only video lessons count toward the plan's course video minutes.
+      const videoSeconds = (type: string | undefined, sec: number) => (type === "VIDEO" ? sec : 0);
+      const delta =
+        videoSeconds(input.type ?? prior?.type, input.durationSec) -
+        videoSeconds(prior?.type, prior?.durationSec ?? 0);
       if (delta > 0) await this.assertOrgMinutes(user, courseId, delta);
     }
 

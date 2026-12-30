@@ -87,6 +87,12 @@ function mapCertificate(
   };
 }
 
+/** Shown to a learner beyond their organization's plan seats. */
+export const COURSE_ON_HOLD_MESSAGE =
+  "This course is on hold because your organization's current plan includes fewer courses. Your progress and certificates are safe; ask your organization to upgrade to continue.";
+export const SEAT_PAUSED_MESSAGE =
+  "Your organization's current plan doesn't include your seat right now. Your progress and certificates are safe; ask your organization to upgrade to continue.";
+
 @Injectable()
 export class EnrollmentService {
   constructor(
@@ -102,7 +108,7 @@ export class EnrollmentService {
     return apiBaseUrl(this.config);
   }
 
-  private toDto(row: EnrollmentRow, accessRevoked = false, passedQuizLessonIds: readonly string[] = [], pendingReviewLessonIds: readonly string[] = []): EnrollmentDto {
+  private toDto(row: EnrollmentRow, accessBlock: string | null = null, passedQuizLessonIds: readonly string[] = [], pendingReviewLessonIds: readonly string[] = []): EnrollmentDto {
     const lessonCount = countLessons(row.course);
     // Quiz completion comes from grading, never the manually toggled progress
     // row. This also corrects the view for quiz rows marked before that rule.
@@ -147,7 +153,8 @@ export class EnrollmentService {
       lastActivityAt: row.lastActivityAt.toISOString(),
       completedAt: status === "COMPLETED" ? row.completedAt?.toISOString() ?? null : null,
       certificate: mapCertificate(row.certificate, this.apiBase),
-      accessRevoked,
+      accessRevoked: accessBlock !== null,
+      accessPaused: accessBlock === SEAT_PAUSED_MESSAGE || accessBlock === COURSE_ON_HOLD_MESSAGE,
     };
   }
 
@@ -220,10 +227,10 @@ export class EnrollmentService {
       const id = result.lesson.section.courseId;
       pendingByCourse.set(id, [...(pendingByCourse.get(id) ?? []), result.lessonId]);
     }
-    const revoked = await Promise.all(
-      rows.map((r) => this.isCourseAccessRevoked(userId, r.courseId)),
+    const blocks = await Promise.all(
+      rows.map((r) => this.courseAccessBlock(userId, r.courseId)),
     );
-    return rows.map((r, i) => this.toDto(r, revoked[i], passedByCourse.get(r.courseId), pendingByCourse.get(r.courseId)));
+    return rows.map((r, i) => this.toDto(r, blocks[i], passedByCourse.get(r.courseId), pendingByCourse.get(r.courseId)));
   }
 
   async getOne(userId: string, courseId: string): Promise<EnrollmentDto> {
@@ -231,8 +238,8 @@ export class EnrollmentService {
     if (!row) throw new NotFoundException("Not enrolled in this course");
     const passed = await this.repo.findPassedQuizLessons(userId, [courseId]);
     const pending = await this.repo.findPendingReviewQuizLessons(userId, [courseId]);
-    const accessRevoked = await this.isCourseAccessRevoked(userId, courseId);
-    return this.toDto(row, accessRevoked, passed.map((result) => result.lessonId), pending.map((result) => result.lessonId));
+    const block = await this.courseAccessBlock(userId, courseId);
+    return this.toDto(row, block, passed.map((result) => result.lessonId), pending.map((result) => result.lessonId));
   }
 
   async isEnrolled(userId: string, courseId: string): Promise<boolean> {
@@ -259,6 +266,17 @@ export class EnrollmentService {
       progressPercent: completionPct(completedCount, lessonCount),
       status: enrollment.status,
     };
+  }
+
+  /** True when the user is an active member of at least one of these orgs AND
+   *  holds a seat there (not paused by a smaller plan). CoursesService uses it
+   *  to decide whether to offer "Enroll" for an organization course. */
+  async hasOrgSeatInAny(orgIds: string[], userId: string): Promise<boolean> {
+    if (orgIds.length === 0) return false;
+    const member = await this.repo.findActiveOrgMembershipIds(orgIds, userId);
+    if (member.length === 0) return false;
+    const paused = await this.repo.findSeatPausedOrgIds(userId, member);
+    return member.some((id) => !paused.has(id));
   }
 
   /** Thin wrapper so other modules (e.g. CoursesService) can check org
@@ -376,7 +394,7 @@ export class EnrollmentService {
       visibility: string;
       basePriceCents: number;
       orgAssignments: {
-        org: { status: OrgStatus; accessLocksAt: Date | null; members: { removedAt: Date | null }[] };
+        org: { id: string; status: OrgStatus; accessLocksAt: Date | null; members: { removedAt: Date | null }[] };
       }[];
       deliveryPartnerAssignments: {
         partner: { status: string };
@@ -384,7 +402,12 @@ export class EnrollmentService {
       }[];
     },
     hasUnrefundedPurchase: boolean,
+    seatPausedOrgIds: Set<string> = new Set(),
+    onHold = false,
   ): string | null {
+    // An org course beyond the plan's course limit is held for everyone,
+    // whatever path they came through.
+    if (onHold) return COURSE_ON_HOLD_MESSAGE;
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     if (!needsGrant || hasUnrefundedPurchase) return null;
 
@@ -402,7 +425,11 @@ export class EnrollmentService {
     const memberPartnerAssignments = course.deliveryPartnerAssignments.filter((a) =>
       a.members.some((m) => !m.removedAt),
     );
-    const orgLocked = memberOrgs.length > 0 && memberOrgs.every((org) => isOrgAccessLocked(org));
+    // A learner whose seat is paused (the org moved to a plan with fewer seats
+    // than learners) has no working path through that org, like a lock.
+    const orgLocked =
+      memberOrgs.length > 0 &&
+      memberOrgs.every((org) => isOrgAccessLocked(org) || seatPausedOrgIds.has(org.id));
     const partnerLocked =
       memberPartnerAssignments.length > 0 &&
       memberPartnerAssignments.every((a) => a.partner.status !== "APPROVED");
@@ -415,7 +442,9 @@ export class EnrollmentService {
       (memberOrgs.length === 0 || orgLocked) &&
       (memberPartnerAssignments.length === 0 || partnerLocked);
     if (hasAnyActivePath && allActivePathsLocked) {
-      return "Access to this course is currently suspended";
+      return memberOrgs.some((org) => seatPausedOrgIds.has(org.id) && !isOrgAccessLocked(org))
+        ? SEAT_PAUSED_MESSAGE
+        : "Access to this course is currently suspended";
     }
     // No currently-active path — either this user was never granted access
     // through any of the course's orgs/assignments (predates the
@@ -445,15 +474,48 @@ export class EnrollmentService {
    *  False for courses that never needed a grant (free public) or where the
    *  user isn't enrolled at all. */
   async isCourseAccessRevoked(userId: string, courseId: string): Promise<boolean> {
+    return (await this.courseAccessBlock(userId, courseId)) !== null;
+  }
+
+  /** Why an enrolled user can't open this course right now, or null. */
+  private async courseAccessBlock(userId: string, courseId: string): Promise<string | null> {
     const enrollment = await this.repo.findIdByUserAndCourse(userId, courseId);
-    if (!enrollment) return false;
+    if (!enrollment) return null;
     const course = await this.repo.findCourseAccessContext(courseId, userId);
-    if (!course) return false;
+    if (!course) return null;
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     const hasUnrefundedPurchase = needsGrant
       ? await this.repo.hasUnrefundedPurchase(userId, courseId)
       : false;
-    return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase) !== null;
+    return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase, await this.seatPaused(userId, course), await this.onHold(course));
+  }
+
+  /** True when this org-made course is beyond its org's plan course limit. */
+  private onHold(course: { id: string; ownerOrgId: string | null }): Promise<boolean> {
+    return course.ownerOrgId ? this.repo.isCourseOnHold(course.id) : Promise.resolve(false);
+  }
+
+  /** Public form for other modules (e.g. CoursesService). */
+  isCourseOnHold(courseId: string, ownerOrgId: string | null): Promise<boolean> {
+    return this.onHold({ id: courseId, ownerOrgId });
+  }
+
+  /** Orgs on this course where the user's learner seat is paused. Only
+   *  looked up when the course needs a grant and the user is an active
+   *  member of at least one assigned org. */
+  private async seatPaused(
+    userId: string,
+    course: {
+      visibility: string;
+      basePriceCents: number;
+      orgAssignments: { org: { id: string; members: { removedAt: Date | null }[] } }[];
+    },
+  ): Promise<Set<string>> {
+    if (course.visibility !== "PRIVATE" && course.basePriceCents <= 0) return new Set();
+    const orgIds = course.orgAssignments
+      .filter((a) => a.org.members.some((m) => !m.removedAt))
+      .map((a) => a.org.id);
+    return orgIds.length ? this.repo.findSeatPausedOrgIds(userId, orgIds) : new Set();
   }
 
   /** Why a platform admin's direct grant of this course wouldn't give the
@@ -465,7 +527,7 @@ export class EnrollmentService {
   async adminGrantBlockReason(userId: string, courseId: string): Promise<string | null> {
     const course = await this.repo.findCourseAccessContext(courseId, userId);
     if (!course) return "Course not found";
-    return this.resolveCourseAccessBlock(course, false);
+    return this.resolveCourseAccessBlock(course, false, await this.seatPaused(userId, course), await this.onHold(course));
   }
 
   /** True if the learner paid for this course and it wasn't fully refunded. */
@@ -489,7 +551,7 @@ export class EnrollmentService {
     const hasUnrefundedPurchase = needsGrant
       ? await this.repo.hasUnrefundedPurchase(userId, lesson.section.courseId)
       : false;
-    const block = this.resolveCourseAccessBlock(course, hasUnrefundedPurchase);
+    const block = this.resolveCourseAccessBlock(course, hasUnrefundedPurchase, await this.seatPaused(userId, course), await this.onHold(course));
     if (block) throw new ForbiddenException(block);
 
     const completed = await this.progressionLessonIds(userId, lesson.section.courseId);
@@ -543,6 +605,8 @@ export class EnrollmentService {
     // matching guard in manageCertificate below.
     if (course.instructorId === userId)
       throw new ForbiddenException("You can't enroll in a course you manage");
+    if (await this.onHold({ id: courseId, ownerOrgId: course.ownerOrgId }))
+      throw new ForbiddenException(COURSE_ON_HOLD_MESSAGE);
 
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     if (needsGrant) {
@@ -574,10 +638,19 @@ export class EnrollmentService {
       const partnersAllSuspended =
         memberPartnerAssignments.length > 0 &&
         memberPartnerAssignments.every((a) => a.partner.status !== "APPROVED");
-      const hasActiveOrgPath = memberOrgs.length > 0 && !orgsAllSuspended;
+      // A paused seat (more learners than the plan's seats) can't start a course.
+      const paused = memberOrgs.length
+        ? await this.repo.findSeatPausedOrgIds(userId, memberOrgs.map((org) => org.id))
+        : new Set<string>();
+      const seatedOrgs = memberOrgs.filter((org) => org.status !== "SUSPENDED" && !paused.has(org.id));
+      const hasActiveOrgPath = seatedOrgs.length > 0;
       const hasActivePartnerPath = memberPartnerAssignments.length > 0 && !partnersAllSuspended;
       if (!hasActiveOrgPath && !hasActivePartnerPath) {
-        throw new ForbiddenException("Access to this course is currently suspended");
+        throw new ForbiddenException(
+          !orgsAllSuspended && memberOrgs.some((org) => paused.has(org.id))
+            ? SEAT_PAUSED_MESSAGE
+            : "Access to this course is currently suspended",
+        );
       }
     }
 

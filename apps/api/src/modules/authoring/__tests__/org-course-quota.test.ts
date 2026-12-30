@@ -17,6 +17,7 @@ function makeService({ enabled = true, courses = 0, seconds = 0 } = {}) {
   const repo = {
     findCourseByInstructorAndTitle: vi.fn().mockResolvedValue(null),
     findCourseBySlug: vi.fn().mockResolvedValue(null),
+    findSectionCourseId: vi.fn().mockResolvedValue({ courseId: "c_1" }),
     createCourse: vi.fn().mockResolvedValue({ id: "c_1" }),
     findCourseDetailOrThrow: vi.fn().mockRejectedValue(new Error("detail")),
     findCourseInstructor: vi.fn().mockResolvedValue({ instructorId: "oa_1", category: "Dev", status: "DRAFT", revisionOfId: null }),
@@ -53,5 +54,14 @@ describe("org course authoring quota", () => {
   it("blocks submitting for review over the minutes limit", async () => {
     const { service } = makeService({ seconds: 61 * 60 });
     await expect(service.validateStatus(orgAdmin, "c_1", { status: "REVIEW" })).rejects.toThrow(/video minutes/);
+  });
+
+  it("counts only video lessons toward the video minutes limit", async () => {
+    const { service } = makeService({ seconds: 60 * 60 });
+    const lesson = (type: string) => ({ title: "Lesson", type, durationSec: 300 }) as never;
+    // Already at the limit: a 5-minute video is refused…
+    await expect(service.addLesson(orgAdmin, "s_1", lesson("VIDEO"))).rejects.toThrow(/video minutes/);
+    // …but a 5-minute article never hits the minutes check.
+    await expect(service.addLesson(orgAdmin, "s_1", lesson("ARTICLE"))).rejects.not.toThrow(/video minutes/);
   });
 });

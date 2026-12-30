@@ -3,11 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  BillingInterval,
-  OrgBillingCheckoutInput,
-  OrgPlanDto,
-  OrgPlanLimitsDto,
+import {
+  ORG_PLAN_RENEW_WINDOW_DAYS,
+  addInterval,
+  renewOpensAt,
+  formatPlanDate,
+  type BillingInterval,
+  type OrgBillingCheckoutInput,
+  type OrgPlanDto,
+  type OrgPlanLimitsDto,
 } from "@grslearning/shared";
 import { api, orgApi } from "@/lib/api/endpoints";
 import { ApiError, getApiErrorMessage } from "@/lib/api/errors";
@@ -50,8 +54,10 @@ const orderStatusColors: Record<string, string> = {
   REFUNDED: "text-muted-foreground",
 };
 
+// Plan dates are read in the plan time zone everywhere (admin, emails, here),
+// so every screen shows the same day whatever the viewer's local time.
 const longDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  formatPlanDate(iso, "en-US", { month: "long", day: "numeric", year: "numeric" });
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 const gb = (bytes: number) => bytes / 1024 ** 3;
 const capitalize = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -293,6 +299,9 @@ export default function OrgBilling() {
   // A paid plan without an end date: a deal set up by GRS Learning.
   const noExpiry = !plan.isFree && !billing.periodEnd;
   const periodFuture = !!billing.periodEnd && new Date(billing.periodEnd) > new Date();
+  // Renewing opens in the last 30 days of a paid period (the server enforces it).
+  const renewFrom = billing.periodEnd && periodFuture ? renewOpensAt(billing.periodEnd) : null;
+  const renewOpen = !renewFrom || renewFrom <= new Date();
 
   return (
     <div className="space-y-6 p-6 md:p-8">
@@ -332,6 +341,8 @@ export default function OrgBilling() {
               {billing.periodEnd
                 ? `${periodFuture ? "Current period ends on" : "Ended on"} ${longDate(billing.periodEnd)}`
                 : "No expiry"}
+              {renewFrom && !renewOpen &&
+                `. You can renew from ${longDate(renewFrom.toISOString())}, ${ORG_PLAN_RENEW_WINDOW_DAYS} days before it ends.`}
             </p>
           </CardContent>
         </Card>
@@ -417,13 +428,19 @@ export default function OrgBilling() {
                     </ul>
                     <Button
                       variant={current || (suggestedPlanId && !suggested) ? "outline" : "default"}
-                      disabled={processing || !!waitingFor || (current && noExpiry)}
+                      disabled={processing || !!waitingFor || (current && (noExpiry || !renewOpen))}
                       onClick={() => {
                         setEndsDeal(false);
                         setSelected({ planId: p.id, interval: iv });
                       }}
                     >
-                      {current ? (noExpiry ? "No renewal needed" : "Renew") : "Choose"}
+                      {current
+                        ? noExpiry
+                          ? "No renewal needed"
+                          : renewOpen
+                            ? "Renew"
+                            : `Renew from ${longDate(renewFrom!.toISOString())}`
+                        : "Choose"}
                     </Button>
                   </CardContent>
                 </Card>
@@ -433,7 +450,13 @@ export default function OrgBilling() {
         )}
       </section>
 
-      <CustomPlanRequestCard orgId={org.id} requestedSeats={billing.requestedSeats} request={billing.customPlanRequest} />
+      <CustomPlanRequestCard
+        orgId={org.id}
+        builder={billing.builder}
+        limits={limits}
+        requestedSeats={billing.requestedSeats}
+        request={billing.customPlanRequest}
+      />
 
       <Card>
         <CardHeader>
@@ -497,9 +520,14 @@ export default function OrgBilling() {
                   Your new plan starts now; unused time on your current plan is credited as extra time.
                 </p>
               )}
-              {selectedPlan.id === plan.id && periodFuture && (
+              {selectedPlan.id === plan.id && periodFuture && billing.periodEnd && (
                 <p className="rounded-lg bg-muted p-3 text-sm">
-                  The extra time is added after your current period ends.
+                  You&apos;re paid until {longDate(billing.periodEnd)}. Renewing now adds one{" "}
+                  {selected!.interval === "YEARLY" ? "year" : "month"}, so your plan runs until{" "}
+                  <span className="font-medium">
+                    {longDate(addInterval(new Date(billing.periodEnd), selected!.interval).toISOString())}
+                  </span>
+                  .
                 </p>
               )}
               {noExpiry && (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OrgMemberDto } from "@grslearning/shared";
@@ -106,6 +107,8 @@ export default function OrgMembers() {
     (invitations ?? []).filter((i) => i.role === "STAFF").length;
   const teamFull = teamCount >= org.staffLimit;
 
+  const pausedCount = org.members.filter((m) => m.seatPaused).length;
+
   const filtered = org.members.filter(
     (m) => !q || `${m.name} ${m.email}`.toLowerCase().includes(q.toLowerCase()),
   );
@@ -187,6 +190,28 @@ export default function OrgMembers() {
         </div>
       </div>
 
+      {pausedCount > 0 && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-medium">
+            {pausedCount} {pausedCount === 1 ? "learner is" : "learners are"} paused
+          </p>
+          <p className="mt-0.5 text-muted-foreground">
+            Your plan includes {org.seatCount} seats, so learners who joined after the first {org.seatCount} can&apos;t open
+            your courses right now. Their progress and certificates are kept.{" "}
+            {staff ? (
+              "Ask your organization owner to upgrade to restore their access."
+            ) : (
+              <>
+                <Link href={`/org/${params.slug}/billing`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  Upgrade your plan
+                </Link>{" "}
+                to restore their access automatically.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
       {(invitations ?? []).length > 0 && (
         <Card>
           <CardContent className="divide-y p-0">
@@ -237,6 +262,11 @@ export default function OrgMembers() {
                         <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
                           {roleLabel(m)}
                         </Badge>
+                        {m.seatPaused && (
+                          <Badge variant="outline" className="border-warning/40 text-warning" title="Beyond your plan's seats: course access is paused">
+                            Paused
+                          </Badge>
+                        )}
                         <span className="text-xs text-muted-foreground">{relativeDate(m.joinedAt)}</span>
                       </div>
                     </div>
@@ -306,9 +336,16 @@ export default function OrgMembers() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
-                            {roleLabel(m)}
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
+                              {roleLabel(m)}
+                            </Badge>
+                            {m.seatPaused && (
+                              <Badge variant="outline" className="border-warning/40 text-warning" title="Beyond your plan's seats: course access is paused">
+                                Paused
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {relativeDate(m.joinedAt)}

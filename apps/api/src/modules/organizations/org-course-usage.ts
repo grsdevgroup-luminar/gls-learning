@@ -29,7 +29,7 @@ export async function orgCourseUsage(
            COALESCE(SUM(GREATEST(l."durationSec", COALESCE(u."durationSec", 0))), 0)::int AS "seconds"
       FROM "Course" c
       LEFT JOIN "Section" s ON s."courseId" = c.id AND s."archivedAt" IS NULL
-      LEFT JOIN "Lesson" l ON l."sectionId" = s.id AND l."archivedAt" IS NULL
+      LEFT JOIN "Lesson" l ON l."sectionId" = s.id AND l."archivedAt" IS NULL AND l."type" = 'VIDEO'
       LEFT JOIN "Upload" u ON u."cloudflareUid" = l."cfVideoUid"
      WHERE c."ownerOrgId" IN (${Prisma.join(orgIds)}) AND c."revisionOfId" IS NULL
      GROUP BY c."ownerOrgId"`);
@@ -37,14 +37,15 @@ export async function orgCourseUsage(
   return out;
 }
 
-/** Total lesson seconds of one course (non-archived lessons and sections),
- *  counted the same way as orgCourseUsage. */
+/** Total video-lesson seconds of one course (non-archived lessons and
+ *  sections), counted the same way as orgCourseUsage. Articles and quizzes
+ *  don't count toward the plan's course video minutes. */
 export async function courseSeconds(prisma: Db, courseId: string): Promise<number> {
   const [row] = await prisma.$queryRaw<{ seconds: number }[]>(Prisma.sql`
     SELECT COALESCE(SUM(GREATEST(l."durationSec", COALESCE(u."durationSec", 0))), 0)::int AS "seconds"
       FROM "Lesson" l
       JOIN "Section" s ON s.id = l."sectionId" AND s."archivedAt" IS NULL
       LEFT JOIN "Upload" u ON u."cloudflareUid" = l."cfVideoUid"
-     WHERE s."courseId" = ${courseId} AND l."archivedAt" IS NULL`);
+     WHERE s."courseId" = ${courseId} AND l."archivedAt" IS NULL AND l."type" = 'VIDEO'`);
   return row?.seconds ?? 0;
 }

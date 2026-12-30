@@ -261,7 +261,14 @@ export class CoursesService {
       if (!isOrgMember && !isPartnerMember && !isAlreadyEnrolled)
         throw new NotFoundException("Course not found");
     }
-    const canEnrollForOrganization = isOrgMember;
+    // A learner whose seat is paused (more learners than the plan's seats) still
+    // sees the course page but isn't offered enrollment.
+    // An org course beyond its org's plan course limit is on hold: no new enrollments.
+    const canEnrollForOrganization =
+      isOrgMember &&
+      !!user &&
+      (await this.enrollment.hasOrgSeatInAny(orgIds, user.id)) &&
+      !(await this.enrollment.isCourseOnHold(row.id, row.ownerOrgId ?? null));
     const detail = toCourseDetail(row, {
       canEnrollForOrganization,
       includeLessonResources: canManageCourse,

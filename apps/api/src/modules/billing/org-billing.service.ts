@@ -12,17 +12,22 @@ import {
   BASE_CURRENCY,
   ORG_PLAN_GRACE_DAYS,
   ORG_PLAN_MIN_PRICE_CENTS,
+  PLAN_OVER_LIMIT,
+  describeCustomPlanRequest,
   isOrgAccessLocked,
+  renewOpensAt,
+  ORG_PLAN_RENEW_WINDOW_DAYS,
   type AssignOrgPlanInput,
   type CheckoutSessionDto,
+  type CustomPlanRequestDetailsDto,
+  type DeclineCustomPlanRequestInput,
   type OrgBillingCheckoutInput,
   type OrgBillingDto,
   type OrgPlanDto,
   type OrgPlanLimitsDto,
   type OrgUsageDto,
   type RequestCustomPlanInput,
-  type UpsertOrgPlanInput,
-} from "@grslearning/shared";
+  type UpsertOrgPlanInput, formatPlanDate } from "@grslearning/shared";
 import type { Env } from "../../config/env";
 import type { RequestUser } from "../../common/decorators/decorators";
 import type { Db } from "../../common/types";
@@ -40,6 +45,7 @@ import {
   findFreePlan,
   graceEndsAt,
   lockOrg,
+  planLabel,
   planLimitsData,
   planPrice,
   remainingCents,
@@ -47,6 +53,7 @@ import {
   unusedPayments,
   usageMonth,
 } from "./org-plan";
+import { customPlanRequestDetails, loadPlanBuilder } from "./org-plan-options";
 import { GB, orgStorageBytes, orgStreamingBytes, orgUploadMinutesThisMonth } from "./org-usage";
 
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -57,9 +64,18 @@ const MAX_SYNC_PAGES = 500;
 /** Delivered bytes per watched second when a video's size is unknown (~5 Mbps). */
 const DEFAULT_BYTES_PER_SEC = 625_000;
 
-const fmtDate = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Clears an open custom plan request, with the owner's picks. */
+const CLOSE_REQUEST = { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null };
+/** Platform admins are reminded about an unanswered custom plan request this
+ *  often (days), until someone approves or declines it. */
+export const CUSTOM_PLAN_REMIND_DAYS = 3;
+const aud = (cents: number) => `A$${(cents / 100).toFixed(2)}`;
+
+const fmtDate = (d: Date) => formatPlanDate(d);
 
 type OrgWithPlan = Organization & { plan: OrgPlan };
+/** The limits an organization's current usage is checked against. */
+type UsageLimits = Pick<OrgPlan, "seatLimit" | "courseLimit" | "courseMinutesLimit" | "staffLimit" | "storageGbLimit">;
 
 @Injectable()
 export class OrgBillingService {
@@ -100,6 +116,7 @@ export class OrgBillingService {
   /** Saves the plan and re-applies its limits to every org on it, in one
    *  transaction holding the plan row lock (activations read it FOR SHARE). */
   async updatePlan(adminId: string, id: string, input: UpsertOrgPlanInput): Promise<OrgPlanDto> {
+    if (!input.allowOverLimit) await this.assertPlanEditFitsOrgs(id, input);
     const { plan, before, orgs } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "OrgPlan" WHERE "id" = ${id} FOR UPDATE`;
       const before = await tx.orgPlan.findUnique({ where: { id } });
@@ -120,13 +137,8 @@ export class OrgBillingService {
       entityId: id,
       metadata: { before: planData(toPlanDto(before)), after: planData(toPlanDto(plan)), orgsUpdated: orgs },
     });
-    // Changing the org's own plan answers its open request, like creating one.
-    if (plan.orgId && plan.active) {
-      const open = await this.prisma.organization
-        .count({ where: { id: plan.orgId, customPlanRequestedAt: { not: null } } })
-        .catch(() => 0);
-      if (open) await this.customPlanReady(plan.orgId, plan, "updated").catch(() => undefined);
-    }
+    // Editing a plan never answers an open request: the request may ask for
+    // something else. Creating a plan for the org, or assigning it, does.
     return toPlanDto(plan);
   }
 
@@ -154,6 +166,17 @@ export class OrgBillingService {
     if (plan.orgId && plan.orgId !== orgId) throw new BadRequestException("That custom plan belongs to another organization");
     const end = plan.isFree || !input.periodEnd ? null : new Date(input.periodEnd);
     if (end && end <= new Date()) throw new BadRequestException("The paid-until date must be in the future");
+    if (!input.allowOverLimit) {
+      const current = await this.prisma.organization.findUnique({ where: { id: orgId } });
+      if (!current) throw new NotFoundException("Organization not found");
+      // Only a different plan changes the limits; a new paid-until date doesn't.
+      const over = current.planId === plan.id ? [] : await this.overLimits(current, plan);
+      if (over.length)
+        throw new ConflictException({
+          error: PLAN_OVER_LIMIT,
+          message: `${current.name} already uses more than the ${planLabel(plan.name)} allows: ${over.join(", ")}. Nothing is deleted, but it can't add more until it's back under the limits.`,
+        });
+    }
 
     const emails = await this.prisma.$transaction(async (tx) => {
       if (!(await lockOrg(tx, orgId))) throw new NotFoundException("Organization not found");
@@ -170,12 +193,12 @@ export class OrgBillingService {
       }, now);
       // Putting the org on its own custom plan answers any open request.
       if (plan.orgId === orgId)
-        await tx.organization.update({ where: { id: orgId }, data: { customPlanRequestedAt: null, customPlanRequestNote: null } });
+        await tx.organization.update({ where: { id: orgId }, data: CLOSE_REQUEST });
       await this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_PLAN_ASSIGNED", entity: "Organization", entityId: orgId, metadata: { planId: plan.id, periodEnd: end?.toISOString() ?? null, paidCentsKept: paidCents } }, tx);
       return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_CHANGED",
-        title: `${plan.name} plan active`,
-        body: end ? `${org.name} is on the ${plan.name} plan until ${fmtDate(end)}.` : `${org.name} is now on the ${plan.name} plan.`,
+        title: `${planLabel(plan.name)} active`,
+        body: end ? `${org.name} is on the ${planLabel(plan.name)} until ${fmtDate(end)}.` : `${org.name} is now on the ${planLabel(plan.name)}.`,
       });
     });
     this.sendEmails(emails);
@@ -233,8 +256,13 @@ export class OrgBillingService {
       usage,
       plans: plans.filter((p) => planPrice(p, "MONTHLY") || planPrice(p, "YEARLY")).map(toPlanDto),
       requestedSeats: org.requestedSeats,
+      builder: await loadPlanBuilder(this.prisma),
       customPlanRequest: org.customPlanRequestedAt
-        ? { requestedAt: org.customPlanRequestedAt.toISOString(), note: org.customPlanRequestNote }
+        ? {
+            requestedAt: org.customPlanRequestedAt.toISOString(),
+            note: org.customPlanRequestNote,
+            details: org.customPlanRequestDetails as CustomPlanRequestDetailsDto | null,
+          }
         : null,
       orders: orders
         .filter((o) => o.status !== "FAILED" || o.paidAt)
@@ -286,10 +314,16 @@ export class OrgBillingService {
       throw new ConflictException("This plan's price has changed — please review it and try again");
     // A paid plan with no end date (an admin's deal): paying would give it one.
     if (!org.plan.isFree && !org.planPeriodEnd) {
-      if (renewal) throw new ConflictException(`Your ${org.plan.name} plan has no end date, so there's nothing to renew`);
+      if (renewal) throw new ConflictException(`Your ${planLabel(org.plan.name)} has no end date, so there's nothing to renew`);
       if (!input.endNoExpiryPlan)
-        throw new ConflictException(`Your ${org.plan.name} plan has no end date and buying another plan ends it — please review and confirm`);
+        throw new ConflictException(`Your ${planLabel(org.plan.name)} has no end date and buying another plan ends it — please review and confirm`);
     }
+    // Renewing opens in the period's last 30 days: no accidental double
+    // payment, no prepaying months ahead. Lapsed plans (grace) can always renew.
+    if (renewal && org.planPeriodEnd && new Date() < renewOpensAt(org.planPeriodEnd))
+      throw new ConflictException(
+        `Your plan (${org.plan.name}) is paid until ${fmtDate(org.planPeriodEnd)}. You can renew from ${fmtDate(renewOpensAt(org.planPeriodEnd))}, ${ORG_PLAN_RENEW_WINDOW_DAYS} days before it ends.`,
+      );
 
     const urls = this.returnUrls(org.slug);
     if (idempotencyKey) {
@@ -379,7 +413,7 @@ export class OrgBillingService {
       return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_EXPIRING",
         title: "Your plan ends soon",
-        body: `${org.name}'s ${org.plan.name} plan ends on ${fmtDate(org.planPeriodEnd!)}. Renew to keep your limits.`,
+        body: `The ${planLabel(org.plan.name)} for ${org.name} ends on ${fmtDate(org.planPeriodEnd!)}. Renew to keep your limits.`,
       });
     });
     await each(ended.filter(unsent("planEndedNoticeFor")), async (tx, org) => {
@@ -387,7 +421,7 @@ export class OrgBillingService {
       return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_EXPIRING",
         title: "Your plan has ended",
-        body: `${org.name}'s ${org.plan.name} plan ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits — after that you move to the Free plan.${streamingNote(free)}`,
+        body: `The ${planLabel(org.plan.name)} for ${org.name} has ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits — after that you move to the Free plan.${streamingNote(free)}`,
       });
     });
     await each(lapsed, async (tx, org) => {
@@ -396,7 +430,7 @@ export class OrgBillingService {
       const sent = await this.notifyOwners(tx, updated, {
         event: "ORG_PLAN_EXPIRED",
         title: "Moved to the Free plan",
-        body: `${org.name}'s ${org.plan.name} plan wasn't renewed, so it's now on the Free plan. Your courses and learners are kept; adding more is limited to the Free plan.${streamingNote(free)} Upgrade any time from Billing.`,
+        body: `The ${planLabel(org.plan.name)} for ${org.name} wasn't renewed, so it's now on the Free plan. Nothing is deleted: progress and certificates are kept. Learners and courses beyond the Free plan's limits are paused until you upgrade.${streamingNote(free)} Upgrade any time from Billing.`,
       });
       downgraded++;
       return sent;
@@ -502,17 +536,62 @@ export class OrgBillingService {
   /** Buying a plan smaller than what the org already uses would leave it
    *  stuck over its limits — refuse with what to remove first. */
   private async assertFitsPlan(org: Organization, plan: OrgPlan) {
-    const u = await this.usage(org);
-    const over = [
-      u.seats > plan.seatLimit && `${u.seats} learners (plan allows ${plan.seatLimit})`,
-      u.courses > plan.courseLimit && `${u.courses} courses (plan allows ${plan.courseLimit})`,
-      u.courseMinutes > plan.courseMinutesLimit && `${u.courseMinutes} video minutes (plan allows ${plan.courseMinutesLimit})`,
-      u.staff > plan.staffLimit && `${u.staff} team users (plan allows ${plan.staffLimit})`,
-      plan.storageGbLimit !== null && u.storageBytes > plan.storageGbLimit * GB &&
-        `${(u.storageBytes / GB).toFixed(1)} GB of video (plan allows ${plan.storageGbLimit} GB)`,
-    ].filter(Boolean);
+    const over = await this.overLimits(org, plan);
     if (over.length)
-      throw new BadRequestException(`Your organization uses more than the ${plan.name} plan allows: ${over.join(", ")}. Remove some first or choose a larger plan.`);
+      throw new BadRequestException(`Your organization uses more than the ${planLabel(plan.name)} allows: ${over.join(", ")}. Remove some (or cancel pending invites on Members) first, or choose a larger plan.`);
+  }
+
+  /** What the org already uses beyond these limits, as readable items. Seats
+   *  include invites not yet accepted: each holds a seat when it's sent, so on
+   *  a smaller plan those people would be turned away when they try to join. */
+  private async overLimits(org: Organization, limits: UsageLimits): Promise<string[]> {
+    const [u, invites] = await Promise.all([
+      this.usage(org),
+      this.prisma.orgInvitation.count({
+        where: { orgId: org.id, role: "MEMBER", claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
+      }),
+    ]);
+    const seats = u.seats + invites;
+    const learners = invites
+      ? `${u.seats} learners and ${invites} pending ${invites === 1 ? "invite" : "invites"} (plan allows ${limits.seatLimit} seats)`
+      : `${u.seats} learners (plan allows ${limits.seatLimit})`;
+    return [
+      seats > limits.seatLimit && learners,
+      u.courses > limits.courseLimit && `${u.courses} courses (plan allows ${limits.courseLimit})`,
+      u.courseMinutes > limits.courseMinutesLimit && `${u.courseMinutes} video minutes (plan allows ${limits.courseMinutesLimit})`,
+      u.staff > limits.staffLimit && `${u.staff} team users (plan allows ${limits.staffLimit})`,
+      limits.storageGbLimit !== null && u.storageBytes > limits.storageGbLimit * GB &&
+        `${(u.storageBytes / GB).toFixed(1)} GB of video (plan allows ${limits.storageGbLimit} GB)`,
+    ].filter((item): item is string => typeof item === "string");
+  }
+
+  /** Lowering a plan's limits re-applies them to every organization on it:
+   *  refuse (PLAN_OVER_LIMIT) while any of them already uses more, so the
+   *  admin can confirm. Only checked when a limit actually goes down. */
+  private async assertPlanEditFitsOrgs(id: string, input: UpsertOrgPlanInput) {
+    const before = await this.prisma.orgPlan.findUnique({ where: { id } });
+    if (!before) return; // updatePlan answers 404
+    const lower = (was: number | null, now: number | null) => now !== null && (was === null || now < was);
+    const lowered =
+      lower(before.seatLimit, input.seatLimit) ||
+      lower(before.courseLimit, input.courseLimit) ||
+      lower(before.courseMinutesLimit, input.courseMinutesLimit) ||
+      lower(before.staffLimit, input.staffLimit) ||
+      lower(before.storageGbLimit, input.storageGbLimit);
+    if (!lowered) return;
+    const orgs = await this.prisma.organization.findMany({ where: { planId: id }, orderBy: { name: "asc" } });
+    const over: string[] = [];
+    for (const org of orgs) {
+      const items = await this.overLimits(org, input);
+      if (items.length) over.push(`${org.name} (${items.join(", ")})`);
+    }
+    if (!over.length) return;
+    const shown = over.slice(0, 5).join("; ");
+    const more = over.length > 5 ? `; and ${over.length - 5} more` : "";
+    throw new ConflictException({
+      error: PLAN_OVER_LIMIT,
+      message: `${over.length === 1 ? "1 organization" : `${over.length} organizations`} on this plan already use${over.length === 1 ? "s" : ""} more than the new limits: ${shown}${more}. Nothing is deleted, but they can't add more until they're back under the limits.`,
+    });
   }
 
   /** Older unpaid checkouts for this org: complete the ones the provider says
@@ -583,40 +662,126 @@ export class OrgBillingService {
     return org;
   }
 
-  /** The owner asks GRS Learning for a custom plan. One open request at a
-   *  time; it closes when an admin creates or assigns a custom plan. */
+  /** The owner asks GRS Learning for a custom plan, optionally built from the
+   *  admin's options (priced here, from the database). One open request at a
+   *  time; it closes when an admin creates or assigns a custom plan, or declines. */
   async requestCustomPlan(user: RequestUser, idOrSlug: string, input: RequestCustomPlanInput): Promise<{ ok: true }> {
     const org = await this.findOrg(idOrSlug);
     await this.assertOwner(user, org.id);
     const note = input.note?.trim() || null;
+    const details = input.selection ? await customPlanRequestDetails(this.prisma, input.selection) : null;
     // Conditional update so two clicks can't both succeed.
     const { count } = await this.prisma.organization.updateMany({
       where: { id: org.id, customPlanRequestedAt: null },
-      data: { customPlanRequestedAt: new Date(), customPlanRequestNote: note },
+      data: {
+        customPlanRequestedAt: new Date(),
+        customPlanRequestNote: note,
+        customPlanRequestDetails: details ? (details as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        customPlanRequestRemindedAt: null,
+      },
     });
     if (!count) throw new ConflictException("A custom plan request is already open — we'll be in touch soon");
-    void this.audit.record({ actorUserId: user.id, action: "ORG_CUSTOM_PLAN_REQUESTED", entity: "Organization", entityId: org.id, metadata: { note, requestedSeats: org.requestedSeats } });
-    const seats = org.requestedSeats ? ` Requested seats: ${org.requestedSeats}.` : "";
+    void this.audit.record({ actorUserId: user.id, action: "ORG_CUSTOM_PLAN_REQUESTED", entity: "Organization", entityId: org.id, metadata: { note, details, requestedSeats: org.requestedSeats } });
+    const picked = details
+      ? ` ${describeCustomPlanRequest(details)}, estimated ${aud(details.monthlyPriceCents)}/month.`
+      : org.requestedSeats ? ` Requested seats: ${org.requestedSeats}.` : "";
     void this.notifications
       .notifyAdmins({
         event: "ORG_CUSTOM_PLAN_REQUESTED",
         title: "Custom plan requested",
-        body: `${org.name} requested a custom plan${note ? `: "${note}".` : "."}${seats}`,
+        body: `${org.name} requested a custom plan${note ? `: "${note}".` : "."}${picked}`,
         href: "/admin/organizations",
       })
       .catch(() => undefined);
     return { ok: true };
   }
 
+  /** The owner withdraws their own open request (e.g. they picked a standard
+   *  plan instead). Admins are told so nobody builds a plan for it. */
+  async cancelCustomPlanRequest(user: RequestUser, idOrSlug: string): Promise<{ ok: true }> {
+    const org = await this.findOrg(idOrSlug);
+    await this.assertOwner(user, org.id);
+    const { count } = await this.prisma.organization.updateMany({
+      where: { id: org.id, customPlanRequestedAt: { not: null } },
+      data: CLOSE_REQUEST,
+    });
+    if (!count) throw new ConflictException("There's no open custom plan request to cancel");
+    void this.audit.record({ actorUserId: user.id, action: "ORG_CUSTOM_PLAN_REQUEST_CANCELLED", entity: "Organization", entityId: org.id });
+    void this.notifications
+      .notifyAdmins({
+        event: "ORG_CUSTOM_PLAN_REQUESTED",
+        title: "Custom plan request withdrawn",
+        body: `${org.name} withdrew its custom plan request. No action needed.`,
+        href: "/admin/organizations",
+      })
+      .catch(() => undefined);
+    return { ok: true };
+  }
+
+  /** Daily: remind platform admins about custom plan requests nobody has
+   *  answered for CUSTOM_PLAN_REMIND_DAYS, then again every that many days
+   *  until one is approved or declined. Each org is claimed with a
+   *  conditional update first, so a request is never reminded twice in a
+   *  window even if the job runs more than once. */
+  async remindOpenCustomPlanRequests(now = new Date()): Promise<{ reminded: number }> {
+    const due = new Date(now.getTime() - CUSTOM_PLAN_REMIND_DAYS * DAY_MS);
+    const waiting = { customPlanRequestedAt: { lte: due }, OR: [{ customPlanRequestRemindedAt: null }, { customPlanRequestRemindedAt: { lte: due } }] } satisfies Prisma.OrganizationWhereInput;
+    const orgs = await this.prisma.organization.findMany({
+      where: waiting,
+      select: { id: true, name: true, customPlanRequestedAt: true },
+    });
+    let reminded = 0;
+    for (const org of orgs) {
+      const { count } = await this.prisma.organization.updateMany({
+        where: { id: org.id, ...waiting },
+        data: { customPlanRequestRemindedAt: now },
+      });
+      if (!count) continue;
+      const days = Math.floor((now.getTime() - org.customPlanRequestedAt!.getTime()) / DAY_MS);
+      await this.notifications
+        .notifyAdmins({
+          event: "ORG_CUSTOM_PLAN_REQUESTED",
+          title: "Custom plan request waiting",
+          body: `${org.name}'s custom plan request has been waiting ${days} days. Approve or decline it in Organizations → Plan.`,
+          href: "/admin/organizations",
+        })
+        .catch((err) => this.logger.error(`Custom plan reminder failed for ${org.id}: ${(err as Error).message}`));
+      reminded++;
+    }
+    return { reminded };
+  }
+
+  /** Platform admin turns down an open request; the owner is told why. */
+  async declineCustomPlanRequest(adminId: string, orgId: string, input: DeclineCustomPlanRequestInput): Promise<{ ok: true }> {
+    const reason = input.reason?.trim() || null;
+    const { count } = await this.prisma.organization.updateMany({
+      where: { id: orgId, customPlanRequestedAt: { not: null } },
+      data: CLOSE_REQUEST,
+    });
+    if (!count) throw new ConflictException("This organization has no open custom plan request");
+    void this.audit.record({ actorUserId: adminId, action: "ADMIN_ORG_CUSTOM_PLAN_DECLINED", entity: "Organization", entityId: orgId, metadata: { reason } });
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, slug: true, name: true } });
+    if (org) {
+      const emails = await this.notifyOwners(this.prisma, org, {
+        event: "ORG_CUSTOM_PLAN_READY",
+        title: "Custom plan request update",
+        body: `We couldn't set up the custom plan ${org.name} requested${reason ? `: ${reason}` : "."} You can choose a plan or send a new request from Billing.`,
+      }).catch(() => [] as NotifyInput[]);
+      this.sendEmails(emails, "ORG_CUSTOM_PLAN_DECLINED");
+    }
+    return { ok: true };
+  }
+
   /** A custom plan now exists for the org: close its request and tell the owners. */
-  private async customPlanReady(orgId: string, plan: OrgPlan, change: "created" | "updated" = "created") {
+  private async customPlanReady(orgId: string, plan: OrgPlan) {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, slug: true, name: true } });
     if (!org) return;
-    await this.prisma.organization.update({ where: { id: orgId }, data: { customPlanRequestedAt: null, customPlanRequestNote: null } });
+    await this.prisma.organization.update({ where: { id: orgId }, data: CLOSE_REQUEST });
     const emails = await this.notifyOwners(this.prisma, org, {
       event: "ORG_CUSTOM_PLAN_READY",
       title: "Your custom plan is ready",
-      body: `A custom plan, "${plan.name}", has been ${change} for ${org.name}. Open Billing to ${change === "created" ? "subscribe" : "see it"}.`,
+      // Name first, so an org name ending in "." doesn't double the full stop.
+      body: `${org.name} has a new custom plan, "${plan.name}". Open Billing to subscribe.`,
     });
     this.sendEmails(emails);
   }
@@ -648,8 +813,8 @@ export class OrgBillingService {
     return out;
   }
 
-  private sendEmails(inputs: NotifyInput[]) {
-    for (const input of inputs) void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
+  private sendEmails(inputs: NotifyInput[], template?: string) {
+    for (const input of inputs) void this.notifications.notifyEmailAfterCommit(input, template).catch(() => undefined);
   }
 }
 

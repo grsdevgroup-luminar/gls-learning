@@ -72,7 +72,7 @@ function makeActivator(org: Record<string, unknown>, plan: Record<string, unknow
     $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
   };
   const prisma = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
-  const notifications = { notify: vi.fn(), notifyAdmins: vi.fn(), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
+  const notifications = { notify: vi.fn(), notifyAdmins: vi.fn().mockResolvedValue([]), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
   const audit = { record: vi.fn() };
   return { activator: new OrgSubscriptionActivator(prisma as never, notifications as never, audit as never), tx, notifications, audit };
 }
@@ -199,6 +199,23 @@ describe("OrgBillingService.checkout", () => {
     await expect(makeBilling({ plan: hidden }).service.checkout(owner, "acme", body)).rejects.toThrow(NotFoundException);
   });
 
+  it("opens renewal only in the last 30 days of a paid period; a lapsed plan can always renew", async () => {
+    const renewing = async (daysLeft: number) => {
+      const w = makeBilling();
+      const org = await w.prisma.organization.findFirst();
+      w.prisma.organization.findFirst.mockResolvedValue({ ...org, planId: "plan_std", planPeriodEnd: new Date(Date.now() + daysLeft * 86_400_000), plan: { ...org.plan, id: "plan_std", name: "Standard", isFree: false } });
+      return w;
+    };
+    const early = await renewing(31);
+    await expect(early.service.checkout(owner, "acme", body)).rejects.toThrow("You can renew from");
+    expect(early.prisma.order.create).not.toHaveBeenCalled();
+    for (const days of [29, -2]) {
+      const w = await renewing(days);
+      await w.service.checkout(owner, "acme", body);
+      expect(w.prisma.order.create).toHaveBeenCalled();
+    }
+  });
+
   it("protects a no-expiry plan: no renewal, and switching needs confirmation", async () => {
     const onDeal = async (planId: string) => {
       const w = makeBilling();
@@ -240,7 +257,7 @@ describe("OrgBillingService.refundOrder", () => {
     const prisma = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
     const payments = { refundGatewayPayment: vi.fn().mockResolvedValue(undefined) };
     const orders = { findById: vi.fn().mockResolvedValue({ id: "ord_a", purpose: "ORG_SUBSCRIPTION", status: "PAID", orgId: "org_1", userId: "u", totalCents: 9900, items: [], ...paid }) };
-    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn(), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
+    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn().mockResolvedValue([]), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };
     const activator = new OrgSubscriptionActivator(prisma as never, notifications as never, { record: vi.fn() } as never);
     const service = new OrgBillingService(prisma as never, {} as never, payments as never, { ...orders, reverseSubscription: activator.reverse.bind(activator) } as never, notifications as never, { record: vi.fn() } as never, {} as never);
     return { service, tx, payments };
@@ -300,8 +317,9 @@ describe("pay, renew or switch, then refund", () => {
       organization: {
         findUniqueOrThrow: async () => (tick(), { ...org, plan: plans[org.planId] }),
         update: async ({ data }: any) => (tick(), Object.assign(org, data)),
-        // applyPlan's "smaller streaming allowance starts afresh".
+        // applyPlan's status label, and its "smaller streaming allowance starts afresh".
         updateMany: async ({ where, data }: any) => {
+          if (where.status) return void (org.status !== "SUSPENDED" && Object.assign(org, data));
           if (org.streamingGbMonthly === null || org.streamingGbMonthly > where.OR[1].streamingGbMonthly.gt) Object.assign(org, data);
         },
       },
@@ -310,7 +328,7 @@ describe("pay, renew or switch, then refund", () => {
       $queryRaw: async () => (tick(), [{ id: "o" }]),
     };
     const prisma = { ...tx, orgPlan: { findUnique: async ({ where }: any) => plans[where.id] }, $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
-    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn(), notifyEmailAfterCommit: vi.fn() };
+    const notifications = { notify: vi.fn(), notifyAdmins: vi.fn().mockResolvedValue([]), notifyEmailAfterCommit: vi.fn() };
     const audit = { record: vi.fn() };
     const activator = new OrgSubscriptionActivator(prisma as never, notifications as never, audit as never);
     const billing = new OrgBillingService(prisma as never, {} as never, { refundGatewayPayment: vi.fn() } as never, { findById: async (id: string) => ({ ...rows[id] }), reverseSubscription: activator.reverse.bind(activator) } as never, notifications as never, audit as never, {} as never);
@@ -322,7 +340,7 @@ describe("pay, renew or switch, then refund", () => {
         tick();
         await activator.activate({ ...rows[id] } as never);
       },
-      assign: (planId: string, end: string | null) => billing.assignPlan("admin", "o", { planId, periodEnd: end }),
+      assign: (planId: string, end: string | null) => billing.assignPlan("admin", "o", { planId, periodEnd: end, allowOverLimit: true }),
       notifications, audit,
       reversedByProvider: (id: string) => activator.reverse({ ...rows[id] } as never, { actorUserId: null, reason: "REFUND reported by STRIPE", how: "refunded" }),
       refund: (id: string) => billing.refundOrder("admin", id, "requested"),

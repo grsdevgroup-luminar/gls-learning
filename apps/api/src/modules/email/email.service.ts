@@ -6,7 +6,7 @@ import type { ContactMessageInput } from "@grslearning/shared";
 import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
 import type { Env } from "../../config/env";
-import { MAIL_QUEUE } from "../jobs/jobs.constants";
+import { EMAIL_JOB_RETRY, MAIL_QUEUE } from "../jobs/jobs.constants";
 import { escapeHtml, otpCodeBoxHtml, renderEmailLayout } from "./email-layout";
 import { EmailTemplatesService } from "./email-templates.service";
 import type { MailAttachment, MailJobData } from "./mail-job.types";
@@ -20,8 +20,7 @@ import {
  *  retries instead of silently dropping the email or failing the request
  *  that triggered it. */
 const MAIL_JOB_OPTS = {
-  attempts: 3,
-  backoff: { type: "exponential" as const, delay: 30_000 },
+  ...EMAIL_JOB_RETRY,
   removeOnComplete: 500,
   removeOnFail: { count: 500 },
 };
@@ -292,7 +291,7 @@ export class EmailService {
     key: string,
     to: string,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string; attachments?: MailAttachment[]; replyTo?: string },
+    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string; attachments?: MailAttachment[]; replyTo?: string },
   ): Promise<{ subject: string }> {
     const { subject, html, text } = await this.templates.render(key, vars, opts);
     try {

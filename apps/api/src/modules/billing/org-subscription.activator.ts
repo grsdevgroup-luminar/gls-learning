@@ -1,17 +1,22 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { formatPlanDate } from "@grslearning/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AuditService } from "../../common/audit/audit.service";
 import { NotificationsService, type NotifyInput } from "../notifications/notifications.service";
 import type { OrderRow } from "../commerce/orders.repository";
 import type { Db } from "../../common/types";
-import { NO_PERIOD, applyPlan, applyPlanKeepingValue, findFreePlan, graceEndsAt, lockOrg, nextPeriod, planPrice, streamingNote, unusedPayments } from "./org-plan";
+import { NO_PERIOD, applyPlan, applyPlanKeepingValue, findFreePlan, graceEndsAt, lockOrg, nextPeriod, planLabel, planPrice, streamingNote, unusedPayments } from "./org-plan";
 
 /** A checkout older than this is stale even if nothing changed since — its
  *  price may be out of date. Longer than gateway sessions (~24h) plus their
  *  webhook retry windows, so a slow but genuine confirmation still applies. */
 const ORDER_FRESH_MS = 4 * 24 * 60 * 60 * 1000;
 
-const fmtDate = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Admin alerts about a payment that needs a person get their own email
+ *  template; in-app they share the ORG_PLAN_CHANGED event. */
+const PAYMENT_ALERT_TEMPLATE = "ORG_PAYMENT_ALERT";
+
+const fmtDate = (d: Date) => formatPlanDate(d);
 
 /** Why a paid subscription order's money went back. */
 export interface SubscriptionReversal {
@@ -45,6 +50,7 @@ export class OrgSubscriptionActivator {
 
   async activate(order: OrderRow, providerPaymentId?: string): Promise<void> {
     const emails: NotifyInput[] = [];
+    const adminEmails: NotifyInput[] = [];
     await this.prisma.$transaction(async (tx) => {
       // Lock before taking the time: paidAt and planChangedAt must be the same
       // instant, or this payment wouldn't count towards the plan it starts.
@@ -56,7 +62,9 @@ export class OrgSubscriptionActivator {
       });
       if (claim.count === 0) return;
 
-      const review = (why: string) => this.needsReview(tx, order, why);
+      const review = async (why: string) => {
+        adminEmails.push(...(await this.needsReview(tx, order, why)));
+      };
       if (!order.orgId || !order.orgPlanId || !order.planInterval) return review("the order is missing its organization or plan");
       if (!orgExists) return review("the organization no longer exists");
 
@@ -80,8 +88,8 @@ export class OrgSubscriptionActivator {
       if (!stale) {
         const period = nextPeriod(org, { orgPlanId: plan.id, planInterval: order.planInterval, totalCents: order.totalCents }, now);
         await applyPlanKeepingValue(tx, org, plan, { interval: order.planInterval, ...period, orderId: order.id }, now);
-        title = org.planId === plan.id ? `${plan.name} plan renewed` : `${plan.name} plan active`;
-        body = `${org.name} is on the ${plan.name} plan until ${fmtDate(period.end)}.`;
+        title = org.planId === plan.id ? `${planLabel(plan.name)} renewed` : `${planLabel(plan.name)} active`;
+        body = `${org.name} is on the ${planLabel(plan.name)} until ${fmtDate(period.end)}.`;
       } else {
         // Paid for a checkout the org has since moved past (a newer plan, an
         // admin-assigned deal, or an old price). Never switch plans on it:
@@ -102,8 +110,8 @@ export class OrgSubscriptionActivator {
           where: { id: org.id },
           data: { planPeriodEnd: newEnd, planPaidCents: { increment: order.totalCents } },
         });
-        title = `${current.name} plan extended`;
-        body = `A payment for an earlier checkout was added to ${org.name}'s ${current.name} plan, which now runs until ${fmtDate(newEnd)}.`;
+        title = `${planLabel(current.name)} extended`;
+        body = `A payment for an earlier checkout was added to the ${planLabel(current.name)} for ${org.name}, which now runs until ${fmtDate(newEnd)}.`;
       }
 
       await this.audit.record({
@@ -124,6 +132,7 @@ export class OrgSubscriptionActivator {
       }, tx);
     });
     for (const input of emails) void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
+    this.emailAdmins(adminEmails);
   }
 
   /**
@@ -134,6 +143,7 @@ export class OrgSubscriptionActivator {
    * already used up changes nothing on the plan. Safe to call twice.
    */
   async reverse(order: OrderRow, { actorUserId, reason, how }: SubscriptionReversal): Promise<void> {
+    const adminEmails: NotifyInput[] = [];
     const emails = await this.prisma.$transaction(async (tx) => {
       // Org before order, the same lock order as an activation.
       const orgExists = !!order.orgId && (await lockOrg(tx, order.orgId));
@@ -176,11 +186,11 @@ export class OrgSubscriptionActivator {
             where: { id: org.id },
             data: { planPeriodEnd: newEnd, planPaidCents: Math.max(0, paid - value) },
           });
-          outcome = `The ${org.plan.name} plan now ends on ${fmtDate(newEnd)}.`;
+          outcome = `The ${planLabel(org.plan.name)} now ends on ${fmtDate(newEnd)}.`;
           sent = await this.notifyOwners(tx, org, {
             event: "ORG_PLAN_CHANGED",
             title: how === "refunded" ? "Subscription payment refunded" : "Subscription payment reversed",
-            body: `A payment was ${how}, so ${org.name}'s ${org.plan.name} plan now ends on ${fmtDate(newEnd)}.`,
+            body: `A payment was ${how}, so the ${planLabel(org.plan.name)} for ${org.name} now ends on ${fmtDate(newEnd)}.`,
           });
         } else {
           const free = await findFreePlan(tx);
@@ -195,21 +205,22 @@ export class OrgSubscriptionActivator {
       }
       // An admin who refunded it already knows.
       if (!actorUserId)
-        await this.notifications.notifyAdmins({
+        adminEmails.push(...(await this.notifications.notifyAdmins({
           event: "ORG_PLAN_CHANGED",
           title: "Subscription payment taken back",
           body: `${org.name}'s payment of A$${(order.totalCents / 100).toFixed(2)} was ${how} at ${order.gateway}. ${outcome}`,
           href: "/admin/organizations",
-        }, tx);
+        }, tx)) ?? []);
       return sent;
     });
     for (const input of emails) void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
+    this.emailAdmins(adminEmails);
   }
 
   /** The provider reported something about a payment that needs a person: an
    *  open dispute, a partial refund, or an amount we couldn't read. */
   async flagForReview(order: OrderRow, what: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const adminEmails = await this.prisma.$transaction(async (tx) => {
       const org = order.orgId ? await tx.organization.findUnique({ where: { id: order.orgId }, select: { name: true } }) : null;
       await this.audit.record({
         actorUserId: null,
@@ -219,13 +230,21 @@ export class OrgSubscriptionActivator {
         affectedUserId: order.userId,
         metadata: { orgId: order.orgId, why: what },
       }, tx);
-      await this.notifications.notifyAdmins({
+      return this.notifications.notifyAdmins({
         event: "ORG_PLAN_CHANGED",
         title: "Subscription payment needs review",
         body: `${org?.name ?? "An organization"}'s payment of A$${(order.totalCents / 100).toFixed(2)} (order ${order.id}): ${what} The plan hasn't been changed.`,
         href: "/admin/organizations",
       }, tx);
     });
+    this.emailAdmins(adminEmails);
+  }
+
+  /** Emails the admin alerts written in a transaction, once it has committed.
+   *  Money needing a person shouldn't wait on an unread bell notification. */
+  private emailAdmins(inputs: NotifyInput[] | undefined) {
+    for (const input of inputs ?? [])
+      void this.notifications.notifyEmailAfterCommit(input, PAYMENT_ALERT_TEMPLATE).catch(() => undefined);
   }
 
   private async notifyOwners(tx: Db, org: { id: string; slug: string }, input: Omit<NotifyInput, "userId" | "href">): Promise<NotifyInput[]> {
@@ -244,7 +263,7 @@ export class OrgSubscriptionActivator {
 
   /** The money is in but no plan change is safe: keep the order PAID, tell
    *  platform admins to refund or apply it by hand. */
-  private async needsReview(tx: Db, order: OrderRow, why: string): Promise<void> {
+  private async needsReview(tx: Db, order: OrderRow, why: string): Promise<NotifyInput[]> {
     this.logger.error(`Org subscription order ${order.id} paid but not applied: ${why}`);
     await this.audit.record({
       actorUserId: null,
@@ -254,11 +273,13 @@ export class OrgSubscriptionActivator {
       affectedUserId: order.userId,
       metadata: { orgId: order.orgId, planId: order.orgPlanId, why },
     }, tx);
-    await this.notifications.notifyAdmins({
-      event: "ORG_PLAN_CHANGED",
-      title: "Subscription payment needs review",
-      body: `Order ${order.id} (A$${(order.totalCents / 100).toFixed(2)}) was paid but not applied because ${why}. Refund it or assign the plan manually.`,
-      href: "/admin/organizations",
-    }, tx);
+    return (
+      (await this.notifications.notifyAdmins({
+        event: "ORG_PLAN_CHANGED",
+        title: "Subscription payment needs review",
+        body: `Order ${order.id} (A$${(order.totalCents / 100).toFixed(2)}) was paid but not applied because ${why}. Refund it or assign the plan manually.`,
+        href: "/admin/organizations",
+      }, tx)) ?? []
+    );
   }
 }

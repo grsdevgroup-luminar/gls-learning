@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { UpsertOrgPlanSchema, type OrgPlanDto, type OrganizationDto } from "@grslearning/shared";
+import { UpsertOrgPlanSchema, describeCustomPlanRequest, type OrgPlanDto, type OrganizationDto } from "@grslearning/shared";
 import { orgPlansAdminApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
+import { formatAud } from "@/lib/format";
 import { UnlimitedNumberInput } from "@/components/shared/unlimited-number-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { OverLimitWarning, overLimitMessage } from "./over-limit-warning";
 
 const PUBLIC = "__public";
 /** UnlimitedNumberInput sentinel for "unlimited" → null on the wire. */
@@ -59,10 +61,32 @@ const int = (v: string) => (v.trim() === "" ? NaN : Number(v));
 const nullableInt = (v: string) => (v === UNLIMITED ? null : int(v));
 const cents = (v: string) => (v.trim() === "" ? NaN : Math.round(Number(v) * 100));
 
-/** Starting values for an organization's own plan: what it has now, with the
- *  seats it asked for. No price unless its current plan has one. */
+/** Starting values for an organization's own plan: exactly what the owner
+ *  picked if they built the request from options (limits and estimated price),
+ *  otherwise what it has now with the seats it asked for. */
 function customPlanForm(org: OrganizationDto, current?: OrgPlanDto): PlanForm {
   const base = formFrom(current);
+  const picked = org.customPlanRequestDetails;
+  if (picked) {
+    return {
+      ...base,
+      code: `${org.slug.slice(0, 50)}-custom-${Date.now().toString(36)}`,
+      name: `${org.name.slice(0, 45).trim()} Custom Plan`,
+      description: "",
+      orgId: org.id,
+      active: true,
+      sortOrder: "0",
+      monthly: dollars(picked.monthlyPriceCents),
+      yearly: dollars(picked.yearlyPriceCents),
+      seatLimit: String(picked.seatLimit),
+      courseLimit: String(picked.courseLimit),
+      courseMinutesLimit: String(picked.courseMinutesLimit),
+      staffLimit: String(picked.staffLimit),
+      storageGbLimit: str(picked.storageGbLimit),
+      streamingGbMonthly: str(picked.streamingGbMonthly),
+      uploadMinutesMonthly: str(picked.uploadMinutesMonthly),
+    };
+  }
   return {
     ...base,
     code: `${org.slug.slice(0, 50)}-custom-${Date.now().toString(36)}`,
@@ -89,6 +113,8 @@ export function PlanFormDialog({
 }) {
   const qc = useQueryClient();
   const initial = () => (forOrg && !plan ? customPlanForm(forOrg.org, forOrg.current) : formFrom(plan));
+  // Lowering limits below what organizations on the plan use asks first.
+  const [overLimit, setOverLimit] = useState<{ message: string; body: Parameters<typeof orgPlansAdminApi.create>[0] } | null>(null);
   const mutation = useMutation({
     mutationFn: (body: Parameters<typeof orgPlansAdminApi.create>[0]) =>
       plan ? orgPlansAdminApi.update(plan.id, body) : orgPlansAdminApi.create(body),
@@ -98,14 +124,23 @@ export function PlanFormDialog({
       // open custom plan request.
       qc.invalidateQueries({ queryKey: ["admin-organizations"] });
       toast.success(forOrg && !plan ? "Custom plan created — the owner has been told" : "Plan saved");
+      setOverLimit(null);
       setOpen(false);
     },
-    onError: (err) => toast.error(getApiErrorMessage(err)),
+    onError: (err, body) => {
+      const message = overLimitMessage(err);
+      if (message) setOverLimit({ message, body });
+      else toast.error(getApiErrorMessage(err));
+    },
   });
   const saving = mutation.isPending;
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<PlanForm>(initial);
-  const set = <K extends keyof PlanForm>(k: K, v: PlanForm[K]) => setF((p) => ({ ...p, [k]: v }));
+  // An edit after the warning makes its saved values stale: ask again on Save.
+  const set = <K extends keyof PlanForm>(k: K, v: PlanForm[K]) => {
+    setOverLimit(null);
+    setF((p) => ({ ...p, [k]: v }));
+  };
   const isFree = plan?.isFree ?? false;
   const orgItems = [
     { value: PUBLIC, label: "Public — every organization" },
@@ -165,7 +200,7 @@ export function PlanFormDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next) setF(initial()); setOpen(next); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (next) { setF(initial()); setOverLimit(null); } setOpen(next); }}>
       <DialogTrigger render={trigger as React.ReactElement} />
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>{plan ? `Edit ${plan.name}` : forOrg ? `Custom plan for ${forOrg.org.name}` : "New plan"}</DialogTitle></DialogHeader>
@@ -174,7 +209,9 @@ export function PlanFormDialog({
             <div className="space-y-1 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
               <p>
                 <span className="font-medium">Requested:</span>{" "}
-                {forOrg.org.requestedSeats ? `${forOrg.org.requestedSeats} seats` : "no seat number given"}
+                {forOrg.org.customPlanRequestDetails
+                  ? `${describeCustomPlanRequest(forOrg.org.customPlanRequestDetails)}, estimated ${formatAud(forOrg.org.customPlanRequestDetails.monthlyPriceCents / 100)} / month. The form below is filled in from it.`
+                  : forOrg.org.requestedSeats ? `${forOrg.org.requestedSeats} seats` : "no seat number given"}
               </p>
               {forOrg.org.customPlanRequestNote && (
                 <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">&ldquo;{forOrg.org.customPlanRequestNote}&rdquo;</p>
@@ -239,10 +276,19 @@ export function PlanFormDialog({
             Limits are copied to every organization on this plan when you save. Lowering a limit never deletes anything — it only blocks new additions.
           </p>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
-        </DialogFooter>
+        {overLimit ? (
+          <OverLimitWarning
+            message={overLimit.message}
+            saving={saving}
+            onConfirm={() => mutation.mutate({ ...overLimit.body, allowOverLimit: true })}
+            onCancel={() => setOverLimit(null)}
+          />
+        ) : (
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button onClick={save} disabled={saving}>{saving && <Loader2 className="animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

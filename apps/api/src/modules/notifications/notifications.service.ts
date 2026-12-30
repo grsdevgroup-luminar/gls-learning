@@ -10,7 +10,8 @@ import type {
 import type { Queue } from "bullmq";
 import type { Db } from "../../common/types";
 import { PrismaService } from "../../prisma/prisma.service";
-import { NOTIFICATIONS_QUEUE } from "../jobs/jobs.constants";
+import { EMAIL_TEMPLATES } from "../email/email-templates.registry";
+import { EMAIL_JOB_RETRY, NOTIFICATIONS_QUEUE } from "../jobs/jobs.constants";
 import type { ReminderJobData } from "../jobs/notifications.processor";
 import { NotificationFeedRepository } from "./notifications.repository";
 
@@ -89,30 +90,40 @@ export class NotificationsService {
   async notifyAdmins(
     input: Omit<NotifyInput, "userId">,
     tx?: Db,
-  ): Promise<void> {
+  ): Promise<NotifyInput[]> {
     const admins = await this.repo.findAdminUserIds(tx);
+    const sent: NotifyInput[] = [];
     for (const admin of admins) {
-      await this.notify({ ...input, userId: admin.id }, tx);
+      const n = { ...input, userId: admin.id };
+      await this.notify(n, tx);
+      sent.push(n);
     }
+    // Inside a transaction no email was queued: the caller passes these to
+    // notifyEmailAfterCommit once it has committed.
+    return sent;
   }
 
   /** Enqueues the email fan-out for an event whose in-app write already
    *  committed. The delivery-time preference check happens in
    *  NotificationsProcessor, same as every reminder — this always enqueues. */
-  async notifyEmailAfterCommit(input: NotifyInput): Promise<void> {
+  async notifyEmailAfterCommit(input: NotifyInput, template?: string): Promise<void> {
+    // Some events are in-app only and have no email template; queuing one
+    // would just fail on every retry. Skip it instead.
+    if (!EMAIL_TEMPLATES[template ?? input.event]) return;
     const data: ReminderJobData = {
       userId: input.userId,
       channel: "EMAIL",
-      trigger: input.event,
+      // An email template of its own (e.g. an admin alert that shares its
+      // in-app event with an owner notice); defaults to the event's template.
+      trigger: template ?? input.event,
       subject: input.title,
       body: input.body,
       href: input.href ?? undefined,
     };
     await this.queue.add("reminder", data, {
       removeOnComplete: 100,
-      removeOnFail: 100,
-      attempts: 3,
-      backoff: { type: "exponential", delay: 30_000 },
+      removeOnFail: 500,
+      ...EMAIL_JOB_RETRY,
     });
   }
 

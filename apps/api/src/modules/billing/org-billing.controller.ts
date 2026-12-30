@@ -4,6 +4,10 @@ import { Throttle } from "@nestjs/throttler";
 import {
   AssignOrgPlanSchema,
   OrgBillingCheckoutSchema,
+  DeclineCustomPlanRequestSchema,
+  UpsertOrgPlanOptionSchema,
+  type DeclineCustomPlanRequestInput,
+  type UpsertOrgPlanOptionInput,
   RefundOrgSubscriptionSchema,
   RequestCustomPlanSchema,
   UpsertOrgPlanSchema,
@@ -18,6 +22,7 @@ import { JsonBodyGuard } from "../../common/guards/json-body.guard";
 import { ZodBody } from "../../common/utils/swagger";
 import { OrganizationsService } from "../organizations/organizations.service";
 import { OrgBillingService } from "./org-billing.service";
+import { OrgPlanOptionsService } from "./org-plan-options.service";
 
 @ApiTags("org-billing")
 @ApiBearerAuth()
@@ -26,7 +31,39 @@ export class OrgBillingController {
   constructor(
     private readonly billing: OrgBillingService,
     private readonly orgs: OrganizationsService,
+    private readonly options: OrgPlanOptionsService,
   ) {}
+
+  // ── custom plan options (platform admin) ────────────────────────────────
+  @Roles("ADMIN")
+  @Get("admin/org-plan-options")
+  listOptions() {
+    return this.options.adminList();
+  }
+
+  @Roles("ADMIN")
+  @UseGuards(JsonBodyGuard)
+  @Post("admin/org-plan-options")
+  createOption(@CurrentUser() user: RequestUser, @ZodBody(UpsertOrgPlanOptionSchema) body: UpsertOrgPlanOptionInput) {
+    return this.options.create(user.id, body);
+  }
+
+  @Roles("ADMIN")
+  @UseGuards(JsonBodyGuard)
+  @Put("admin/org-plan-options/:id")
+  updateOption(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(UpsertOrgPlanOptionSchema) body: UpsertOrgPlanOptionInput,
+  ) {
+    return this.options.update(user.id, id, body);
+  }
+
+  @Roles("ADMIN")
+  @Delete("admin/org-plan-options/:id")
+  deleteOption(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.options.remove(user.id, id);
+  }
 
   // ── platform admin ──────────────────────────────────────────────────────
   @Roles("ADMIN")
@@ -73,6 +110,17 @@ export class OrgBillingController {
 
   @Roles("ADMIN")
   @UseGuards(JsonBodyGuard)
+  @Post("admin/organizations/:id/custom-plan-request/decline")
+  declineCustomPlanRequest(
+    @CurrentUser() user: RequestUser,
+    @Param("id") id: string,
+    @ZodBody(DeclineCustomPlanRequestSchema) body: DeclineCustomPlanRequestInput,
+  ) {
+    return this.billing.declineCustomPlanRequest(user.id, id, body);
+  }
+
+  @Roles("ADMIN")
+  @UseGuards(JsonBodyGuard)
   @Post("admin/org-billing/orders/:orderId/refund")
   refund(
     @CurrentUser() user: RequestUser,
@@ -103,6 +151,13 @@ export class OrgBillingController {
 
   @Roles("ORG_ADMIN")
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("organizations/:id/billing/custom-plan-request/cancel")
+  cancelCustomPlanRequest(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.billing.cancelCustomPlanRequest(user, id);
+  }
+
+  @Roles("ORG_ADMIN")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @UseGuards(JsonBodyGuard)
   @Post("organizations/:id/billing/checkout")
   checkout(
@@ -113,4 +168,5 @@ export class OrgBillingController {
   ) {
     return this.billing.checkout(user, id, body, idempotencyKey);
   }
+
 }

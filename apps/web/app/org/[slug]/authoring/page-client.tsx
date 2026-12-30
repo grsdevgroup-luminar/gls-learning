@@ -96,6 +96,16 @@ export default function OrgAuthoring() {
         </Card>
       ) : (
         <div className="space-y-3">
+          {courses.some((c) => c.onHold) && (
+            <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+              <p className="font-medium">Some courses are on hold</p>
+              <p className="mt-0.5 text-muted-foreground">
+                Your plan includes {org.courseLimit} {org.courseLimit === 1 ? "course" : "courses"}, so only your first{" "}
+                {org.courseLimit} are open to learners. Courses marked On hold come back automatically when you upgrade.
+                Certificates already issued stay valid.
+              </p>
+            </div>
+          )}
           {courses.map((c) => (
             <Card key={c.id} variant="interactive" className="flex-col gap-4 p-4 sm:flex-row sm:items-center">
               <CourseArt seed={c.thumbnail} title={c.title} className="h-16 w-28 shrink-0 rounded-lg" iconSize={24} />
@@ -103,6 +113,11 @@ export default function OrgAuthoring() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate font-semibold">{c.title}</span>
                   {c.archivedAt ? <Badge variant="outline">Archived</Badge> : <CourseStatusBadge status={c.status} />}
+                  {c.onHold && (
+                    <Badge variant="outline" className="border-warning/40 text-warning" title="Beyond your plan's course limit: learners can't open it until you upgrade">
+                      On hold
+                    </Badge>
+                  )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-muted-foreground">
                   <span>{c.lessonCount ?? 0} lessons</span>
