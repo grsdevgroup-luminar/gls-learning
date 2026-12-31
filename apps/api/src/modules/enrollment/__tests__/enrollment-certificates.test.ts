@@ -30,6 +30,9 @@ const certRow = {
   revokedReason: null,
   brandingId: null,
   issuedById: null,
+  courseId: null,
+  learnerEmail: null,
+  soldPriceCents: null,
 };
 
 function p2002() {
@@ -110,6 +113,7 @@ function makeService(overrides: {
     alerts,
     notifications,
     { hasPendingRoleApplication: vi.fn().mockResolvedValue(false), hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false) } as never,
+    {} as never,
   );
 
   return { service, repo, prisma, notifications };

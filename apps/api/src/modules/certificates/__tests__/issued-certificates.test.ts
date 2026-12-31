@@ -15,6 +15,8 @@ const stored = {
   revokedAt: null as Date | null,
   revokedReason: null as string | null,
   issuedBy: { name: "Grace", role: "ADMIN" },
+  learnerEmail: null as string | null,
+  course: null as { title: string; isoStandard: string } | null,
   enrollment: {
     userId: "learner-1",
     enrolledAt: new Date("2026-11-01T08:00:00.000Z"),
@@ -34,7 +36,9 @@ const fields = {
   issuedAt: "2026-11-15",
 };
 
-function setup(row = stored) {
+type Stored = Omit<typeof stored, "enrollment"> & { enrollment: typeof stored.enrollment | null };
+
+function setup(row: Stored = stored) {
   const certificate = {
     count: vi.fn().mockResolvedValue(1),
     findMany: vi.fn().mockResolvedValue([row]),
@@ -50,11 +54,13 @@ function setup(row = stored) {
     notify: vi.fn().mockResolvedValue(undefined),
     notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined),
   };
+  const email = { sendGuestNotice: vi.fn().mockResolvedValue(undefined) };
   const service = new IssuedCertificatesService(
     prisma as unknown as PrismaService,
     notifications as unknown as NotificationsService,
+    email as never,
   );
-  return { service, certificate, legacyCertificate, audit: auditLog, notifications };
+  return { email, service, certificate, legacyCertificate, audit: auditLog, notifications };
 }
 
 describe("issued certificate admin", () => {
@@ -145,5 +151,29 @@ describe("issued certificate admin", () => {
     audit.create.mockRejectedValue(new Error("db down"));
     await expect(service.revoke("cert-1", { confirmSerial: "CERT-ABC123", reason: "Issued in error" }, "admin-1")).rejects.toThrow();
     expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
+  });
+
+  it("handles a certificate issued without an account: lists, edits, removes and restores it", async () => {
+    const guest = {
+      ...stored, enrollment: null, learnerEmail: "ben@example.com" as string | null,
+      course: { title: "ISO 9001 Lead Auditor", isoStandard: "ISO 9001:2015" },
+      courseStartDate: new Date("2026-11-01T00:00:00.000Z"), courseEndDate: new Date("2026-11-15T00:00:00.000Z"),
+    };
+    const { service, certificate, notifications, email } = setup(guest);
+    expect((await service.list({})).items[0]).toMatchObject({
+      hasAccount: false, learnerEmail: "ben@example.com", courseTitle: "ISO 9001 Lead Auditor", courseStartDate: "2026-11-01",
+    });
+
+    // The dates exist only on the certificate, so an edit must never clear them.
+    await service.update("cert-1", { ...fields, learnerName: "Ben King", reason: "Name fix" }, "admin-1");
+    expect(certificate.update.mock.calls[0][0].data).toMatchObject({ courseStartDate: guest.courseStartDate, courseEndDate: guest.courseEndDate });
+
+    await service.revoke("cert-1", { confirmSerial: guest.serial, reason: "Issued in error" }, "admin-1");
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(email.sendGuestNotice).toHaveBeenCalledWith("CERTIFICATE_REVOKED", "ben@example.com", "Ada Lovelace", expect.any(String), expect.any(String), "/contact", expect.any(String));
+
+    const silent = setup({ ...guest, learnerEmail: null, revokedAt: new Date() });
+    await silent.service.restore("cert-1", { reason: "Mistake" }, "admin-1");
+    expect(silent.email.sendGuestNotice).not.toHaveBeenCalled();
   });
 });

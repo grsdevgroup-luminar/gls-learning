@@ -21,10 +21,13 @@ import {
   type OrgStatus,
   type IssueInPersonCertificatesInput,
   type IssueInPersonCertificatesResultDto,
-
+  type InPersonAccountDto,
+  type InPersonLearner,
+  type InPersonPreviewDto,
 } from "@grslearning/shared";
 import { ConfigService } from "@nestjs/config";
 import { AdminAlertsService } from "../email/admin-alerts.service";
+import { EmailService } from "../email/email.service";
 import {
   NotificationsService,
   type NotifyInput,
@@ -42,6 +45,7 @@ import {
 } from "./enrollment.repository";
 
 const MAX_CERTIFICATE_SERIAL_RETRIES = 3;
+const ALREADY_CERTIFIED = "Already has a certificate for this course";
 
 function countLessons(course: EnrollmentRow["course"]): number {
   return course.sections.reduce((n, s) => n + s.lessons.length, 0);
@@ -102,6 +106,7 @@ export class EnrollmentService {
     private readonly alerts: AdminAlertsService,
     private readonly notifications: NotificationsService,
     private readonly users: UsersService,
+    private readonly email: EmailService,
   ) { }
 
   private get apiBase(): string {
@@ -190,22 +195,23 @@ export class EnrollmentService {
 
   async myCertificates(userId: string): Promise<CertificateDto[]> {
     const certs = await this.repo.findCertificatesByUser(userId);
-    return certs.map((c) => ({
+    // Found through the learner's enrollments, so `e` is always set.
+    return certs.map(({ enrollment: e, ...c }) => ({
       serial: c.serial,
       uniqueId: c.uniqueId,
       learnerName: c.learnerName,
       courseNumber: c.courseNumber,
       pdfUrl: c.pdfUrl ?? certificatePdfUrl(this.apiBase, c.serial),
       issuedAt: c.issuedAt.toISOString(),
-      courseId: c.enrollment.courseId,
-      courseTitle: (c.enrollment.course as { title: string }).title,
-      isoStandard: c.enrollment.course.isoStandard,
-      certifiedBy: c.enrollment.course.certifiedBy,
-      certifiedFor: c.enrollment.course.certifiedFor,
+      courseId: e!.courseId,
+      courseTitle: e!.course.title,
+      isoStandard: e!.course.isoStandard,
+      certifiedBy: e!.course.certifiedBy,
+      certifiedFor: e!.course.certifiedFor,
       issuer: toIssuer(c.branding),
-      courseSlug: (c.enrollment.course as { slug: string }).slug,
-      courseStartDate: (c.courseStartDate ?? c.enrollment.enrolledAt).toISOString(),
-      courseEndDate: (c.courseEndDate ?? c.enrollment.completedAt ?? c.issuedAt).toISOString(),
+      courseSlug: e!.course.slug,
+      courseStartDate: (c.courseStartDate ?? e!.enrolledAt).toISOString(),
+      courseEndDate: (c.courseEndDate ?? e!.completedAt ?? c.issuedAt).toISOString(),
     }));
   }
 
@@ -690,36 +696,158 @@ export class EnrollmentService {
     }
   }
 
-  /** In-person class, issued by an instructor or an admin: a completed IN_PERSON enrollment plus the
-   *  normal certificate (same notification, email and verification). It never
-   *  opens the online course — every access lookup filters to ONLINE. */
+  /** In-person class, issued by an instructor or an admin. A student account
+   *  gets a completed IN_PERSON enrollment plus the normal certificate (same
+   *  notification, email and verification); it never opens the online course —
+   *  every access lookup filters to ONLINE. Anyone else gets the same
+   *  certificate without an enrollment, emailed when an address was given. */
   async issueInPerson(input: IssueInPersonCertificatesInput, issuedById: string): Promise<IssueInPersonCertificatesResultDto> {
-    if (!(await this.repo.findInPersonCourse(input.courseId)))
-      throw new BadRequestException("Course is not published");
-    const start = new Date(`${input.courseStartDate}T00:00:00.000Z`);
-    const end = new Date(`${input.courseEndDate}T00:00:00.000Z`);
+    const { course, start, end } = await this.inPersonClass(input);
     const result: IssueInPersonCertificatesResultDto = { issued: [], skipped: [] };
-    for (const email of new Set(input.emails)) {
-      const skip = (reason: string) => result.skipped.push({ email, reason });
-      const user = await this.users.findByEmail(email);
-      if (!user || user.role !== "STUDENT") { skip("No student account with this email"); continue; }
-      const existing = await this.repo.findEnrollmentWithCertificate(user.id, input.courseId);
-      if (existing?.certificate) { skip("Already has a certificate for this course"); continue; }
-      if (existing?.type === "ONLINE") { skip("Already enrolled online"); continue; }
-      let enrollmentId = existing?.id;
+    const seen = new Set<string>();
+    for (const raw of input.learners) {
+      const plan = await this.planInPerson(raw, course, start, end, seen);
+      const { learner } = plan;
+      const skip = (reason: string) => result.skipped.push({ ...learner, reason });
+      if (plan.outcome === "skip") { skip(plan.reason); continue; }
+      if (plan.outcome === "guest") {
+        const serial = await this.issueGuestCertificate(learner, course, start, end, input.soldPriceCents, issuedById);
+        if (serial) result.issued.push({ ...learner, serial });
+        else skip(ALREADY_CERTIFIED);
+        continue;
+      }
+      let enrollmentId = plan.enrollmentId;
       if (!enrollmentId) {
         try {
-          enrollmentId = (await this.repo.createInPersonEnrollment(user.id, input.courseId, start, end, input.soldPriceCents)).id;
+          enrollmentId = (await this.repo.createInPersonEnrollment(plan.userId, course.id, start, end, input.soldPriceCents)).id;
         } catch (e) {
           if (!isUniqueViolation(e)) throw e;
           skip("Already enrolled"); continue;
         }
       }
-      const cert = await this.manageCertificate(user.id, enrollmentId, input.courseId, true, issuedById);
-      if (cert) result.issued.push({ email, serial: cert.serial });
+      const cert = await this.manageCertificate(plan.userId, enrollmentId, course.id, true, issuedById);
+      if (cert) result.issued.push({ ...learner, name: cert.learnerName, serial: cert.serial });
       else skip("Certificate could not be issued");
     }
     return result;
+  }
+
+  /** Says only whether there is a student account, never whose it is. */
+  async inPersonAccount(email: string): Promise<InPersonAccountDto> {
+    return { hasAccount: (await this.users.findByEmail(email))?.role === "STUDENT" };
+  }
+
+  /** What issueInPerson would do for each learner; writes nothing. */
+  async previewInPerson(input: IssueInPersonCertificatesInput): Promise<InPersonPreviewDto> {
+    const { course, start, end } = await this.inPersonClass(input);
+    const seen = new Set<string>();
+    const rows: InPersonPreviewDto = [];
+    for (const raw of input.learners) {
+      const plan = await this.planInPerson(raw, course, start, end, seen);
+      rows.push({ ...plan.learner, outcome: plan.outcome, ...(plan.outcome === "skip" ? { reason: plan.reason } : {}) });
+    }
+    return rows;
+  }
+
+  private async inPersonClass(input: IssueInPersonCertificatesInput) {
+    const course = await this.repo.findInPersonCourse(input.courseId);
+    if (!course) throw new BadRequestException("Course is not published");
+    return {
+      course,
+      start: new Date(`${input.courseStartDate}T00:00:00.000Z`),
+      end: new Date(`${input.courseEndDate}T00:00:00.000Z`),
+    };
+  }
+
+  /** Decides how one learner is handled. `seen` spots repeats within a list. */
+  private async planInPerson(
+    raw: IssueInPersonCertificatesInput["learners"][number],
+    course: { id: string; instructorId: string },
+    start: Date,
+    end: Date,
+    seen: Set<string>,
+  ) {
+    const learner = { name: raw.name.replace(/\s+/g, " ").trim(), email: raw.email ?? null };
+    const skip = (reason: string) => ({ learner, outcome: "skip" as const, reason });
+    const key = learner.email ?? `name:${learner.name.toLowerCase()}`;
+    if (seen.has(key)) return skip("Listed more than once");
+    seen.add(key);
+
+    const user = learner.email ? await this.users.findByEmail(learner.email) : null;
+    if (user?.id === course.instructorId) return skip("This is the course's own instructor");
+    if (user?.role === "STUDENT") {
+      const existing = await this.repo.findEnrollmentWithCertificate(user.id, course.id);
+      if (existing?.certificate || (await this.repo.findGuestCertificate(course.id, learner, start, end)))
+        return skip(ALREADY_CERTIFIED);
+      if (existing?.type === "ONLINE") return skip("Already enrolled online");
+      // The account's name is printed, so don't echo a different typed one.
+      return { learner: { ...learner, name: "" }, outcome: "account" as const, userId: user.id, enrollmentId: existing?.id };
+    }
+    if (!learner.name) return skip("No student account with this email. Add their name to issue without one");
+    if (await this.repo.findGuestCertificate(course.id, learner, start, end))
+      return skip(learner.email ? ALREADY_CERTIFIED : "Someone with this name already has a certificate for this class. Add an email to tell them apart");
+    return { learner, outcome: "guest" as const };
+  }
+
+  /** Null when the same email and course was issued at the same moment. */
+  private async issueGuestCertificate(
+    learner: InPersonLearner,
+    course: { id: string; title: string; courseNumber: string },
+    start: Date,
+    end: Date,
+    soldPriceCents: number,
+    issuedById: string,
+  ): Promise<string | null> {
+    for (let attempt = 0; attempt < MAX_CERTIFICATE_SERIAL_RETRIES; attempt++) {
+      try {
+        const { serial } = await this.repo.createGuestCertificate({
+          courseId: course.id,
+          courseNumber: course.courseNumber,
+          serial: generateCertificateSerial(),
+          uniqueId: generateCertificateUniqueId(),
+          learnerName: learner.name,
+          learnerEmail: learner.email,
+          courseStartDate: start,
+          courseEndDate: end,
+          soldPriceCents,
+          issuedById,
+        });
+        if (learner.email)
+          void this.email.sendGuestCertificateIssued(learner.email, learner.name, course.title, serial).catch(() => undefined);
+        return serial;
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        if (learner.email && (await this.repo.findGuestCertificate(course.id, learner, start, end))) return null;
+      }
+    }
+    throw new Error("Could not allocate certificate serial");
+  }
+
+  /** Puts certificates issued to this email before the account existed onto
+   *  the learner's dashboard. The caller must have verified the email. */
+  async claimCertificates(userId: string, email: string): Promise<void> {
+    for (const cert of await this.repo.findUnclaimedCertificates(email)) {
+      const courseId = cert.courseId;
+      // Already on this course some other way: leave it as it is, still verifiable.
+      if (!courseId || (await this.repo.findEnrollmentWithCertificate(userId, courseId))) continue;
+      await this.prisma.$transaction(async (tx) => {
+        const enrollment = await this.repo.createInPersonEnrollment(
+          userId, courseId, cert.courseStartDate ?? cert.issuedAt, cert.courseEndDate ?? cert.issuedAt, cert.soldPriceCents, tx,
+        );
+        const { count } = await this.repo.attachCertificate(cert.id, enrollment.id, tx);
+        if (!count) throw new Error("Certificate was already claimed");
+        // They were emailed when it was issued, so in-app only (a tx never emails).
+        if (!cert.revokedAt)
+          await this.notifications.notify({
+            userId,
+            event: "CERTIFICATE_ISSUED",
+            title: "Certificate added",
+            body: `Your certificate for "${cert.course?.title}" has been added to your dashboard.`,
+            href: "/dashboard/certificates",
+            skipEmail: true,
+          }, tx);
+      });
+    }
   }
 
   async toggleLesson(

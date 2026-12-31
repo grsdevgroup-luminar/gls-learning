@@ -130,6 +130,8 @@ import type {
   WatchTimeResultDto,
   IssueInPersonCertificatesInput,
   IssueInPersonCertificatesResultDto,
+  InPersonAccountDto,
+  InPersonPreviewDto,
 } from "@grslearning/shared";
 import { apiFetch, apiFetchMultipart } from "./client";
 
@@ -405,6 +407,10 @@ export const api = {
   myCertificates: () => apiFetch<CertificateDto[]>("/me/certificates"),
   issueInPersonCertificates: (body: IssueInPersonCertificatesInput) =>
     apiFetch<IssueInPersonCertificatesResultDto>("/instructor/in-person-certificates", { method: "POST", body }),
+  inPersonAccount: (email: string) =>
+    apiFetch<InPersonAccountDto>(`/instructor/in-person-account${qs({ email })}`),
+  previewInPersonCertificates: (body: IssueInPersonCertificatesInput) =>
+    apiFetch<InPersonPreviewDto>("/instructor/in-person-certificates/preview", { method: "POST", body }),
   // lesson notes (private per learner; enrollment required to write)
   lessonNote: (lessonId: string) =>
     apiFetch<LessonNoteDto | null>(`/me/lessons/${lessonId}/note`),

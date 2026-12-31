@@ -3,6 +3,7 @@ import { JwtModule } from "@nestjs/jwt";
 import { PassportModule } from "@nestjs/passport";
 import { UsersModule } from "../users/users.module";
 import { StorageModule } from "../storage/storage.module";
+import { EnrollmentModule } from "../enrollment/enrollment.module";
 import { InstructorModule } from "../instructor/instructor.module";
 import { DeliveryPartnerModule } from "../delivery-partner/delivery-partner.module";
 import { AuthController } from "./auth.controller";
@@ -23,6 +24,7 @@ import { OrgApplicationLinks } from "../organizations/org-application-links";
     StorageModule,
     InstructorModule,
     DeliveryPartnerModule,
+    EnrollmentModule,
   ],
   controllers: [AuthController],
   providers: [

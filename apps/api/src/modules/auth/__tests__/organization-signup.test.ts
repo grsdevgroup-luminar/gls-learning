@@ -20,6 +20,7 @@ function setup({ existingUser = null as unknown, pending = null as unknown, pend
     users as never, {} as never, otp as never, repo as never, email as never,
     {} as never, {} as never, {} as never, notifications as never,
     { statusPath: (id: string) => `/organization-application/${id}?key=k` } as never,
+    {} as never,
   );
   return { service, otp, repo, email, notifications };
 }

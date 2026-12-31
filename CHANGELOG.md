@@ -10,6 +10,15 @@ Record project changes by date (Asia/Dhaka time), newest first. Keep completed c
 - In-person certificates now record who issued them (`Certificate.issuedById`). The admin **Certificates** list shows "In person, by {name} (Admin/Instructor)" under the issue date. Certificates earned by completing a course online, and those issued before this change, show no issuer. If the issuer's account is deleted, the certificate stays and the issuer is cleared. Migration `20261231130000_certificate_issued_by` must be applied before deploying the API.
 - Both changes were tested in a browser against a local throwaway database: issuing as admin and as instructor, the learner's dashboard, notification and PDF, public verification, removing and restoring.
 
+- In-person certificates no longer need a student account.
+  - **Form:** each learner has a row with a name and an optional email, and the row shows "Has an account" or "No student account" as soon as the email is typed. A list pasted from a spreadsheet, email or document fills the rows. The course is picked from a searchable dropdown with thumbnails, standard and course number (`components/shared/course-select.tsx`). A new **Review learners** step shows who has an account, who doesn't and who will be skipped, before anything is issued. Afterwards the page lists each Certificate Number with Verify and PDF links.
+  - **Without an account:** the certificate stores its own course, dates, price and email. It verifies, prints, and can be edited, removed and restored like any other; the admin list labels it "No account". If an email was given, the learner gets the new "Certificate issued (no account)" email (editable in Email Templates), and an email if the certificate is removed or restored.
+  - **Signing up later:** when someone signs up as a learner with the same email, or next signs in to a learner account, the certificate moves to their dashboard with an in-app notification.
+  - **Courses:** a course that has only these certificates can't be deleted or returned to draft.
+  - **API:** `POST /instructor/in-person-certificates` now takes `learners: [{ name, email }]` instead of `emails`, and `/preview` and `GET /instructor/in-person-account` were added. Deploy the API and web app together.
+  - **Migration:** `20270101100000_certificate_without_account` must be applied before deploying the API. It only adds columns and makes `enrollmentId` optional; existing certificates are unchanged.
+- The certificate print page's Back button takes signed-out visitors to the verify page instead of the login page.
+
 ## 2026-12-09
 
 ### Changed

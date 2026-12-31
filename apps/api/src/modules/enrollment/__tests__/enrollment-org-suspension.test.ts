@@ -37,6 +37,7 @@ function makeService(
     alerts,
     notifications,
     { hasPendingRoleApplication, hasDeliveryPartnerApplicantStatus } as never,
+    {} as never,
   );
 }
 

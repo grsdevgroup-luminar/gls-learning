@@ -29,6 +29,7 @@ import { AuthRepository } from "./auth.repository";
 import { OrgApplicationLinks } from "../organizations/org-application-links";
 import { learnerAccountConflict, pendingApplicationConflict } from "../../common/utils/pending-application";
 import { EmailService } from "../email/email.service";
+import { EnrollmentService } from "../enrollment/enrollment.service";
 import { InstructorService } from "../instructor/instructor.service";
 import { DeliveryPartnerService } from "../delivery-partner/delivery-partner.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -62,7 +63,16 @@ export class AuthService {
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
     private readonly notifications: NotificationsService,
     private readonly applicationLinks: OrgApplicationLinks,
+    private readonly enrollment: EnrollmentService,
   ) {}
+
+  /** In-person certificates issued to this email before it had an account.
+   *  Never blocks sign-in: a failed attempt is retried at the next login. */
+  private async claimCertificates(user: { id: string; email: string }): Promise<void> {
+    await this.enrollment
+      .claimCertificates(user.id, user.email)
+      .catch((err) => this.logger.error("Could not add earlier certificates to the account", err as Error));
+  }
 
   /** Emails a one-time code. For "login" an unknown address is refused
    *  outright (signup already reveals registered emails via its conflict). */
@@ -121,6 +131,7 @@ export class AuthService {
     const user = await this.createStudentAccount(input);
     // Fire welcome email (non-blocking — don't fail registration on email error).
     this.email.sendWelcome(user.email, user.name).catch(() => {});
+    await this.claimCertificates(user);
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 
@@ -247,6 +258,10 @@ export class AuthService {
     await this.consumeOtpOrThrow(email, input.code);
     if (user.suspendedAt) throw new ForbiddenException(SUSPENDED);
     if (!user.emailVerified) await this.repo.markEmailVerified(user.id);
+    // Not while an instructor or partner application is pending: those accounts
+    // can't hold enrollments.
+    if (user.role === "STUDENT" && !(await this.users.hasPendingRoleApplication(user.id)))
+      await this.claimCertificates(user);
     return this.issueSession(user.id, user.email, user.role, meta);
   }
 

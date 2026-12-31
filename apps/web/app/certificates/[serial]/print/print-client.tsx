@@ -4,12 +4,12 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 
-export function CertificatePrintClient() {
+export function CertificatePrintClient({ backHref }: { backHref: string }) {
   useEffect(() => {
-    // Keep browser Back anchored to the student's Certificates section even
-    // when this print view was reached from another student dashboard page.
+    // Keep browser Back anchored to the student's Certificates section (or the
+    // verify page when signed out), wherever this print view was reached from.
     const printUrl = window.location.href;
-    window.history.replaceState(window.history.state, '', '/dashboard/certificates');
+    window.history.replaceState(window.history.state, '', backHref);
     window.history.pushState(window.history.state, '', printUrl);
 
     let cancelled = false;
@@ -22,12 +22,12 @@ export function CertificatePrintClient() {
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, []);
+  }, [backHref]);
 
   return null;
 }
 
-export function CertificatePrintActions() {
+export function CertificatePrintActions({ backHref }: { backHref: string }) {
   const router = useRouter();
 
   return (
@@ -35,7 +35,7 @@ export function CertificatePrintActions() {
       <Button type="button" onClick={() => window.print()}>
         Print / Save PDF
       </Button>
-      <Button variant="outline" onClick={() => router.push('/dashboard/certificates')}>
+      <Button variant="outline" onClick={() => router.push(backHref)}>
         Back
       </Button>
     </div>
