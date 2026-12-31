@@ -95,7 +95,7 @@ export class AuthService {
       }
     }
     const { id, code } = await this.otp.issue(email);
-    await this.email.sendLoginCode(email, user?.name ?? null, code, id, OTP_TTL_MINUTES);
+    await this.email.sendLoginCode(email, user?.name ?? null, code, id, OTP_TTL_MINUTES, input.intent);
     return { ok: true, resendAfter: OTP_RESEND_COOLDOWN_SECONDS };
   }
 

@@ -54,7 +54,7 @@ import {
   unusedPayments,
   usageMonth,
 } from "./org-plan";
-import { customPlanRequestDetails, loadPlanBuilder } from "./org-plan-options";
+import { customPlanRequestDetails, loadPlanBuilder, requestedLimits } from "./org-plan-options";
 import { GB, orgStorageBytes, orgStreamingBytes, orgUploadMinutesThisMonth } from "./org-usage";
 
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -262,7 +262,9 @@ export class OrgBillingService {
         ? {
             requestedAt: org.customPlanRequestedAt.toISOString(),
             note: org.customPlanRequestNote,
-            details: org.customPlanRequestDetails as CustomPlanRequestDetailsDto | null,
+            details: org.customPlanRequestDetails
+              ? requestedLimits(org.customPlanRequestDetails as unknown as CustomPlanRequestDetailsDto)
+              : null,
           }
         : null,
       orders: orders

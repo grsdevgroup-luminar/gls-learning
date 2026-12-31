@@ -293,7 +293,7 @@ export class AdminService {
       page: query.page,
       pageSize: query.pageSize,
       total,
-      totalPages: Math.ceil(total / query.pageSize),
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
   }
 

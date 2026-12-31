@@ -68,7 +68,9 @@ export class OrganizationsService {
     private readonly applicationLinks: OrgApplicationLinks,
   ) {}
 
-  private toDto(o: OrgRow): OrganizationDto {
+  /** `forAdmin`: the viewer is a platform admin. Only they get the estimated
+   *  price inside a custom plan request. */
+  private toDto(o: OrgRow, forAdmin = false): OrganizationDto {
     // Learners keep their seat in joining order; anyone past the plan's seat
     // count is paused (same rule as EnrollmentRepository.findSeatPausedOrgIds).
     let learnerIndex = 0;
@@ -119,7 +121,7 @@ export class OrganizationsService {
       requestedSeats: o.requestedSeats,
       customPlanRequestedAt: o.customPlanRequestedAt?.toISOString() ?? null,
       customPlanRequestNote: o.customPlanRequestNote,
-      customPlanRequestDetails: (o.customPlanRequestDetails as CustomPlanRequestDetailsDto | null) ?? null,
+      customPlanRequestDetails: forAdmin ? ((o.customPlanRequestDetails as CustomPlanRequestDetailsDto | null) ?? null) : null,
     };
   }
 
@@ -358,7 +360,7 @@ export class OrganizationsService {
               .catch(() => admin.user?.avatar ?? null)
           : admin?.user?.avatar ?? null;
         return {
-          ...this.toDto(org),
+          ...this.toDto(org, true),
           ...(admin ? { adminName: admin.name } : {}),
           adminAvatar,
         };
@@ -372,7 +374,7 @@ export class OrganizationsService {
     // Let the authenticated organization admin read the lock state so the
     // portal can render a suspension screen. Every operational org endpoint
     // still goes through assertOrgAdmin and remains blocked while locked.
-    const dto = this.toDto(row);
+    const dto = this.toDto(row, user.role === "ADMIN");
     if (user.role !== "ADMIN") {
       const member = await this.repo.findAdminMembership(row.id, user.id, true);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
@@ -437,7 +439,7 @@ export class OrganizationsService {
       return sent;
     });
     this.sendOrgNotificationEmails(notifications);
-    return this.toDto(await this.getRow(orgId));
+    return this.toDto(await this.getRow(orgId), user.role === "ADMIN");
   }
 
   // ── members / invitations ─────────────────────────────────────────────────
@@ -729,7 +731,7 @@ export class OrganizationsService {
         })
         .catch(() => undefined);
     }
-    return this.toDto(await this.getRow(orgId));
+    return this.toDto(await this.getRow(orgId), user.role === "ADMIN");
   }
 
   // ── admin (platform-admin only; see AdminService.studentMemberships) ────
@@ -831,7 +833,7 @@ export class OrganizationsService {
       }, tx);
     });
     this.sendOrgNotificationEmails(notifications);
-    return this.toDto(await this.getRow(org.id));
+    return this.toDto(await this.getRow(org.id), true);
   }
 
   /** Detach a course from this org — a Private course stays Private (it may
@@ -860,7 +862,7 @@ export class OrganizationsService {
       }, tx);
     });
     this.sendOrgNotificationEmails(notifications);
-    return this.toDto(await this.getRow(org.id));
+    return this.toDto(await this.getRow(org.id), true);
   }
 
   /** Read-only full-content access for an active organization admin. */

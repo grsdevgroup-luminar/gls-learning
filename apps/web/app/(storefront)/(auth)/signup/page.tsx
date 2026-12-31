@@ -239,12 +239,11 @@ function SignupForm() {
                 onChange={(e) => { setSeats(e.target.value); setValidationError(null); }}
               />
             </FormField>
-            <FormField label={businessNumberLabel(country)} htmlFor="signup-business-number">
+            <FormField label={businessNumberLabel(country)} htmlFor="signup-business-number" hint="optional">
               <AuthInput
                 icon={FileBadge}
                 id="signup-business-number"
                 placeholder={country === 'AU' ? '51 824 753 556' : undefined}
-                required
                 value={businessNumber}
                 onChange={(e) => { setBusinessNumber(e.target.value); setValidationError(null); }}
               />
