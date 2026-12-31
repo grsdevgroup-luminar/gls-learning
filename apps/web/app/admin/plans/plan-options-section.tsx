@@ -97,10 +97,11 @@ export function PlanOptionsSection() {
             </CardTitle>
             <CardDescription>
               On Billing, organizations pick one choice per limit in &ldquo;Build
-              a custom plan&rdquo; and send it to you with an estimated price
-              (the total of their picks). You approve it from Admin &rarr;
-              Organizations &rarr; Plan, where the plan form is filled in from
-              their picks.
+              a custom plan&rdquo; and send it to you. They don&apos;t see these
+              prices: only you see the estimate (the total of their picks). You
+              set the final price in Admin &rarr; Organizations &rarr; Plan,
+              where the plan form is filled in from their picks, and they see it
+              once you save.
             </CardDescription>
           </div>
           {missing.length ? (
@@ -329,7 +330,7 @@ function OptionForm({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          The estimate is the total of the picks. Leave the yearly price empty
+          Organizations don&apos;t see these prices. Leave the yearly price empty
           if this choice has no yearly price.
         </p>
         <label className="flex items-center justify-between gap-3 text-sm">

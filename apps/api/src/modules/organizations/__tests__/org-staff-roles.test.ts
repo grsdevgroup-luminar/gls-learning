@@ -73,6 +73,26 @@ describe("org STAFF roles", () => {
     await expect(asOwner.service.get(owner, "org_1")).resolves.toMatchObject({ customPlanRequestNote: "secret" });
   });
 
+  it("sends the custom plan estimate to platform admins only", async () => {
+    const row = { ...org, customPlanRequestedAt: new Date(), customPlanRequestDetails: { seatLimit: 50, monthlyPriceCents: 9900 } };
+    const { service } = makeService({
+      findOrgBySlugOrId: vi.fn().mockResolvedValue(row),
+      findOrgByIdOrThrow: vi.fn().mockResolvedValue(row),
+      findAdminMembership: ownerMembership,
+      updateOrganization: vi.fn(),
+      findMember: vi.fn().mockResolvedValue({ id: "m_1", role: "MEMBER", userId: null }),
+      softRemoveMember: vi.fn(),
+      decrementUsedSeats: vi.fn(),
+    } as never);
+    for (const seen of [
+      await service.get(owner, "org_1"),
+      await service.update(owner, "org_1", { name: "New name" }),
+      await service.removeMember(owner, "org_1", "m_1", "left"),
+    ]) expect(JSON.stringify(seen)).not.toContain("9900");
+    const admin: RequestUser = { id: "admin_1", email: "a@grs.io", role: "ADMIN" };
+    await expect(service.get(admin, "org_1")).resolves.toMatchObject({ customPlanRequestDetails: { monthlyPriceCents: 9900 } });
+  });
+
   it("gives a learner only their org's basics, from the list and when joining", async () => {
     const row = {
       ...org, adminEmail: "boss@techcorp.io", customPlanRequestNote: "secret",
