@@ -81,7 +81,7 @@ export default async function OrganizationApplicationPage({ params, searchParams
     ["Applicant", app.name],
     ["Email", app.email],
     ["Country", country],
-    [businessNumberLabel(app.country), app.businessNumber],
+    ...(app.businessNumber ? [[businessNumberLabel(app.country), app.businessNumber] as [string, string]] : []),
     ["Learners", app.seatCount.toLocaleString()],
     ...app.customFields.map((f): [string, string] => [f.label, f.value]),
   ];
