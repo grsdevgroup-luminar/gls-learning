@@ -37,7 +37,7 @@ export class LessonResourceService {
     if (!lesson) throw new NotFoundException("Lesson not found");
     const course = await this.repo.findCourseInstructor(lesson.section.courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (user.role !== "ADMIN" && course.instructorId !== user.id) {
+    if (!(await this.repo.canAuthorCourse(user, course))) {
       throw new ForbiddenException("Not your lesson");
     }
     if (user.role !== "ADMIN" && course.status === "PUBLISHED" && !course.revisionOfId) {

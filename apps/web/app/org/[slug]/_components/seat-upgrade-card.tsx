@@ -12,15 +12,13 @@ interface Props {
   seatCount: number;
   usedSeats: number;
   requestedSeats: number | null;
-  /** Staff can't open Billing, so they get a hint instead of the button. */
-  canManageBilling: boolean;
 }
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const seats = (n: number) => `${fmt(n)} ${n === 1 ? "seat" : "seats"}`;
 
 /** Seat usage, plus an upgrade prompt while the plan has fewer seats than the org asked for. */
-export function SeatUpgradeCard({ slug, planName, planIsFree, seatCount, usedSeats, requestedSeats, canManageBilling }: Props) {
+export function SeatUpgradeCard({ slug, planName, planIsFree, seatCount, usedSeats, requestedSeats }: Props) {
   const remaining = Math.max(0, seatCount - usedSeats);
   const pct = seatCount > 0 ? Math.min(100, (usedSeats / seatCount) * 100) : 100;
   const missing = requestedSeats != null ? requestedSeats - seatCount : 0;
@@ -62,13 +60,9 @@ export function SeatUpgradeCard({ slug, planName, planIsFree, seatCount, usedSea
               </p>
               <p className="text-sm font-medium text-primary">{fmt(missing)} additional {missing === 1 ? "seat" : "seats"} needed</p>
             </div>
-            {canManageBilling ? (
-              <Button render={<Link href={`/org/${slug}/billing#plans`} />} className="shrink-0">
-                Explore subscription plans <ArrowRight className="size-4" />
-              </Button>
-            ) : (
-              <p className="shrink-0 text-sm text-muted-foreground">Ask your organization owner to upgrade.</p>
-            )}
+            <Button render={<Link href={`/org/${slug}/billing#plans`} />} className="shrink-0">
+              Explore subscription plans <ArrowRight className="size-4" />
+            </Button>
           </div>
         )}
       </CardContent>

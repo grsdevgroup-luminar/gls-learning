@@ -372,6 +372,11 @@ export interface OrganizationApplicationStatusDto {
   note: string | null;
 }
 
+/** Which organization's portal a request comes from. Someone can be on the
+ *  team of several, so authoring requests name it (the portal's slug). */
+export const OrgScopeQuerySchema = z.object({ org: z.string().trim().min(1).max(120).optional() });
+export type OrgScopeQuery = z.infer<typeof OrgScopeQuerySchema>;
+
 export interface OrganizationApplicationDto {
   id: string;
   orgName: string;

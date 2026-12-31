@@ -240,15 +240,9 @@ export default function OrgAccount() {
               }}
             />
           </div>
-          {staff ? (
-            <p className="text-xs text-muted-foreground">
-              Your plan is managed by the organization owner.
-            </p>
-          ) : (
-            <Button size="sm" variant="outline" render={<Link href={`/org/${params.slug}/billing`} />}>
-              Manage plan
-            </Button>
-          )}
+          <Button size="sm" variant="outline" render={<Link href={`/org/${params.slug}/billing`} />}>
+            Manage plan
+          </Button>
         </CardContent>
       </Card>
 

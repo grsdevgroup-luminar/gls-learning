@@ -98,6 +98,12 @@ function SignupForm() {
       // Hard navigation, not router.push — see login/page.tsx for why: `next`
       // can point at a protected route (e.g. an org-invite join link) that may
       // already be sitting in the router cache as a stale pre-auth redirect.
+      // Invited organization team users skip the course interests step;
+      // invited learners get it (`interests=1`).
+      if (emailLocked && next && params.get('interests') !== '1') {
+        window.location.href = next;
+        return;
+      }
       setPreferenceOpen(true);
     } catch (err) {
       const message =
@@ -300,10 +306,16 @@ function SignupForm() {
   );
 }
 
+/** Remounts when the account type in the link changes, so the footer's
+ *  organization link also works while already on this page. */
+function SignupFormByType() {
+  return <SignupForm key={useSearchParams().get('type') ?? 'learner'} />;
+}
+
 export default function SignupPage() {
   return (
     <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16">Loading…</div>}>
-      <SignupForm />
+      <SignupFormByType />
     </Suspense>
   );
 }

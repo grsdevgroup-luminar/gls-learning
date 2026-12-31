@@ -21,6 +21,7 @@ import { AlertTriangle, LogIn, UserPlus, Loader2, type LucideIcon } from "lucide
  */
 export function InviteClaimShell({
   next,
+  askInterests = false,
   isLoading,
   sessionLoading,
   isAuthenticated,
@@ -38,6 +39,9 @@ export function InviteClaimShell({
 }: {
   /** Path to return to after signup/login — e.g. `/join/${token}` or `/join/partner/${token}`. */
   next: string;
+  /** Show the course interests step when they create an account (invited
+   *  learners). Organization team users go straight back to accept. */
+  askInterests?: boolean;
   isLoading: boolean;
   sessionLoading: boolean;
   isAuthenticated: boolean;
@@ -179,7 +183,7 @@ export function InviteClaimShell({
 
   // Valid invite, signed out → offer signup (email prefilled) or login, returning here.
   const nextParam = encodeURIComponent(next);
-  const signupHref = `/signup?next=${nextParam}&email=${encodeURIComponent(email ?? "")}`;
+  const signupHref = `/signup?next=${nextParam}&email=${encodeURIComponent(email ?? "")}${askInterests ? "&interests=1" : ""}`;
   const loginHref = `/login?next=${nextParam}`;
 
   return shell(

@@ -124,12 +124,11 @@ export default function OrgBilling() {
     queryFn: () => orgApi.bySlug(slug),
     enabled: !!slug,
   });
-  const staff = org?.members.some((m) => m.userId === user?.id && m.role === "STAFF") ?? false;
 
   const { data: billing, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["org", org?.id, "billing"],
     queryFn: () => orgApi.billing(org!.id),
-    enabled: !!org?.id && !!user && !staff,
+    enabled: !!org?.id && !!user,
     refetchInterval: waitingFor ? POLL_MS : false,
   });
 
@@ -255,19 +254,6 @@ export default function OrgBilling() {
   }
 
   if (!org) return null;
-
-  if (staff) {
-    return (
-      <div className="p-6 md:p-8">
-        <Card variant="elevated" className="items-center py-14 text-center">
-          <CardContent className="flex flex-col items-center gap-3">
-            <Lock className="size-6 text-muted-foreground" />
-            <p className="font-heading font-semibold">Billing is managed by the organization owner</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
 
   if (error) {
     return <div className="p-6 text-sm text-destructive md:p-8">{getApiErrorMessage(error)}</div>;

@@ -10,7 +10,7 @@ import { handOffVideoFile } from "@/lib/pending-video-file";
 import { emptyQuiz, flattenQuizQuestions, MAX_QUIZ_GROUP_LABEL_LENGTH, MAX_QUIZ_OPTION_LENGTH } from "@/components/shared/quiz-editor";
 import { toast } from "sonner";
 import {
-  articleDurationSec, isTemp, nid, quizDurationSec, readImageFile, sectionsFromDetail,
+  articleDurationSec, isTemp, nid, orgSlugOf, quizDurationSec, readImageFile, sectionsFromDetail,
 } from "./course-builder.utils";
 import {
   LEVEL_FROM_API, LEVEL_TO_API, MAX_SUBTITLE_LENGTH, MAX_TITLE_LENGTH, TYPE_TO_API,
@@ -608,7 +608,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
       }
       const saved = courseId
         ? await authoringApi.updateCourse(courseId, fields)
-        : await authoringApi.createCourse(fields);
+        : await authoringApi.createCourse(fields, orgSlugOf(basePath));
       const id = saved.id;
 
       // Deletions first (anything loaded from the server but no longer present).

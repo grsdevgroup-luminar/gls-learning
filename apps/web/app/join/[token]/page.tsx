@@ -46,6 +46,7 @@ export default function JoinPage() {
   return (
     <InviteClaimShell
       next={`/join/${token}`}
+      askInterests={invite?.role === "MEMBER"}
       isLoading={isLoading}
       sessionLoading={sessionLoading}
       isAuthenticated={isAuthenticated}
@@ -58,7 +59,7 @@ export default function JoinPage() {
       onDecline={() => decline.mutate()}
       icon={Building2}
       heroTitle={`You're invited to ${invite?.orgName ?? "an organization"}`}
-      heroDescription={`Join as ${invite?.title ?? (invite?.role === "ADMIN" ? "an admin" : "a member")} to access your company's courses.`}
+      heroDescription={`Join as ${invite?.title ?? (invite?.role === "ADMIN" ? "an admin" : "a learner")} to access your company's courses.`}
       joiningLabel={`Joining ${invite?.orgName ?? "…"}…`}
     />
   );

@@ -1025,8 +1025,9 @@ export interface LessonFieldsInput {
 
 export const authoringApi = {
   course: (id: string) => apiFetch<CourseDetailDto>(`/authoring/courses/${id}`),
-  createCourse: (body: CourseFieldsInput & { title: string; category: string }) =>
-    apiFetch<CourseDetailDto>("/courses", { method: "POST", body }),
+  /** `org`: slug of the organization portal the course is created from. */
+  createCourse: (body: CourseFieldsInput & { title: string; category: string }, org?: string) =>
+    apiFetch<CourseDetailDto>(`/courses${qs({ org })}`, { method: "POST", body }),
   updateCourse: (id: string, body: CourseFieldsInput) =>
     apiFetch<CourseDetailDto>(`/courses/${id}`, { method: "PATCH", body }),
   setCourseStatus: (id: string, status: "DRAFT" | "REVIEW" | "PUBLISHED") =>
@@ -1160,8 +1161,13 @@ export const authoringApi = {
   createTusUpload: (body: CreateTusUploadInput) =>
     apiFetch<TusUploadDto>("/media/tus", { method: "POST", body }),
 
-  /** Organization owners: upload minutes left and unfinished uploads. */
-  orgUploadAllowance: () => apiFetch<OrgUploadAllowanceDto>("/media/org-upload-allowance"),
+  /** Every course of the organization, whoever on its team created it. */
+  orgCourses: (org: string) =>
+    apiFetch<InstructorCourseDto[]>(`/me/instructor/courses${qs({ org })}`),
+
+  /** An organization's upload minutes left and unfinished uploads. */
+  orgUploadAllowance: (org: string) =>
+    apiFetch<OrgUploadAllowanceDto>(`/media/org-upload-allowance${qs({ org })}`),
 
   /** Keeps an upload's reserved minutes while the browser is still sending. */
   uploadHeartbeat: (uploadId: string) =>

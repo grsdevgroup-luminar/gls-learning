@@ -7,6 +7,8 @@ import {
 import { PrismaService } from "../../prisma/prisma.service";
 import { COURSE_DETAIL_INCLUDE, COURSE_SUMMARY_INCLUDE } from "../courses/course.mapper";
 import type { Db } from "../../common/types";
+import type { RequestUser } from "../../common/decorators/decorators";
+import { canAuthorCourse, type AuthoredCourse } from "../organizations/org-team";
 
 @Injectable()
 export class AuthoringRepository {
@@ -27,6 +29,7 @@ export class AuthoringRepository {
         visibility: true,
         revisionOfId: true,
         ownerOrgId: true,
+        revisionOf: { select: { ownerOrgId: true } },
         // The rest are only read to diff against an admin's edit for the
         // "what changed" notification (see AuthoringService.diffCourseFields)
         // — cheap to carry along on this single primary-key lookup, which
@@ -45,6 +48,10 @@ export class AuthoringRepository {
         pageContent: true,
       },
     });
+  }
+
+  canAuthorCourse(user: RequestUser, course: AuthoredCourse) {
+    return canAuthorCourse(this.prisma, user, course);
   }
 
   countCourseResources(courseId: string) {
@@ -165,10 +172,12 @@ export class AuthoringRepository {
     instructorId: string,
     title: string,
     excludeCourseId?: string,
+    ownerOrgId?: string | null,
   ) {
     return this.prisma.course.findFirst({
       where: {
-        instructorId,
+        // An organization's courses share one list, whoever created them.
+        ...(ownerOrgId ? { ownerOrgId } : { instructorId }),
         revisionOfId: null,
         title: { equals: title.trim(), mode: "insensitive" },
         ...(excludeCourseId ? { id: { not: excludeCourseId } } : {}),
@@ -341,6 +350,16 @@ export class AuthoringRepository {
   findManyCoursesByInstructor(instructorId: string) {
     return this.prisma.course.findMany({
       where: { instructorId, revisionOfId: null },
+      include: COURSE_SUMMARY_INCLUDE,
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  /** Every course of an organization, whoever on its team created it, plus
+   *  any course of the user's own that belongs to no organization. */
+  findManyCoursesByOrg(orgId: string, userId: string) {
+    return this.prisma.course.findMany({
+      where: { revisionOfId: null, OR: [{ ownerOrgId: orgId }, { ownerOrgId: null, instructorId: userId }] },
       include: COURSE_SUMMARY_INCLUDE,
       orderBy: { updatedAt: "desc" },
     });
