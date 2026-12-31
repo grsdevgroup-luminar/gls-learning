@@ -20,8 +20,7 @@ const longDate = (iso: string | Date) =>
  *  - Suspended with a grace period: new invites, courses and uploads are
  *    paused until access locks (then the gate's full-page notice takes over).
  *  - Paid plan ended, still in its 7-day grace period: renew before the move
- *    to Free. Owners only (the end date is hidden from team users), and not
- *    on Billing, which shows its own copy next to the Renew buttons. */
+ *    to Free. Not on Billing, which shows its own copy next to the Renew buttons. */
 export function OrgPortalBanners({
   slug,
   enabled,

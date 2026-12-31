@@ -40,6 +40,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { randomUUID } from "node:crypto";
 import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked } from "@grslearning/shared";
 import { courseSeconds, orgCourseUsage } from "../organizations/org-course-usage";
+import { canAuthorCourse, findAuthoringOrg, findOrgTeamMember, owningOrgId } from "../organizations/org-team";
 import { lockOrg } from "../billing/org-plan";
 
 type CourseAccess = Awaited<ReturnType<AuthoringRepository["findCourseInstructor"]>>;
@@ -92,18 +93,17 @@ export class AuthoringService {
   private async assertCourseAccess(courseId: string, user: RequestUser) {
     const course = await this.repo.findCourseInstructor(courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (user.role !== "ADMIN" && course.instructorId !== user.id)
+    if (!(await canAuthorCourse(this.prisma, user, course)))
       throw new ForbiddenException("Not your course");
     return course;
   }
-
 
   /** Published instructor-owned courses are writable only through an isolated
    * revision. Pending revisions are frozen so admins review the submitted snapshot. */
   private async assertCourseWritable(courseId: string, user: RequestUser) {
     const course = await this.assertCourseAccess(courseId, user);
     if (user.role === "ADMIN") return course;
-    if (user.role === "ORG_ADMIN") await this.authoringOrg(user);
+    if (user.role === "ORG_ADMIN") await this.authoringOrg(user, owningOrgId(course));
     if (course.status === "PUBLISHED" && !course.revisionOfId) {
       throw new ConflictException(
         "Published courses must be edited as a revision and submitted for review",
@@ -123,24 +123,18 @@ export class AuthoringService {
     return course;
   }
   // ── organization authoring ────────────────────────────────────────────
-  /** The org an ORG_ADMIN authors for. Uploads must be switched on by a
-   *  platform admin, and a suspended org can't author. */
-  private async authoringOrg(user: RequestUser) {
-    const member = await this.prisma.orgMember.findFirst({
-      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
-      select: {
-        org: {
-          select: { id: true, status: true, accessLocksAt: true, courseLimit: true, courseMinutesLimit: true },
-        },
-      },
-    });
-    if (!member)
+  /** The org an ORG_ADMIN (its owner or a team user) authors for: the given
+   *  one, else their own. Uploads must be switched on by a platform admin,
+   *  and a suspended org can't author. */
+  private async authoringOrg(user: RequestUser, orgIdOrSlug?: string | null) {
+    const org = await findAuthoringOrg(this.prisma, user.id, orgIdOrSlug);
+    if (!org)
       throw new ForbiddenException(
         "Course uploads are not enabled for your organization — contact GRS Learning",
       );
-    if (isOrgAccessLocked(member.org))
+    if (isOrgAccessLocked(org))
       throw new ForbiddenException("This organization's access is currently suspended");
-    return member.org;
+    return org;
   }
 
   /** Org courses share one minutes budget. A revision is counted in place of
@@ -150,11 +144,11 @@ export class AuthoringService {
    *  (e.g. after moving to a smaller plan) can still fix or shorten courses. */
   private async assertOrgMinutes(user: RequestUser, courseId: string, extraSeconds = 0) {
     if (user.role !== "ORG_ADMIN") return;
-    const org = await this.authoringOrg(user);
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { revisionOfId: true },
+      select: { instructorId: true, revisionOfId: true, ownerOrgId: true, revisionOf: { select: { ownerOrgId: true } } },
     });
+    const org = await this.authoringOrg(user, course && owningOrgId(course));
     let seconds = (await orgCourseUsage(this.prisma, [org.id])).get(org.id)!.seconds + extraSeconds;
     let added = extraSeconds;
     if (course?.revisionOfId) {
@@ -240,7 +234,7 @@ export class AuthoringService {
   }
 
   private notifyInstructorOfAdminChange(
-    course: CourseAccess,
+    course: Pick<NonNullable<CourseAccess>, "instructorId" | "title"> | null,
     courseId: string,
     summary: string,
     href = `/instructor/courses/${courseId}/edit`,
@@ -307,7 +301,7 @@ export class AuthoringService {
           event: "ORG_COURSE_PUBLISHED",
           title: "New course available",
           body: `${org.name} published "${course.title}". It's now in your team courses.`,
-          href: member.role === "ADMIN" ? `/org/${org.slug}/courses` : "/dashboard/team",
+          href: member.role !== "MEMBER" ? `/org/${org.slug}/courses` : "/dashboard/team",
         });
       }
     })().catch(() => undefined);
@@ -484,13 +478,16 @@ export class AuthoringService {
     if (user.role === "ADMIN" || course.status !== "PUBLISHED") {
       return { courseId, isRevision: false as const, request: null };
     }
+    // An organization's team shares one working copy; otherwise two people
+    // editing the same live course would overwrite each other on submit.
+    const mine = course.ownerOrgId ? {} : { instructorId: user.id };
     const pending = await this.prisma.courseRevisionRequest.findFirst({
-      where: { courseId, instructorId: user.id, status: "PENDING" },
+      where: { courseId, ...mine, status: "PENDING" },
       select: { revisionCourseId: true, id: true, status: true },
     });
     if (pending) return { courseId: pending.revisionCourseId, isRevision: true as const, request: pending };
     const draft = await this.prisma.course.findFirst({
-      where: { revisionOfId: courseId, instructorId: user.id, editRequest: null },
+      where: { revisionOfId: courseId, ...mine, editRequest: null },
       orderBy: { updatedAt: "desc" },
       select: { id: true },
     });
@@ -515,7 +512,7 @@ export class AuthoringService {
       throw new BadRequestException("This course is not an editable revision");
     const liveCourseId = revision.revisionOfId;
     const liveCourseTitle = revision.revisionOf.title;
-    if (user.role !== "ADMIN" && revision.instructorId !== user.id)
+    if (!(await canAuthorCourse(this.prisma, user, revision)))
       throw new ForbiddenException("Not your course revision");
     const existing = await this.prisma.courseRevisionRequest.findFirst({
       where: { revisionCourseId, status: "PENDING" },
@@ -527,7 +524,7 @@ export class AuthoringService {
     const ownerOrgId = revision.revisionOf.ownerOrgId;
     const selfPublish = user.role === "ORG_ADMIN" && !!ownerOrgId;
     if (selfPublish) {
-      const org = await this.authoringOrg(user);
+      const org = await this.authoringOrg(user, ownerOrgId);
       if (org.id !== ownerOrgId) throw new ForbiddenException("Not your organization's course");
     }
 
@@ -642,6 +639,7 @@ export class AuthoringService {
       request.course.instructorId,
       request.revisionCourse.title,
       request.courseId,
+      request.course.ownerOrgId,
     );
 
     await this.prisma.$transaction(async (tx) => {
@@ -881,11 +879,10 @@ export class AuthoringService {
       });
     });
 
-    this.notifyInstructorOfAdminChange(
-      { ...request.course, category: request.course.category } as CourseAccess,
-      request.courseId,
-      "approved the requested course changes",
-    );
+    // An organization's team publishing its own changes also lands here; no
+    // GRS admin approved anything then.
+    if (admin.role === "ADMIN")
+      this.notifyInstructorOfAdminChange(request.course, request.courseId, "approved the requested course changes");
     return { ok: true as const };
   }
   async rejectCourseRevision(admin: RequestUser, requestId: string, note?: string) {
@@ -893,7 +890,7 @@ export class AuthoringService {
     if (!request) throw new NotFoundException("Revision request not found");
     if (request.status !== "PENDING") throw new BadRequestException("This revision request has already been reviewed");
     await this.prisma.courseRevisionRequest.update({ where: { id: requestId }, data: { status: "REJECTED", reviewedAt: new Date(), reviewedBy: admin.id, reviewNote: note?.trim() || null } });
-    this.notifyInstructorOfAdminChange({ ...request.course, category: request.course.category } as CourseAccess, request.courseId, "rejected the requested course changes");
+    this.notifyInstructorOfAdminChange(request.course, request.courseId, "rejected the requested course changes");
     return { ok: true as const };
   }
   // ── courses ────────────────────────────────────────────────────────────
@@ -901,24 +898,27 @@ export class AuthoringService {
     instructorId: string,
     title: string,
     excludeCourseId?: string,
+    ownerOrgId?: string | null,
   ): Promise<void> {
     const duplicate = await this.repo.findCourseByInstructorAndTitle(
       instructorId,
       title,
       excludeCourseId,
+      ownerOrgId,
     );
     if (duplicate) {
       throw new ConflictException(
-        "You already have a course with this name. Choose a different course name.",
+        `${ownerOrgId ? "Your organization already has" : "You already have"} a course with this name. Choose a different course name.`,
       );
     }
   }
-  async create(user: RequestUser, input: CreateCourseInput) {
-    const org = user.role === "ORG_ADMIN" ? await this.authoringOrg(user) : null;
+  /** `orgSlug`: the organization portal the course is created from. */
+  async create(user: RequestUser, input: CreateCourseInput, orgSlug?: string) {
+    const org = user.role === "ORG_ADMIN" ? await this.authoringOrg(user, orgSlug) : null;
     // Suspended (grace period): existing courses can be edited, no new ones.
     if (org?.status === "SUSPENDED") throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
     const ownerOrgId = org?.id;
-    await this.assertUniqueCourseTitle(user.id, input.title);
+    await this.assertUniqueCourseTitle(user.id, input.title, undefined, ownerOrgId);
     const category = await this.categories.ensureForAuthor(input.category, user);
     const slug = await this.uniqueSlug(input.slug ?? slugify(input.title));
     const course = await this.prisma.$transaction(async (tx) => {
@@ -981,7 +981,7 @@ export class AuthoringService {
         );
     }
     if (input.title !== undefined && !course.revisionOfId)
-      await this.assertUniqueCourseTitle(course.instructorId, input.title, id);
+      await this.assertUniqueCourseTitle(course.instructorId, input.title, id, course.ownerOrgId);
     const category = input.category
       ? await this.categories.ensureForAuthor(input.category, user)
       : undefined;
@@ -1073,7 +1073,7 @@ export class AuthoringService {
     // directly — no GRS review. The course stays private to that org.
     const orgSelfPublish = user.role === "ORG_ADMIN" && !!course.ownerOrgId;
     if (orgSelfPublish) {
-      const org = await this.authoringOrg(user);
+      const org = await this.authoringOrg(user, course.ownerOrgId);
       if (org.id !== course.ownerOrgId) throw new ForbiddenException("Not your organization's course");
     }
     if (course.archivedAt && status !== course.status)
@@ -1265,6 +1265,10 @@ export class AuthoringService {
     const course = await this.assertCourseAccess(id, user);
     if (user.role === "ADMIN")
       throw new BadRequestException("Admins delete courses directly — see DELETE /courses/:id");
+    // Team users edit an organization's courses, but only its owner deletes them.
+    const orgId = owningOrgId(course);
+    if (orgId && (await findOrgTeamMember(this.prisma, user.id, orgId))?.role !== "ADMIN")
+      throw new ForbiddenException("Only the organization's owner can delete a course");
     const pending = await this.repo.findPendingDeletionRequest(id);
     if (pending) throw new BadRequestException("A deletion request for this course is already pending");
     await this.assertCourseDeletable(id, course.title);
@@ -1420,8 +1424,14 @@ export class AuthoringService {
     await Promise.all(uids.map((uid) => this.media.onCloudflareUidReleased(uid)));
   }
 
-  async myCourses(user: RequestUser) {
-    const rows = await this.repo.findManyCoursesByInstructor(user.id);
+  /** An instructor's courses, or for an organization's team all of that
+   *  organization's courses. */
+  async myCourses(user: RequestUser, orgSlug?: string) {
+    const org = user.role === "ORG_ADMIN" ? await findAuthoringOrg(this.prisma, user.id, orgSlug) : null;
+    if (orgSlug && !org) throw new ForbiddenException("Not your organization");
+    const rows = org
+      ? await this.repo.findManyCoursesByOrg(org.id, user.id)
+      : await this.repo.findManyCoursesByInstructor(user.id);
     // Organization courses beyond the plan's course limit (counted in creation
     // order, like EnrollmentRepository.isCourseOnHold) are on hold for learners.
     const held = new Set<string>();

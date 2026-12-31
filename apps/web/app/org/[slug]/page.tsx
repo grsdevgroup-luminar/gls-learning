@@ -11,7 +11,6 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CourseArt } from "@/components/shared/course-art";
 import { Users, BookOpen, Layers, Mail, Activity, Clock3, GraduationCap, TrendingUp } from "lucide-react";
 import { initials } from "@/lib/format";
-import { useSession } from "@/lib/api/session";
 import { SeatUpgradeCard } from "./_components/seat-upgrade-card";
 
 const statusColors: Record<string, string> = {
@@ -22,7 +21,6 @@ const statusColors: Record<string, string> = {
 
 export default function OrgOverview() {
   const params = useParams<{ slug: string }>();
-  const { user } = useSession();
   const { data: org } = useQuery({
     queryKey: ["org", params.slug],
     queryFn: () => orgApi.bySlug(params.slug),
@@ -65,7 +63,7 @@ export default function OrgOverview() {
       </header>
 
       <StatStrip className="grid-cols-2 lg:grid-cols-4">
-        <Stat icon={Users} label="Members" value={`${org.usedSeats} / ${org.seatCount}`} tint="var(--tint-indigo)" />
+        <Stat icon={Users} label="Learners" value={`${org.usedSeats} / ${org.seatCount}`} tint="var(--tint-indigo)" />
         <Stat icon={BookOpen} label="Assigned courses" value={assigned.length} tint="var(--tint-sky)" />
         <Stat icon={Layers} label="Seats available" value={org.seatCount - org.usedSeats} tint="var(--tint-emerald)" />
         <Stat icon={Mail} label="Admin" value={<span className="block text-base leading-snug [overflow-wrap:anywhere] sm:text-lg">{org.adminEmail}</span>} tint="var(--tint-amber)" />
@@ -74,7 +72,7 @@ export default function OrgOverview() {
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold">Learner activity</h2>
-          <p className="text-sm text-muted-foreground">Learning metrics for members enrolled in your assigned courses.</p>
+          <p className="text-sm text-muted-foreground">Learning metrics for learners enrolled in your assigned courses.</p>
         </div>
         <StatStrip className="grid-cols-2 lg:grid-cols-4">
           <Stat icon={GraduationCap} label="Enrolled learners" value={learning?.enrolledLearners ?? "—"} tint="var(--tint-indigo)" />
@@ -93,7 +91,6 @@ export default function OrgOverview() {
         seatCount={org.seatCount}
         usedSeats={org.usedSeats}
         requestedSeats={org.requestedSeats}
-        canManageBilling={!org.members.some((m) => m.userId === user?.id && m.role === "STAFF")}
       />
 
       {/* Assigned courses */}
@@ -151,7 +148,7 @@ export default function OrgOverview() {
                   <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                 </div>
                 <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
-                  {m.role === "ADMIN" ? "super admin" : m.title ?? m.role.toLowerCase()}
+                  {m.role === "ADMIN" ? "Super admin" : m.title ?? (m.role === "MEMBER" ? "Learner" : "Team user")}
                 </Badge>
               </div>
             ))}

@@ -153,7 +153,7 @@ export class EmailService {
       to,
       vars: {
         org_name: orgName,
-        role_label: title ?? (role === "ADMIN" ? "an admin" : "a member"),
+        role_label: title ?? (role === "ADMIN" ? "an admin" : "a learner"),
         invite_link: link,
       },
       ctaHref: link,

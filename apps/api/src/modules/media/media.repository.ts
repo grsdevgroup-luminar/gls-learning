@@ -1,6 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 
+/** What canAuthorCourse needs to decide who may manage a course's videos. */
+const AUTHOR_SELECT = {
+  instructorId: true,
+  ownerOrgId: true,
+  revisionOf: { select: { ownerOrgId: true } },
+} as const;
+
 @Injectable()
 export class MediaRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -23,14 +30,14 @@ export class MediaRepository {
   findLessonCourse(lessonId: string) {
     return this.prisma.lesson.findUnique({
       where: { id: lessonId },
-      select: { section: { select: { courseId: true, course: { select: { instructorId: true } } } } },
+      select: { section: { select: { courseId: true, course: { select: AUTHOR_SELECT } } } },
     });
   }
 
   findCourseInstructor(courseId: string) {
     return this.prisma.course.findUnique({
       where: { id: courseId },
-      select: { instructorId: true },
+      select: AUTHOR_SELECT,
     });
   }
 }

@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { LEVEL_TO_API, lessonTypes } from "./course-builder.types";
-import { thumbSeeds } from "./course-builder.utils";
+import { orgSlugOf, thumbSeeds } from "./course-builder.utils";
 import {
   Trash2,
   ImagePlus,
@@ -69,6 +69,7 @@ export function CourseBuilder({
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
     handleThumbnailFile, save, saveDraftForVideo, onBack,
   } = useCourseBuilder({ courseId, mode, revisionMode, basePath, selfPublish, defaultCertifiedBy });
+  const orgSlug = orgSlugOf(basePath);
   if (courseId && isLoading) {
     return (
       <div className="space-y-6 p-6 md:p-8">
@@ -142,7 +143,8 @@ export function CourseBuilder({
             <CoursePageForm value={pageContent} onChange={setPageContent}
               whatYouLearn={whatYouLearn} onWhatYouLearnChange={setWhatYouLearn}
               requirements={requirements} onRequirementsChange={setRequirements} />
-            <OrgUploadProvider value={selfPublish && basePath ? {
+            <OrgUploadProvider value={selfPublish && basePath && orgSlug ? {
+              orgSlug,
               billingHref: basePath.replace(/\/authoring$/, "/billing"),
               saveDraftFirst: courseId ? undefined : saveDraftForVideo,
             } : null}>

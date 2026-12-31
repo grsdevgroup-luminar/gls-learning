@@ -27,8 +27,8 @@ export default async function OrgLayout({
   ]);
 
   const name = org?.name ?? "Organization";
-  // STAFF (team users invited by the owner) see their role name and a
-  // read-only portal; the owner (ADMIN) keeps everything.
+  // STAFF (team users invited by the owner) work like the owner
+  // but can't manage people, edit organization details or delete courses.
   const me = org?.members.find((m) => m.userId === user?.id);
   const staff = me?.role === "STAFF";
   const email = staff ? me.email : org?.adminEmail ?? "";
@@ -36,15 +36,15 @@ export default async function OrgLayout({
   const items: NavItem[] = [
     { href: `/org/${slug}`, label: "Overview", icon: "LayoutDashboard", exact: true },
     { href: `/org/${slug}/courses`, label: "Courses", icon: "BookOpen" },
-    ...(org?.courseUploadEnabled && !staff
+    ...(org?.courseUploadEnabled
       ? [{ href: `/org/${slug}/authoring`, label: "My Courses", icon: "GraduationCap" } satisfies NavItem]
       : []),
     // Custom certificates are available on every plan.
-    ...(org && !staff
+    ...(org
       ? [{ href: `/org/${slug}/certificates`, label: "Certificates", icon: "Award" } satisfies NavItem]
       : []),
     { href: `/org/${slug}/members`, label: "Members", icon: "Users" },
-    ...(!staff ? [{ href: `/org/${slug}/billing`, label: "Billing", icon: "Receipt" } satisfies NavItem] : []),
+    { href: `/org/${slug}/billing`, label: "Billing", icon: "Receipt" },
     { href: `/org/${slug}/account`, label: "Account", icon: "Settings" },
   ];
 

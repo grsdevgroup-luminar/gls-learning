@@ -92,3 +92,8 @@ export function sectionsFromDetail(detail: CourseDetailDto): BSection[] {
     })),
   }));
 }
+
+/** The organization whose portal the builder is open in (`/org/:slug/authoring`),
+ *  if any. */
+export const orgSlugOf = (basePath?: string) =>
+  basePath?.match(/^\/org\/([^/]+)\/authoring$/)?.[1];

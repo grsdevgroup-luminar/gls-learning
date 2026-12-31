@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OrgMemberDto } from "@grslearning/shared";
 import { orgApi } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/session";
 import { getApiErrorMessage } from "@/lib/api/errors";
@@ -28,12 +27,12 @@ import { UserPlus, Trash2, Search, Users, MailPlus, X, Eye, Loader2 } from "luci
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 
-const STAFF_TITLES = ["Manager", "Admin", "Coordinator"];
+const STAFF_TITLES = ["Manager", "Coordinator"];
 /** Lets the owner type a role that isn't in the list. */
 const OTHER_TITLE = "Other";
 
-const roleLabel = (m: Pick<OrgMemberDto, "role" | "title">) =>
-  m.role === "ADMIN" ? "super admin" : m.title ?? m.role.toLowerCase();
+const roleLabel = (m: { role: string; title: string | null }) =>
+  m.role === "ADMIN" ? "Super admin" : m.title ?? (m.role === "MEMBER" ? "Learner" : "Team user");
 
 export default function OrgMembers() {
   const params = useParams<{ slug: string }>();
@@ -107,7 +106,7 @@ export default function OrgMembers() {
   });
 
   if (!org) return null;
-  // Team (STAFF) users get a read-only view; only the owner manages people.
+  // Read-only here for team (STAFF) users; only the owner manages people.
   const staff = org.members.some((m) => m.userId === user?.id && m.role === "STAFF");
   const teamCount =
     org.members.filter((m) => m.role === "STAFF").length +
@@ -175,7 +174,8 @@ export default function OrgMembers() {
                     />
                   )}
                   <p className="text-xs text-muted-foreground">
-                    Team users can view the portal but can&apos;t invite, edit or remove people.
+                    Team users can create and edit courses, set the certificate design and manage billing. They
+                    can&apos;t invite or remove people, edit organization details or delete courses.
                   </p>
                 </div>
               )}
@@ -219,16 +219,10 @@ export default function OrgMembers() {
           <p className="mt-0.5 text-muted-foreground">
             Your plan includes {org.seatCount} seats, so learners who joined after the first {org.seatCount} can&apos;t open
             your courses right now. Their progress and certificates are kept.{" "}
-            {staff ? (
-              "Ask your organization owner to upgrade to restore their access."
-            ) : (
-              <>
-                <Link href={`/org/${params.slug}/billing`} className="font-medium text-primary underline-offset-4 hover:underline">
-                  Upgrade your plan
-                </Link>{" "}
-                to restore their access automatically.
-              </>
-            )}
+            <Link href={`/org/${params.slug}/billing`} className="font-medium text-primary underline-offset-4 hover:underline">
+              Upgrade your plan
+            </Link>{" "}
+            to restore their access automatically.
           </p>
         </div>
       )}
@@ -242,7 +236,7 @@ export default function OrgMembers() {
                 <div className="min-w-0 flex-1 break-words">
                   <span className="font-medium">{inv.email}</span>{" "}
                   <span className="text-xs text-muted-foreground">
-                    · pending {inv.title ?? inv.role.toLowerCase()} invite
+                    · pending {roleLabel(inv)} invite
                   </span>
                 </div>
                 {!staff && <Button

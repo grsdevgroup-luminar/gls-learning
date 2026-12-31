@@ -8,7 +8,12 @@ export const ORG_INCLUDE = {
   // Active roster only — a soft-removed member (see OrgMember.removedAt) is
   // no longer part of the org's day-to-day view; their history is admin-only,
   // via findMembershipHistory below.
-  members: { where: { removedAt: null }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }] },
+  members: {
+    where: { removedAt: null },
+    orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+    // The account's current name; OrgMember.name is a copy from joining.
+    include: { user: { select: { name: true } } },
+  },
   _count: { select: { courseAssignments: true } },
   plan: { select: { name: true, isFree: true } },
 } satisfies Prisma.OrganizationInclude;
@@ -44,7 +49,7 @@ export class OrganizationsRepository {
       });
   }
 
-  /** `allowStaff` also accepts the org's STAFF (read-only team) users. */
+  /** `allowStaff` also accepts the org's STAFF (team) users. */
   findAdminMembership(orgId: string, userId: string, allowStaff = false) {
     return this.prisma.orgMember.findFirst({
       where: { orgId, userId, role: { in: allowStaff ? ["ADMIN", "STAFF"] : ["ADMIN"] }, removedAt: null },
