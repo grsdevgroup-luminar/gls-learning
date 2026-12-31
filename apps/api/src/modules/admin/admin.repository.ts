@@ -7,11 +7,15 @@ import type { Db } from "../../common/types";
 /** Orders that still count as revenue (net of `refundedCents`). */
 const REVENUE_STATUSES = { in: ["PAID", "PARTIALLY_REFUNDED"] } satisfies Prisma.EnumOrderStatusFilter;
 
+/** Course-purchase orders only — org plan payments (ORG_SUBSCRIPTION) are
+ *  not course revenue and are managed from organization billing. */
+const COURSE = "COURSE" as const;
+
 /** Per-currency paid totals — legacy USD and AUD cents must never be summed
  *  directly; the service converts each group with toBaseCents. */
 const revenueByCurrency = {
   by: ["currency"],
-  where: { status: REVENUE_STATUSES },
+  where: { purpose: COURSE, status: REVENUE_STATUSES },
   _sum: { totalCents: true, refundedCents: true },
 } satisfies Prisma.OrderGroupByArgs;
 
@@ -40,8 +44,8 @@ export class AdminRepository {
         where: { instructorProfile: { status: "APPROVED" } },
       }),
       this.prisma.course.count({ where: { status: "PUBLISHED", archivedAt: null, revisionOfId: null } }),
-      this.prisma.order.count({ where: { status: "PAID" } }),
-      this.prisma.order.count({ where: { status: "REFUNDED" } }),
+      this.prisma.order.count({ where: { purpose: COURSE, status: "PAID" } }),
+      this.prisma.order.count({ where: { purpose: COURSE, status: "REFUNDED" } }),
     ]);
   }
 
@@ -49,7 +53,7 @@ export class AdminRepository {
   analyticsBatch(since14: Date) {
     return this.prisma.$transaction([
       this.prisma.order.findMany({
-        where: { status: REVENUE_STATUSES, paidAt: { gte: since14 } },
+        where: { purpose: COURSE, status: REVENUE_STATUSES, paidAt: { gte: since14 } },
         select: { totalCents: true, refundedCents: true, currency: true, paidAt: true },
       }),
       this.prisma.enrollment.findMany({
@@ -57,7 +61,7 @@ export class AdminRepository {
         select: { enrolledAt: true },
       }),
       this.prisma.order.findMany({
-        where: { status: REVENUE_STATUSES },
+        where: { purpose: COURSE, status: REVENUE_STATUSES },
         select: {
           country: true,
           totalCents: true,
@@ -71,7 +75,7 @@ export class AdminRepository {
       this.prisma.enrollment.count({ where: { status: "COMPLETED" } }),
       this.prisma.orderItem.count({ where: { order: { status: "PAID" } } }),
       this.prisma.order.findMany({
-        where: { status: "PAID" },
+        where: { purpose: COURSE, status: "PAID" },
         orderBy: { paidAt: "desc" },
         take: 5,
         select: { id: true, totalCents: true, currency: true, paidAt: true, user: { select: { name: true } } },
@@ -189,6 +193,7 @@ export class AdminRepository {
     page: number,
     pageSize: number,
   ) {
+    where = { ...where, purpose: COURSE };
     return this.prisma.$transaction([
       this.prisma.order.findMany({
         where,
@@ -203,9 +208,9 @@ export class AdminRepository {
 
   orderStatsCounts() {
     return this.prisma.$transaction([
-      this.prisma.order.count(),
+      this.prisma.order.count({ where: { purpose: COURSE } }),
       this.prisma.order.groupBy(revenueByCurrency),
-      this.prisma.order.count({ where: { status: "REFUNDED" } }),
+      this.prisma.order.count({ where: { purpose: COURSE, status: "REFUNDED" } }),
     ]);
   }
 

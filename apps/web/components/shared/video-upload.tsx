@@ -27,7 +27,9 @@ import { cn } from "@/lib/utils";
 import { authoringApi } from "@/lib/api/endpoints";
 import { ApiError, getApiErrorMessage } from "@/lib/api/errors";
 import { toast } from "sonner";
-import { MAX_VIDEO_BYTES } from "@grslearning/shared";
+import { MAX_VIDEO_BYTES, orgUploadRefusal } from "@grslearning/shared";
+import { OrgUploadInfo, useOrgUpload, useOrgUploadAllowance } from "@/components/shared/org-upload";
+import { takeVideoFile } from "@/lib/pending-video-file";
 import type { UploadStatus } from "@grslearning/shared";
 import {
   clearVideoUploadDraft,
@@ -43,6 +45,9 @@ import {
 const CHUNK_SIZE = 50 * 1024 * 1024;
 const RETRY_DELAYS = [0, 1_000, 3_000, 5_000, 10_000, 20_000] as const;
 const ENCODING_POLL_MS = 4_000;
+/** Bytes go straight to the video service, so an organization's upload tells
+ *  our API it's still running; otherwise its reserved minutes are released. */
+const HEARTBEAT_MS = 4 * 60_000;
 /** Bunny can take a moment to register a just-finished tus upload; the server
  *  answers 409 until it has, so completion retries on this schedule. */
 const COMPLETE_RETRY_DELAYS_MS = [1_000, 2_000, 3_000, 5_000, 8_000] as const;
@@ -54,6 +59,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type TransportPhase =
   | "idle"
+  | "preparing"
   | "uploading"
   | "paused"
   | "retrying"
@@ -179,6 +185,14 @@ export function VideoUpload({
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<VideoUploadDraft | null>(null);
+  /** Recovered after a reload or lost connection, not paused by the author. */
+  const [interrupted, setInterrupted] = useState(false);
+
+  const org = useOrgUpload();
+  const { allowance, fetchAllowance, refreshAllowance } = useOrgUploadAllowance(!!org);
+  const [notice, setNotice] = useState("");
+  const [preparing, setPreparing] = useState("");
+  const [lengthUnknown, setLengthUnknown] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const tusRef = useRef<tus.Upload | null>(null);
@@ -188,6 +202,12 @@ export function VideoUpload({
   const mountedRef = useRef(true);
   const onUploadedRef = useRef(onUploaded);
   onUploadedRef.current = onUploaded;
+  const uploadRef = useRef(upload);
+  const refreshAllowanceRef = useRef(refreshAllowance);
+  useEffect(() => {
+    uploadRef.current = upload;
+    refreshAllowanceRef.current = refreshAllowance;
+  });
 
   const stopEncodingPoll = useCallback(() => {
     if (encodingPollRef.current) {
@@ -253,7 +273,6 @@ export function VideoUpload({
     async (draft: VideoUploadDraft) => {
       uploadIdRef.current = draft.uploadId;
       uidRef.current = draft.uid;
-      setName(draft.filename);
       setPendingDraft(draft);
 
       try {
@@ -267,21 +286,32 @@ export function VideoUpload({
           );
           return;
         }
+        if (status.status === "FAILED" || status.status === "ABANDONED") {
+          // Discarded or expired on the server: it can't be resumed.
+          clearVideoUploadDraft(courseId, lessonId);
+          uploadIdRef.current = initialUploadId;
+          setPendingDraft(null);
+          return;
+        }
       } catch {
         /* Fall through to paused — draft may still be resumable. */
       }
 
       if (!mountedRef.current) return;
+      setName(draft.filename);
+      setInterrupted(true);
       setTransport("paused");
       setProgress(0);
     },
-    [applyUploadedState],
+    [applyUploadedState, courseId, lessonId, initialUploadId],
   );
 
   useEffect(() => {
     mountedRef.current = true;
     const draft = readVideoUploadDraft(courseId, lessonId);
-    if (draft) void recoverDraftOnMount(draft);
+    const handedOff = takeVideoFile(courseId, lessonId);
+    if (handedOff) void uploadRef.current(handedOff);
+    else if (draft) void recoverDraftOnMount(draft);
 
     return () => {
       mountedRef.current = false;
@@ -325,6 +355,21 @@ export function VideoUpload({
       .catch(() => undefined);
   }, [initialUploadId, transport, pollEncodingStatus]);
 
+  // Keeps the reserved minutes while sending, and updates the minutes left
+  // whenever an upload starts, stops or settles.
+  const sending = transport === "uploading" || transport === "retrying";
+  const sendingUploadId = org && sending ? pendingDraft?.uploadId : undefined;
+  useEffect(() => {
+    if (!sendingUploadId) return;
+    const beat = () => void authoringApi.uploadHeartbeat(sendingUploadId).catch(() => undefined);
+    beat();
+    const timer = setInterval(beat, HEARTBEAT_MS);
+    return () => clearInterval(timer);
+  }, [sendingUploadId]);
+  useEffect(() => {
+    if (org) refreshAllowanceRef.current();
+  }, [org, transport, encoding, sendingUploadId]);
+
   useEffect(() => {
     if (replacingVideo) setTransport("replacing");
   }, [replacingVideo]);
@@ -367,10 +412,10 @@ export function VideoUpload({
     );
   }
 
-  async function startTusUpload(file: File, resumeDraft?: VideoUploadDraft | null) {
+  async function startTusUpload(file: File, resumeDraft: VideoUploadDraft | null, knownDurationSec?: number) {
     transferSampleRef.current = null;
     setTransfer(null);
-    const durationSecPromise = readVideoDurationSec(file);
+    const durationSecPromise = knownDurationSec ? Promise.resolve(knownDurationSec) : readVideoDurationSec(file);
     const fingerprint = videoFileFingerprint(file);
 
     let draft: VideoUploadDraft;
@@ -381,6 +426,7 @@ export function VideoUpload({
         filename: file.name,
         bytes: file.size,
         ...(courseId ? { courseId } : {}),
+        ...(knownDurationSec ? { durationSec: knownDurationSec } : {}),
       });
       draft = {
         uploadId: created.uploadId,
@@ -464,6 +510,57 @@ export function VideoUpload({
     });
   }
 
+  /** Organization uploads count against the plan. Checks the video fits before
+   *  anything is sent, and saves a new course first. Returns the length when
+   *  the upload can start here, or null when it can't. */
+  async function prepareOrgUpload(
+    file: File,
+    oldDraft: VideoUploadDraft | null,
+  ): Promise<{ durationSec?: number } | null> {
+    if (!org) return {};
+    const stop = (message: string) => {
+      if (!mountedRef.current) return null;
+      setNotice(message);
+      setTransport(oldDraft ? "paused" : replacingVideo ? "replacing" : "idle");
+      if (oldDraft) setName(oldDraft.filename);
+      return null;
+    };
+    setNotice("");
+    setPreparing("Checking your upload minutes…");
+    setTransport("preparing");
+
+    const durationSec = await readVideoDurationSec(file);
+    let current;
+    try {
+      current = await fetchAllowance();
+    } catch (e) {
+      return stop(getApiErrorMessage(e));
+    }
+    // A different file replaces this lesson's unfinished upload.
+    const unfinished = current.unfinished.filter((u) => u.uploadId !== oldDraft?.uploadId);
+    const refusal = orgUploadRefusal({ ...current, unfinished }, durationSec ?? null);
+    if (refusal) return stop(refusal);
+    if (oldDraft) {
+      try {
+        await authoringApi.discardUpload(oldDraft.uploadId);
+      } catch (e) {
+        if (!isDiscardNotFound(e)) return stop(getApiErrorMessage(e));
+      }
+      clearVideoUploadDraft(courseId, lessonId);
+      setPendingDraft(null);
+    }
+
+    if (org.saveDraftFirst) {
+      setPreparing("Saving your draft first…");
+      // On success the edit page takes over and starts the upload.
+      if (await org.saveDraftFirst(lessonId, file)) return null;
+      return stop("Your draft couldn't be saved, so the video wasn't uploaded. Fill in the course details, then choose the video again.");
+    }
+    if (!mountedRef.current) return null;
+    setLengthUnknown(durationSec === undefined);
+    return { durationSec };
+  }
+
   async function upload(file: File) {
     if (!file.type.startsWith("video/") && !isSupportedVideoFile(file)) {
       toast.error("Please choose a video file");
@@ -487,12 +584,21 @@ export function VideoUpload({
 
     setName(file.name);
     setError("");
+    setNotice("");
+    setInterrupted(false);
+    setLengthUnknown(false);
+    let durationSec: number | undefined;
+    if (org && !canResume) {
+      const ready = await prepareOrgUpload(file, draft);
+      if (!ready) return;
+      durationSec = ready.durationSec;
+    }
     setEncoding("unknown");
     setTransport("uploading");
     setProgress(0);
 
     try {
-      await startTusUpload(file, canResume ? draft : null);
+      await startTusUpload(file, canResume ? draft : null, durationSec);
     } catch (e) {
       if (!mountedRef.current) return;
       setError(getApiErrorMessage(e));
@@ -532,6 +638,7 @@ export function VideoUpload({
 
   async function discardUpload() {
     stopEncodingPoll();
+    setNotice("");
 
     const upload = tusRef.current;
     if (upload) {
@@ -687,6 +794,31 @@ export function VideoUpload({
   </button>
   );
 
+  const orgInfo = org && (
+    <OrgUploadInfo
+      allowance={allowance}
+      notice={notice}
+      ownUploadId={pendingDraft?.uploadId ?? null}
+      billingHref={org.billingHref}
+      onDiscarded={() => {
+        setNotice("");
+        refreshAllowance();
+      }}
+    />
+  );
+
+  if (transport === "preparing") {
+    return (
+      <div className={cn("flex items-center gap-3 rounded-lg border bg-card p-3", compact && "p-2.5")} aria-live="polite">
+        <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{name}</p>
+          <p className="text-xs text-muted-foreground">{preparing}</p>
+        </div>
+      </div>
+    );
+  }
+
   if (transport === "uploaded") {
     const processing = encoding === "processing" || encoding === "unknown";
     const badge =
@@ -811,6 +943,7 @@ export function VideoUpload({
         </div>
         {fileInput}
         {dropZone(true)}
+        {orgInfo}
       </div>
     );
   }
@@ -851,9 +984,18 @@ export function VideoUpload({
             </div>
             {transport === "paused" && pendingDraft && (
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Select the same file to resume this upload.
+                {interrupted
+                  ? "This upload was interrupted. Choose the same file to continue, or discard it."
+                  : "Select the same file to resume this upload."}
               </p>
             )}
+            {lengthUnknown && transport !== "paused" && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                We couldn&apos;t read this video&apos;s length, so it holds the longest a video can be until it&apos;s
+                processed. If it&apos;s longer than the minutes you have left, it will be refused and its minutes still count.
+              </p>
+            )}
+            {notice && orgInfo}
           </div>
         </div>
         {fileInput}
@@ -890,6 +1032,7 @@ export function VideoUpload({
     <>
       {fileInput}
       {dropZone(false)}
+      {orgInfo}
     </>
   );
 }

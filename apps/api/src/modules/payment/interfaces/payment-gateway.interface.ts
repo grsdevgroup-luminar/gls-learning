@@ -32,10 +32,20 @@ export interface WebhookInput {
   headers?: Record<string, string | undefined>;
 }
 
+/** Money going back, as the provider reported it — whoever started it. */
+export interface PaymentReversal {
+  kind: "REFUND" | "DISPUTE_OPENED" | "DISPUTE_LOST" | "DISPUTE_UNCLEAR";
+  /** Ids that may match Order.providerPaymentId. */
+  paymentIds: string[];
+  /** Total returned so far; null when the message doesn't say. */
+  amountCents: number | null;
+  currency: string;
+}
+
 /** `orderId` is set only for a paid signal, and then the amount is required. */
 export type WebhookResult =
-  | { eventId: string; orderId?: undefined }
-  | ({ eventId: string; orderId: string; providerPaymentId?: string } & PaidAmount);
+  | { eventId: string; orderId?: undefined; reversal?: PaymentReversal }
+  | ({ eventId: string; orderId: string; providerPaymentId?: string; reversal?: undefined } & PaidAmount);
 
 export interface PaymentGateway {
   readonly name: PaymentGatewayName;

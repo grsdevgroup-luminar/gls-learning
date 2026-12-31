@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -14,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/shared/form-field";
 import { Building2, Mail, Globe, Calendar, Shield, Loader2 } from "lucide-react";
-import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { PhotoCard } from "@/app/instructor/profile/_components/photo-card";
 
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
@@ -96,6 +96,8 @@ export default function OrgAccount() {
   });
 
   if (!org) return null;
+  const me = org.members.find((m) => m.userId === user?.id);
+  const staff = me?.role === "STAFF";
 
   const fields = [
     { icon: Building2, label: "Organization name", value: org.name },
@@ -123,7 +125,7 @@ export default function OrgAccount() {
 
       <PhotoCard
         name={user?.name ?? org.adminEmail.split("@")[0]}
-        title="Organization administrator"
+        title={staff ? me.title ?? "Team" : "Organization administrator"}
         avatar={user?.avatar ?? ""}
         fileInputRef={fileInputRef}
         onFilePicked={handleAvatarPicked}
@@ -142,7 +144,7 @@ export default function OrgAccount() {
               <Badge variant="outline" className={statusColors[org.status]}>
                 {org.status.charAt(0) + org.status.slice(1).toLowerCase()}
               </Badge>
-              {!edit && (
+              {!edit && !staff && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -213,6 +215,10 @@ export default function OrgAccount() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Plan</span>
+            <span className="font-semibold">{org.planName}</span>
+          </div>
+          <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">Total seats</span>
             <span className="font-semibold">{org.seatCount}</span>
           </div>
@@ -234,10 +240,15 @@ export default function OrgAccount() {
               }}
             />
           </div>
-          <p className="text-xs text-muted-foreground">
-            Seats are managed by GRS Learning — contact your account manager to
-            add more.
-          </p>
+          {staff ? (
+            <p className="text-xs text-muted-foreground">
+              Your plan is managed by the organization owner.
+            </p>
+          ) : (
+            <Button size="sm" variant="outline" render={<Link href={`/org/${params.slug}/billing`} />}>
+              Manage plan
+            </Button>
+          )}
         </CardContent>
       </Card>
 
@@ -256,7 +267,6 @@ export default function OrgAccount() {
           </p>
         </CardContent>
       </Card>
-      <ChangePasswordCard />
     </div>
   );
 }

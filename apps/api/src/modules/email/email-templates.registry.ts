@@ -8,7 +8,7 @@
  * `EmailTemplatesService.render(key, vars)` at the trigger site. No schema
  * migration, no admin-UI change — it appears in the admin list automatically.
  */
-import { credentialsBoxHtml } from "./email-layout";
+import { otpCodeBoxHtml } from "./email-layout";
 
 export type EmailTemplateCategory =
   | "auth"
@@ -36,9 +36,9 @@ export interface EmailTemplateDefinition {
   ctaLabel?: string;
   variables: EmailTemplateVariable[];
   /** For templates with structural, non-editable content (e.g.
-   *  `org_admin_credentials`' account box) — sample markup so preview/test-send
-   *  show it too, not just the real send. Built with the same helper
-   *  (`credentialsBoxHtml`) the real send uses, just with sample values. */
+   *  `login_code`'s code box) — sample markup so preview/test-send show it
+   *  too, not just the real send. Built with the same helper
+   *  (`otpCodeBoxHtml`) the real send uses, just with sample values. */
   sampleProtectedHtml?: string;
 }
 
@@ -91,6 +91,14 @@ const NOTIFICATION_EVENT_TEMPLATES: {
   { key: "COURSE_ACCESS_GRANTED", label: "Course access given", category: "learning", description: "Sent to a student when a platform admin gives them access to a course.", sampleTitle: "You have a new course", sampleBody: "You've been given access to \"Intro to React\". It's in your dashboard now." },
   { key: "ORG_COURSE_PUBLISHED", label: "Organization course published", category: "organizations", description: "Sent to the organization's members and to platform admins when an organization admin publishes a course or its changes.", sampleTitle: "New course available", sampleBody: "TechCorp Inc. published \"Intro to React\". It's now in your team courses." },
   { key: "ORG_STATUS_CHANGED", label: "Organization status changed", category: "organizations", description: "Sent to organization admins when their organization's trial, active, or suspension status changes.", sampleTitle: "Organization status updated", sampleBody: "TechCorp Inc. is now active." },
+  { key: "ORG_PLAN_CHANGED", label: "Organization plan changed", category: "organizations", description: "Sent to organization owners when their plan is activated, renewed, changed or moved back to Free.", sampleTitle: "Standard plan active", sampleBody: "TechCorp Inc. is on the Standard plan until 23 Jan 2027." },
+  { key: "ORG_PLAN_EXPIRING", label: "Organization plan expiring", category: "organizations", description: "Sent to organization owners a few days before a paid plan ends, and when it enters its grace period.", sampleTitle: "Your plan ends soon", sampleBody: "TechCorp Inc.'s Standard plan ends on 23 Jan 2027. Renew to keep your limits." },
+  { key: "ORG_PLAN_EXPIRED", label: "Organization plan expired", category: "organizations", description: "Sent to organization owners when an unrenewed plan falls back to the Free plan.", sampleTitle: "Moved to the Free plan", sampleBody: "TechCorp Inc.'s Standard plan was not renewed, so it is now on the Free plan." },
+  { key: "ORG_USAGE_LIMIT", label: "Organization usage limit", category: "organizations", description: "Sent to organization owners when video streaming reaches 80% or 100% of the monthly allowance.", sampleTitle: "Streaming allowance used", sampleBody: "TechCorp Inc. has used 100% of this month's video streaming. Upgrade to keep videos playing." },
+  { key: "ORG_PAYMENT_ALERT", label: "Organization payment needs attention", category: "admin_alerts", description: "Sent to platform admins when an organization's plan payment needs a person: paid but not applied, a dispute or partial refund at the payment provider, or a refund or lost dispute the provider reported.", sampleTitle: "Subscription payment needs review", sampleBody: "Order ord_123 (A$99.00) was paid but not applied because the organization's plan changed after checkout. Refund it or assign the plan manually." },
+  { key: "ORG_CUSTOM_PLAN_REQUESTED", label: "Custom plan requested", category: "admin_alerts", description: "Sent to platform admins when an organization owner requests a custom subscription plan.", sampleTitle: "Custom plan requested", sampleBody: "TechCorp Inc. requested a custom plan: \"We need 40 seats and 10 courses.\" Requested seats: 40." },
+  { key: "ORG_CUSTOM_PLAN_READY", label: "Custom plan ready", category: "organizations", description: "Sent to organization owners when a custom plan has been created for them.", sampleTitle: "Your custom plan is ready", sampleBody: "TechCorp Inc. has a new custom plan, \"TechCorp 40\". Open Billing to subscribe." },
+  { key: "ORG_CUSTOM_PLAN_DECLINED", label: "Custom plan request declined", category: "organizations", description: "Sent to organization owners when a platform admin declines their custom plan request.", sampleTitle: "Custom plan request update", sampleBody: "We couldn't set up the custom plan TechCorp Inc. requested: 1,000 seats needs a call with our team. You can choose a plan or send a new request from Billing." },
   { key: "ORG_SEATS_CHANGED", label: "Organization seats changed", category: "organizations", description: "Sent to organization admins when GRS Learning increases or decreases their seat count.", sampleTitle: "Seats increased", sampleBody: "TechCorp Inc. now has 25 seats (was 20). 16 are in use." },
   { key: "NAME_CHANGE_REJECTED", label: "Name change request rejected", category: "applications", description: "Sent to an instructor when an admin rejects their display-name change request.", sampleTitle: "Name change request update", sampleBody: "Your requested name doesn't match your verified identity documents." },
   { key: "NAME_CHANGE_REQUESTED", label: "Name change requested", category: "admin_alerts", description: "Sent to admins when an instructor submits a display-name change request.", sampleTitle: "Instructor name change requested", sampleBody: "Priya Nair requested to change their name to \"Priya Sharma\"." },
@@ -98,10 +106,13 @@ const NOTIFICATION_EVENT_TEMPLATES: {
   { key: "EXPERTISE_CHANGE_REQUESTED", label: "Expertise change requested", category: "admin_alerts", description: "Sent to admins when an instructor submits an expertise change request.", sampleTitle: "Instructor expertise change requested", sampleBody: "Priya Nair requested to change their expertise to \"Data Science\"." },
   { key: "EXPERTISE_CHANGE_APPROVED", label: "Expertise change request approved", category: "applications", description: "Sent to an instructor when an admin approves their expertise change request.", sampleTitle: "Expertise change approved", sampleBody: "Your expertise has been updated to \"Data Science\"." },
   { key: "EXPERTISE_CHANGE_REJECTED", label: "Expertise change request rejected", category: "applications", description: "Sent to an instructor when an admin rejects their expertise change request.", sampleTitle: "Expertise change request update", sampleBody: "Your requested expertise doesn't match your verified credentials." },
-  { key: "EMAIL_DELIVERY_FAILED", label: "Email delivery failed", category: "admin_alerts", description: "Sent to admins when a transactional email exhausts every retry.", sampleTitle: "An email failed to send", sampleBody: "The \"password_reset\" email to jane@example.com could not be delivered after 3 attempts. Check the email provider configuration." },
+  { key: "EMAIL_DELIVERY_FAILED", label: "Email delivery failed", category: "admin_alerts", description: "Sent to admins when a transactional email exhausts every retry.", sampleTitle: "An email failed to send", sampleBody: "The \"login_code\" email to jane@example.com could not be delivered after 3 attempts. Check the email provider configuration." },
   { key: "TABLE_SIZE_WARNING", label: "Notification table size warning", category: "admin_alerts", description: "Sent to admins when the Notification table crosses the size threshold that signals it's time to plan partitioning.", sampleTitle: "Notification table is getting large", sampleBody: "The Notification table has reached 5,000,000 rows — time to plan the partitioning conversion." },
   { key: "INSTRUCTOR_APPLICATION_SUBMITTED", label: "New instructor application", category: "admin_alerts", description: "Sent to admins when a new instructor application is submitted.", sampleTitle: "New instructor application", sampleBody: "Priya Nair applied to become an instructor." },
   { key: "DELIVERY_PARTNER_APPLICATION_SUBMITTED", label: "New delivery partner application", category: "admin_alerts", description: "Sent to admins when a new delivery partner application is submitted.", sampleTitle: "New delivery partner application", sampleBody: "Priya Nair applied to become a delivery partner." },
+  { key: "ORG_APPLICATION_SUBMITTED", label: "New organization application", category: "admin_alerts", description: "Sent to admins when someone registers an organization from the signup page.", sampleTitle: "New organization application", sampleBody: "Priya Nair applied to register Acme Corp." },
+  { key: "ORG_APPLICATION_RECEIVED", label: "Organization application received", category: "applications", description: "Sent to the applicant right after they register an organization.", sampleTitle: "We've received your organization application", sampleBody: "Thanks for registering Acme Corp. We'll review it and email you as soon as it's approved." },
+  { key: "ORG_APPLICATION_REJECTED", label: "Organization application rejected", category: "applications", description: "Sent to the applicant when an admin rejects their organization application.", sampleTitle: "Organization application update", sampleBody: "Your application for Acme Corp was not approved. Reason: missing company details." },
   { key: "COURSE_DELETION_REQUESTED", label: "Course deletion requested", category: "admin_alerts", description: "Sent to admins when an instructor requests deletion of a course they own.", sampleTitle: "Course deletion requested", sampleBody: "An instructor requested deletion of \"Intro to React\" — reason: Content is outdated." },
   { key: "COURSE_DELETION_REQUEST_APPROVED", label: "Course deletion request approved", category: "commerce", description: "Sent to the instructor when an admin approves their course-deletion request.", sampleTitle: "Course deletion approved", sampleBody: "Your request to delete \"Intro to React\" was approved — the course has been removed." },
   { key: "COURSE_DELETION_REQUEST_REJECTED", label: "Course deletion request rejected", category: "commerce", description: "Sent to the instructor when an admin rejects their course-deletion request.", sampleTitle: "Course deletion rejected", sampleBody: "Your request to delete \"Intro to React\" was rejected — reason: Course has active enrollments." },
@@ -141,19 +152,38 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     ctaLabel: "Browse courses",
     variables: [v("first_name", "The new student's first name", "Priya")],
   },
-  password_reset: {
-    key: "password_reset",
-    label: "Password reset",
-    category: "auth",
-    description: "Sent when a user requests a password reset link.",
-    defaultSubject: "Reset your GRS Learning password",
+  guest_certificate_issued: {
+    key: "guest_certificate_issued",
+    label: "Certificate issued (no account)",
+    category: "learning",
+    description: "Sent after an in-person class to a learner who has no student account.",
+    defaultSubject: "Your certificate for {{course_title}}",
     defaultBody:
-      "Hi {{first_name}}, we received a request to reset your password. Click the button below to choose a new one. This link expires in 5 minutes — if you didn't request this, you can safely ignore this email.",
-    ctaLabel: "Reset password",
+      "Hi {{first_name}}, you completed \"{{course_title}}\" and your certificate is ready.\n\nCertificate Number: {{certificate_number}}\n\nDownload the PDF: {{pdf_link}}\n\nAnyone can check the certificate with its number or the button below. You don't need an account. If you'd like to keep it on a dashboard, sign up with this email address and it will be added automatically.",
+    ctaLabel: "View and verify certificate",
     variables: [
-      v("first_name", "The account holder's first name", "Priya"),
-      v("reset_link", "The one-time password-reset link", "https://grslearning.dev/reset-password?token=…"),
+      v("first_name", "The learner's first name", "Priya"),
+      v("course_title", "The course title", "Intro to React"),
+      v("certificate_number", "The Certificate Number", "CERT-A8CFDE3AA464"),
+      v("pdf_link", "Link to download the certificate PDF", "https://grslearning.com/api/certificates/CERT-A8CFDE3AA464/pdf"),
     ],
+  },
+  login_code: {
+    key: "login_code",
+    label: "Sign-in code",
+    category: "auth",
+    // The code itself is never a template variable: it can't be placed in the
+    // subject (persisted to ReminderLog, shown in inbox previews/provider
+    // logs) or dropped by an edit — it only ever travels in the protected box.
+    description: "Sent when someone signs in or signs up — carries the one-time 6-digit code (in a fixed box admins can't edit).",
+    defaultSubject: "Your GRS Learning sign-in code",
+    defaultBody:
+      "Hi {{first_name}}, use the code below to continue to GRS Learning. It expires in {{expires_minutes}} minutes and can only be used once. If you didn't request it, you can safely ignore this email — nobody can sign in without it.",
+    variables: [
+      v("first_name", "The recipient's first name (\"there\" before signup)", "Priya"),
+      v("expires_minutes", "Minutes until the code expires", "10"),
+    ],
+    sampleProtectedHtml: otpCodeBoxHtml("482913"),
   },
   org_invite: {
     key: "org_invite",
@@ -207,23 +237,21 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
       v("invite_link", "The one-time invitation link", "https://grslearning.dev/join/…"),
     ],
   },
-  org_admin_credentials: {
-    key: "org_admin_credentials",
-    label: "Organization admin credentials",
+  org_admin_welcome: {
+    key: "org_admin_welcome",
+    label: "Organization admin welcome",
     category: "organizations",
     description: "Sent when a platform admin creates a new organization.",
     defaultSubject: "Your {{org_name}} organization is ready on GRS Learning",
     defaultBody:
-      "Hi {{admin_name}}, your organization has been set up on GRS Learning. Sign in with the credentials below — you'll be asked to choose your own password right away.",
+      "Hi {{admin_name}}, your organization has been set up on GRS Learning. Sign in with {{admin_email}} — we'll email you a one-time code, no password needed.",
     ctaLabel: "Sign in",
     variables: [
       v("admin_name", "The new org admin's name", "Priya"),
       v("org_name", "The organization's name", "Acme Corp"),
       v("admin_email", "The org admin's login email", "admin@acme.com"),
-      v("temp_password", "The generated temporary password", "Xk3f-9Qz1"),
       v("login_link", "The sign-in page link", "https://grslearning.dev/login"),
     ],
-    sampleProtectedHtml: credentialsBoxHtml("admin@acme.com", "Xk3f-9Qz1"),
   },
   receipt: {
     key: "receipt",

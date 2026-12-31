@@ -9,12 +9,11 @@ import { AuthoringService } from "../authoring.service";
 import type { AuthoringRepository } from "../authoring.repository";
 import type { PrismaService } from "../../../prisma/prisma.service";
 
-const admin: RequestUser = { id: "admin_1", email: "a@x.com", role: "ADMIN", mustChangePassword: false };
+const admin: RequestUser = { id: "admin_1", email: "a@x.com", role: "ADMIN" };
 const instructor: RequestUser = {
   id: "instr_1",
   email: "i@x.com",
   role: "INSTRUCTOR",
-  mustChangePassword: false,
 };
 
 function makeCourseInstructorRow(overrides: Record<string, unknown> = {}) {

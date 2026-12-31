@@ -13,13 +13,11 @@ const platformAdmin: RequestUser = {
   id: "admin_1",
   email: "admin@grslearning.dev",
   role: "ADMIN",
-  mustChangePassword: false,
 };
 const orgAdminUser: RequestUser = {
   id: "org_admin_1",
   email: "orgadmin@techcorp.io",
   role: "ORG_ADMIN",
-  mustChangePassword: false,
 };
 
 function makeOrgRow(overrides: Partial<OrgRow> = {}): OrgRow {
@@ -39,9 +37,18 @@ function makeOrgRow(overrides: Partial<OrgRow> = {}): OrgRow {
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
     members: [],
     _count: { courseAssignments: 0 },
+    planId: "plan_free",
+    plan: { name: "Free" },
+    planPeriodEnd: null,
     ...overrides,
   } as unknown as OrgRow;
 }
+
+const FREE_PLAN = {
+  id: "plan_free", isFree: true, seatLimit: 15, courseLimit: 3, courseMinutesLimit: 60, staffLimit: 5,
+  storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60,
+};
+const tx = { orgPlan: { findFirst: vi.fn().mockResolvedValue(FREE_PLAN) } };
 
 function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
   const repo = {
@@ -58,12 +65,12 @@ function makeService(repoOverrides: Partial<OrganizationsRepository> = {}) {
   } as unknown as OrganizationsRepository;
 
   const prisma = {
-    $transaction: vi.fn(async (fn: (tx: object) => Promise<unknown>) => fn({})),
+    $transaction: vi.fn(async (fn: (tx: object) => Promise<unknown>) => fn(tx)),
     $queryRaw: vi.fn().mockResolvedValue([]),
   } as unknown as PrismaService;
 
   const email = {
-    sendOrgAdminCredentials: vi.fn().mockResolvedValue(undefined),
+    sendOrgAdminWelcome: vi.fn().mockResolvedValue(undefined),
   } as unknown as EmailService;
 
   const notifications = {
@@ -99,11 +106,11 @@ describe("OrganizationsService.create", () => {
     await service.create({
       name: "TechCorp",
       adminEmail: "admin@techcorp.io",
-      seatCount: 10,
     });
 
     expect(createOrganizationWithAdmin).toHaveBeenCalledWith(
-      expect.objectContaining({ slug: "techcorp-3" }),
+      // New orgs start on the Free plan with its limits copied over.
+      expect.objectContaining({ slug: "techcorp-3", seatCount: 15, courseLimit: 3, plan: { connect: { id: "plan_free" } } }),
       expect.anything(),
       expect.anything(),
     );
@@ -115,23 +122,23 @@ describe("OrganizationsService.create", () => {
     });
 
     await expect(
-      service.create({ name: "TechCorp", adminEmail: "taken@techcorp.io", seatCount: 10 }),
+      service.create({ name: "TechCorp", adminEmail: "taken@techcorp.io" }),
     ).rejects.toThrow(BadRequestException);
   });
 
-  it("returns the raw temp password and reports email delivery success", async () => {
+  it("provisions a passwordless admin and reports email delivery success", async () => {
     const createOrganizationWithAdmin = vi.fn().mockResolvedValue(makeOrgRow());
     const { service, email } = makeService({ createOrganizationWithAdmin });
 
     const result = await service.create({
       name: "TechCorp",
       adminEmail: "admin@techcorp.io",
-      seatCount: 10,
     });
 
-    expect(result.tempPassword).toBeTruthy();
-    expect(result.credentialsEmailSent).toBe(true);
-    expect(email.sendOrgAdminCredentials).toHaveBeenCalled();
+    expect(result).not.toHaveProperty("tempPassword");
+    expect(result.welcomeEmailSent).toBe(true);
+    expect(email.sendOrgAdminWelcome).toHaveBeenCalledWith("admin@techcorp.io", "admin", "TechCorp");
+    expect(createOrganizationWithAdmin.mock.calls[0][1]).toEqual({ email: "admin@techcorp.io", name: "admin" });
   });
 
   it("creates an in-app welcome notification for the new org admin before the transaction commits", async () => {
@@ -139,7 +146,7 @@ describe("OrganizationsService.create", () => {
     const findOrgAdminUserIds = vi.fn().mockResolvedValue([{ userId: orgAdminUser.id }]);
     const { service, notifications } = makeService({ createOrganizationWithAdmin, findOrgAdminUserIds });
 
-    await service.create({ name: "TechCorp", adminEmail: "admin@techcorp.io", seatCount: 10 });
+    await service.create({ name: "TechCorp", adminEmail: "admin@techcorp.io" });
 
     expect(findOrgAdminUserIds).toHaveBeenCalledWith("org_1", expect.anything());
     expect(notifications.notify).toHaveBeenCalledWith(
@@ -155,19 +162,17 @@ describe("OrganizationsService.create", () => {
     expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
   });
 
-  it("still returns the org and temp password if the credentials email fails to send", async () => {
+  it("still returns the org if the welcome email fails to send", async () => {
     const createOrganizationWithAdmin = vi.fn().mockResolvedValue(makeOrgRow());
     const { service, email } = makeService({ createOrganizationWithAdmin });
-    vi.mocked(email.sendOrgAdminCredentials).mockRejectedValue(new Error("smtp down"));
+    vi.mocked(email.sendOrgAdminWelcome).mockRejectedValue(new Error("smtp down"));
 
     const result = await service.create({
       name: "TechCorp",
       adminEmail: "admin@techcorp.io",
-      seatCount: 10,
     });
 
-    expect(result.credentialsEmailSent).toBe(false);
-    expect(result.tempPassword).toBeTruthy();
+    expect(result.welcomeEmailSent).toBe(false);
   });
 });
 
@@ -282,56 +287,17 @@ describe("organization admin change notifications", () => {
     expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [10, 25, "Seats increased"],
-    [10, 4, "Seats decreased"],
-  ] as const)("notifies and emails current admins when seats go from %i to %i", async (before, after, title) => {
-    const { service, repo, notifications } = makeService({
+  it("lets an org owner edit only name, domain and logo — plan limits come from Billing", async () => {
+    const { service, repo } = makeService({
       updateOrganization: vi.fn().mockResolvedValue(undefined),
-      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
+      findAdminMembership: vi.fn().mockResolvedValue({ id: "member_1" }),
     });
-    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ seatCount: before, usedSeats: 3 }));
+    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow());
 
-    await service.update(platformAdmin, "org_1", { seatCount: after });
-
-    expect(notifications.notify).toHaveBeenCalledTimes(2);
-    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({
-      userId: "org_admin_1",
-      event: "ORG_SEATS_CHANGED",
-      title,
-      body: expect.stringContaining(`now has ${after} seats (was ${before}). 3 are in use.`),
-      href: "/org/techcorp/members",
-    }), expect.anything());
-    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledTimes(2);
-    expect(notifications.notifyEmailAfterCommit).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: "org_admin_2", event: "ORG_SEATS_CHANGED" }),
-    );
-  });
-
-  it("does not notify when the seat count is saved unchanged", async () => {
-    const { service, repo, notifications } = makeService({
-      updateOrganization: vi.fn().mockResolvedValue(undefined),
-      findOrgAdminUserIds: vi.fn().mockResolvedValue(admins),
-    });
-    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ seatCount: 10 }));
-
-    await service.update(platformAdmin, "org_1", { seatCount: 10 });
-
-    expect(notifications.notify).not.toHaveBeenCalled();
-    expect(notifications.notifyEmailAfterCommit).not.toHaveBeenCalled();
-  });
-
-  it("sends both notices when seats and status change together", async () => {
-    const { service, repo, notifications } = makeService({
-      updateOrganization: vi.fn().mockResolvedValue(undefined),
-      findOrgAdminUserIds: vi.fn().mockResolvedValue([{ userId: "org_admin_1" }]),
-    });
-    vi.mocked(repo.findOrgBySlugOrId).mockResolvedValue(makeOrgRow({ status: "TRIAL", seatCount: 10 }));
-
-    await service.update(platformAdmin, "org_1", { status: "ACTIVE", seatCount: 20 });
-
-    const events = vi.mocked(notifications.notifyEmailAfterCommit).mock.calls.map(([input]) => input.event);
-    expect(events.sort()).toEqual(["ORG_SEATS_CHANGED", "ORG_STATUS_CHANGED"]);
+    await expect(
+      service.update(orgAdminUser, "org_1", { name: "New", seatCount: 500 } as never),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(service.update(orgAdminUser, "org_1", { name: "New name" })).resolves.toMatchObject({ id: "org_1" });
   });
 
   it("notifies only the target organization's admins after assignment", async () => {

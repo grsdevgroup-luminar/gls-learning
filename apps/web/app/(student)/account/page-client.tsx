@@ -30,7 +30,6 @@ import {
   Magnetic,
 } from "@/components/shared/motion";
 import { FormField } from "@/components/shared/form-field";
-import { ChangePasswordCard } from "@/components/shared/change-password-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -322,8 +321,6 @@ export default function AccountPage() {
           </CardContent>
         </Card>
       </Reveal>
-
-      <ChangePasswordCard />
 
       {/* Notification preferences */}
       <Reveal y={20} delay={0.12}>

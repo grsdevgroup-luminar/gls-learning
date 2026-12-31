@@ -45,7 +45,7 @@ export class CourseAccessRepository {
 
   findEnrollments(userId: string, courseIds: string[]) {
     return this.prisma.enrollment.findMany({
-      where: { userId, courseId: { in: courseIds } },
+      where: { userId, courseId: { in: courseIds }, type: "ONLINE" },
       select: { id: true, courseId: true, certificate: { select: { id: true } } },
     });
   }

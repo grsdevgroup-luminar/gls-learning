@@ -183,6 +183,10 @@ export interface BunnyVideo {
   length: number;
   encodeProgress: number;
   availableResolutions: string | null;
+  /** Bytes stored for this video (original + every rendition). */
+  storageSize?: number;
+  /** Lifetime watch time across all viewers, seconds. */
+  totalWatchTime?: number;
   transcodingMessages?: { message?: string | null; level?: number }[] | null;
 }
 
@@ -190,7 +194,7 @@ export type BunnyVideoState =
   /** Bunny has not received the uploaded bytes yet. */
   | { kind: "awaiting-upload" }
   | { kind: "processing" }
-  | { kind: "ready"; durationSec: number | null }
+  | { kind: "ready"; durationSec: number | null; storageBytes: number | null }
   | { kind: "failed"; reason: string };
 
 /**
@@ -201,15 +205,16 @@ export type BunnyVideoState =
  */
 export function resolveBunnyVideoState(video: BunnyVideo): BunnyVideoState {
   const durationSec = video.length > 0 ? Math.round(video.length) : null;
+  const storageBytes = (video.storageSize ?? 0) > 0 ? video.storageSize! : null;
   switch (video.status) {
     case BunnyVideoStatus.Created:
       return { kind: "awaiting-upload" };
     case BunnyVideoStatus.Finished:
     case BunnyVideoStatus.JitPlaylistsCreated:
-      return { kind: "ready", durationSec };
+      return { kind: "ready", durationSec, storageBytes };
     case BunnyVideoStatus.Transcoding:
       return video.availableResolutions?.trim()
-        ? { kind: "ready", durationSec }
+        ? { kind: "ready", durationSec, storageBytes }
         : { kind: "processing" };
     case BunnyVideoStatus.Error:
     case BunnyVideoStatus.UploadFailed:
@@ -323,6 +328,19 @@ export const bunnyApi = {
     if (!res.ok) throw new BunnyApiError(res.status, await readBunnyError(res));
   },
 
+  /** One page of the library, newest first (1-based page). */
+  async listVideos(
+    creds: BunnyCredentials,
+    page: number,
+    itemsPerPage = 1000,
+  ): Promise<{ items: BunnyVideo[]; totalItems: number }> {
+    const qs = new URLSearchParams({ page: String(page), itemsPerPage: String(itemsPerPage), orderBy: "date" });
+    const res = await bunnyApi.request(creds, `/videos?${qs}`);
+    if (!res.ok) throw new BunnyApiError(res.status, await readBunnyError(res));
+    const json = (await res.json()) as { items?: BunnyVideo[] | null; totalItems?: number };
+    return { items: json.items ?? [], totalItems: json.totalItems ?? 0 };
+  },
+
   /** Case-insensitive title substring search (first page only). */
   async searchVideos(
     creds: BunnyCredentials,
@@ -367,6 +385,10 @@ export class BunnyStreamClient {
 
   deleteVideo(videoId: string) {
     return bunnyApi.deleteVideo(this.credentials(), videoId);
+  }
+
+  listVideos(page: number, itemsPerPage?: number) {
+    return bunnyApi.listVideos(this.credentials(), page, itemsPerPage);
   }
 
   signTusUpload(videoId: string, expires: number): TusUploadTarget {

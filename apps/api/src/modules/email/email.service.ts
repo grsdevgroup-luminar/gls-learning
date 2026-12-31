@@ -5,9 +5,10 @@ import { ConfigService } from "@nestjs/config";
 import type { ContactMessageInput } from "@grslearning/shared";
 import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
+import { certificateVerifyUrl } from "../../common/utils/urls";
 import type { Env } from "../../config/env";
-import { MAIL_QUEUE } from "../jobs/jobs.constants";
-import { credentialsBoxHtml, escapeHtml, renderEmailLayout } from "./email-layout";
+import { EMAIL_JOB_RETRY, MAIL_QUEUE } from "../jobs/jobs.constants";
+import { escapeHtml, otpCodeBoxHtml, renderEmailLayout } from "./email-layout";
 import { EmailTemplatesService } from "./email-templates.service";
 import type { MailAttachment, MailJobData } from "./mail-job.types";
 import {
@@ -20,8 +21,7 @@ import {
  *  retries instead of silently dropping the email or failing the request
  *  that triggered it. */
 const MAIL_JOB_OPTS = {
-  attempts: 3,
-  backoff: { type: "exponential" as const, delay: 30_000 },
+  ...EMAIL_JOB_RETRY,
   removeOnComplete: 500,
   removeOnFail: { count: 500 },
 };
@@ -47,8 +47,8 @@ export class EmailService {
     this.frontendUrl = config.get("FRONTEND_URL", { infer: true });
   }
 
-  private enqueue(jobId: string, data: MailJobData): Promise<unknown> {
-    return this.mailQueue.add("send", data, { ...MAIL_JOB_OPTS, jobId });
+  private enqueue(jobId: string, data: MailJobData, opts: { removeOnComplete?: true } = {}): Promise<unknown> {
+    return this.mailQueue.add("send", data, { ...MAIL_JOB_OPTS, ...opts, jobId });
   }
 
   // ── Queued (deferred, retried, admin-templatable) ─────────────────────────
@@ -62,14 +62,54 @@ export class EmailService {
     });
   }
 
-  async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
-    const link = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.enqueue(safeJobId("password_reset", token), {
-      key: "password_reset",
+  /** In-person certificate for someone without an account. The PDF link goes
+   *  through the web app's /api proxy, which is always publicly reachable. */
+  async sendGuestCertificateIssued(to: string, name: string, courseTitle: string, serial: string): Promise<void> {
+    const web = this.frontendUrl.replace(/\/+$/, "");
+    await this.enqueue(safeJobId("guest_certificate_issued", serial), {
+      key: "guest_certificate_issued",
       to,
-      vars: { first_name: firstName(name), reset_link: link },
-      ctaHref: link,
+      vars: {
+        first_name: firstName(name),
+        course_title: courseTitle,
+        certificate_number: serial,
+        pdf_link: `${web}/api/certificates/${encodeURIComponent(serial)}/pdf`,
+      },
+      ctaHref: certificateVerifyUrl(web, serial),
     });
+  }
+
+  /** A notification-event email for someone without an account, so there is
+   *  no user to notify in-app. `jobKey` is unique per occurrence. */
+  async sendGuestNotice(key: string, to: string, name: string, title: string, body: string, href: string, jobKey: string): Promise<void> {
+    await this.enqueue(safeJobId(key, jobKey), {
+      key,
+      to,
+      vars: { first_name: firstName(name), title, body },
+      ctaHref: `${this.frontendUrl.replace(/\/+$/, "")}${href}`,
+    });
+  }
+
+  /** Keyed by the OTP row id so every resend is its own job. Its 3 retries
+   *  with 30s+ backoff can outlive the code's TTL — a late delivery of an
+   *  expired code is harmless (it just fails verification). */
+  async sendLoginCode(
+    to: string,
+    name: string | null,
+    code: string,
+    otpId: string,
+    expiresMinutes: number,
+  ): Promise<void> {
+    await this.enqueue(safeJobId("login_code", otpId), {
+      key: "login_code",
+      to,
+      vars: {
+        first_name: name ? firstName(name) : "there",
+        expires_minutes: String(expiresMinutes),
+      },
+      protectedHtml: otpCodeBoxHtml(code),
+      protectedText: `Your code: ${code}`,
+    }, { removeOnComplete: true }); // no live code left in Redis job history
   }
 
   async sendPartnerApplicationSubmitted(to: string, name: string): Promise<void> {
@@ -105,6 +145,7 @@ export class EmailService {
     orgName: string,
     role: string,
     token: string,
+    title?: string | null,
   ): Promise<void> {
     const link = `${this.frontendUrl}/join/${encodeURIComponent(token)}`;
     await this.enqueue(safeJobId("org_invite", token), {
@@ -112,7 +153,7 @@ export class EmailService {
       to,
       vars: {
         org_name: orgName,
-        role_label: role === "ADMIN" ? "an admin" : "a member",
+        role_label: title ?? (role === "ADMIN" ? "an admin" : "a member"),
         invite_link: link,
       },
       ctaHref: link,
@@ -138,25 +179,13 @@ export class EmailService {
     });
   }
 
-  async sendOrgAdminCredentials(
-    to: string,
-    adminName: string,
-    orgName: string,
-    tempPassword: string,
-  ): Promise<void> {
+  async sendOrgAdminWelcome(to: string, adminName: string, orgName: string): Promise<void> {
     const link = `${this.frontendUrl}/login`;
-    await this.enqueue(safeJobId("org_admin_credentials", to, tempPassword), {
-      key: "org_admin_credentials",
+    await this.enqueue(safeJobId("org_admin_welcome", to), {
+      key: "org_admin_welcome",
       to,
-      vars: {
-        admin_name: adminName,
-        org_name: orgName,
-        admin_email: to,
-        temp_password: tempPassword,
-        login_link: link,
-      },
+      vars: { admin_name: adminName, org_name: orgName, admin_email: to, login_link: link },
       ctaHref: link,
-      protectedHtml: credentialsBoxHtml(to, tempPassword),
     });
   }
 
@@ -291,7 +320,7 @@ export class EmailService {
     key: string,
     to: string,
     vars: Record<string, unknown>,
-    opts: { ctaHref?: string; protectedHtml?: string; attachments?: MailAttachment[]; replyTo?: string },
+    opts: { ctaHref?: string; protectedHtml?: string; protectedText?: string; attachments?: MailAttachment[]; replyTo?: string },
   ): Promise<{ subject: string }> {
     const { subject, html, text } = await this.templates.render(key, vars, opts);
     try {

@@ -80,6 +80,7 @@ function makeService(repoOverrides: Partial<EnrollmentRepository> = {}) {
       notifyEmailAfterCommit: vi.fn(),
     } as unknown as NotificationsService,
     { hasPendingRoleApplication: vi.fn().mockResolvedValue(false), hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false) } as never,
+    {} as never,
   );
 
   return { service, repo };

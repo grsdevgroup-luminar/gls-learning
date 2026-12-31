@@ -11,7 +11,7 @@ import { FormField } from '@/components/shared/form-field';
 import { CountryField } from '@/components/shared/country-field';
 import { Button } from '@/components/ui/button';
 import { CoursePreferencesModal } from '@/components/shared/course-preferences-modal';
-import { Globe2, Loader2, Mail, User } from 'lucide-react';
+import { Building2, FileBadge, Globe2, Loader2, Mail, User, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   AuthCard,
@@ -19,14 +19,15 @@ import {
   AuthError,
   AuthHeading,
   AuthInput,
-  PasswordInput,
+  OtpField,
   authButton,
   authControl,
   type FormError,
 } from '@/components/shared/auth-ui';
 import { toast } from 'sonner';
-import { registerSchema } from '@grslearning/shared';
-import { PasswordRequirements } from '@/components/shared/password-requirements';
+import { OrganizationSignupSchema, businessNumberLabel, registerSchema, type PartnerCustomField } from '@grslearning/shared';
+import { CustomFieldsEditor } from '@/components/shared/custom-fields-editor';
+import { authApi } from '@/lib/api/auth';
 
 function SignupForm() {
   const register = useRegister();
@@ -40,17 +41,48 @@ function SignupForm() {
   const emailLocked = !!params.get('email') && !!next?.startsWith('/join/');
   const [name, setName] = useState('');
   const [email, setEmail] = useState(params.get('email') ?? '');
-  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [country, setCountry] = useState<string>('');
   const [validationError, setValidationError] = useState<FormError>(null);
   const [preferenceOpen, setPreferenceOpen] = useState(false);
+  // Org signups apply for review; the org admin account is created on approval.
+  const [isOrg, setIsOrg] = useState(params.get('type') === 'organization');
+  const [orgName, setOrgName] = useState('');
+  const [seats, setSeats] = useState('');
+  const [businessNumber, setBusinessNumber] = useState('');
+  const [customFields, setCustomFields] = useState<PartnerCustomField[]>([]);
+  const [orgPending, setOrgPending] = useState(false);
+  const [orgSubmitted, setOrgSubmitted] = useState(false);
+
+  async function applyOrg() {
+    const result = OrganizationSignupSchema.safeParse({
+      orgName, name, email, code, country, seatCount: seats ? Number(seats) : undefined, businessNumber,
+      // Half-filled rows are dropped rather than blocking the form.
+      customFields: customFields.filter((f) => f.label.trim() && f.value.trim()),
+    });
+    if (!result.success) {
+      setValidationError({ message: result.error.issues[0]?.message ?? 'Enter valid details' });
+      return;
+    }
+    setValidationError(null);
+    setOrgPending(true);
+    try {
+      await authApi.registerOrganization(result.data);
+      setOrgSubmitted(true);
+    } catch (err) {
+      const message = err instanceof ApiError ? err.displayMessage : 'Could not submit application';
+      setValidationError({ title: 'Could not submit application', message });
+    } finally {
+      setOrgPending(false);
+    }
+  }
 
 
   async function create() {
     const result = registerSchema.safeParse({
       name,
       email,
-      password,
+      code,
       country,
     });
     if (!result.success) {
@@ -74,18 +106,61 @@ function SignupForm() {
     }
   }
 
+  if (orgSubmitted) {
+    return (
+      <AuthCard>
+        <AuthHeading icon={Building2} title="Application submitted">
+          We&apos;ll review {orgName.trim()} and email {email} once it&apos;s approved. You&apos;ll then sign in
+          with that email using a one-time code.
+        </AuthHeading>
+        <Button className={authButton} render={<Link href="/" />}>Back to home</Button>
+      </AuthCard>
+    );
+  }
+
   return (
     <>
     <AuthCard>
-      <AuthHeading title="Create your account">It&apos;s free to get started</AuthHeading>
+      <AuthHeading title={isOrg ? 'Register your organization' : 'Create your account'}>
+        {isOrg ? 'Train your team on GRS Learning. We review every organization before it goes live.' : <>It&apos;s free to get started</>}
+      </AuthHeading>
+      {!emailLocked && (
+        <div className="mb-6 grid grid-cols-2 gap-1 rounded-lg border p-1" role="radiogroup" aria-label="Account type">
+          {[{ org: false, label: 'Learner', Icon: User }, { org: true, label: 'Organization', Icon: Building2 }].map(({ org, label, Icon }) => (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={isOrg === org}
+              onClick={() => { setIsOrg(org); setValidationError(null); }}
+              className={cn('flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-colors', isOrg === org ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+            >
+              <Icon className="size-4" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void create();
+          void (isOrg ? applyOrg() : create());
         }}
       >
-        <Stagger className="space-y-5" gap={0.06}>
-          <FormField label="Full name" htmlFor="signup-name">
+        <Stagger key={isOrg ? 'org' : 'learner'} className="space-y-5" gap={0.06}>
+          {isOrg && (
+            <FormField label="Organization name" htmlFor="signup-org">
+              <AuthInput
+                icon={Building2}
+                id="signup-org"
+                placeholder="Acme Corp"
+                autoComplete="organization"
+                required
+                value={orgName}
+                onChange={(e) => { setOrgName(e.target.value); setValidationError(null); }}
+              />
+            </FormField>
+          )}
+          <FormField label={isOrg ? 'Your full name' : 'Full name'} htmlFor="signup-name">
             <AuthInput
               icon={User}
               id="signup-name"
@@ -135,31 +210,65 @@ function SignupForm() {
                 }}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Used for regional pricing. You can&apos;t change it later.
-            </p>
+            {!isOrg && (
+              <p className="text-xs text-muted-foreground">
+                Used for regional pricing. You can&apos;t change it later.
+              </p>
+            )}
           </FormField>
-          <FormField label="Password" htmlFor="signup-password">
-            <PasswordInput
-              id="signup-password"
-              placeholder="Create a password (min 8 chars)"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
+          {isOrg && country && (
+            // Own Stagger: fields mounted after the form's entrance would stay hidden.
+            <Stagger className="space-y-5" gap={0.06}>
+            <FormField label="How many learners?" htmlFor="signup-seats">
+              <AuthInput
+                icon={Users}
+                id="signup-seats"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={10000}
+                placeholder="25"
+                required
+                value={seats}
+                onChange={(e) => { setSeats(e.target.value); setValidationError(null); }}
+              />
+            </FormField>
+            <FormField label={businessNumberLabel(country)} htmlFor="signup-business-number">
+              <AuthInput
+                icon={FileBadge}
+                id="signup-business-number"
+                placeholder={country === 'AU' ? '51 824 753 556' : undefined}
+                required
+                value={businessNumber}
+                onChange={(e) => { setBusinessNumber(e.target.value); setValidationError(null); }}
+              />
+            </FormField>
+            <FormField label="Additional information" hint={<span className="whitespace-nowrap">optional · {customFields.length}/10</span>}>
+              <CustomFieldsEditor value={customFields} onChange={setCustomFields} />
+            </FormField>
+            </Stagger>
+          )}
+          <FormField label="Verify your email" htmlFor="signup-code">
+            <OtpField
+              id="signup-code"
+              intent={isOrg ? "organization" : "signup"}
+              email={email}
+              value={code}
+              onChange={(v) => {
+                setCode(v);
                 setValidationError(null);
               }}
+              onError={(message) => setValidationError({ title: 'Could not send code', message })}
             />
           </FormField>
-          {password && <PasswordRequirements value={password} />}
         </Stagger>
         <AuthError error={validationError} />
         <Magnetic strength={0.15} className="mt-7 flex w-full">
-          <Button type="submit" className={authButton} disabled={register.isPending}>
-            {register.isPending && <Loader2 className="animate-spin" />}
-            {register.isPending ? 'Creating…' : 'Create account'}
+          <Button type="submit" className={authButton} disabled={register.isPending || orgPending}>
+            {(register.isPending || orgPending) && <Loader2 className="animate-spin" />}
+            {isOrg
+              ? (orgPending ? 'Submitting…' : 'Submit application')
+              : (register.isPending ? 'Creating…' : 'Create account')}
           </Button>
         </Magnetic>
       </form>

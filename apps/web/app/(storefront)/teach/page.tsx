@@ -7,7 +7,7 @@ import { useInstructorProfile } from "@/lib/api/hooks";
 import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ArrowRight, Clock, GraduationCap } from "lucide-react";
+import { ArrowRight, Clock, GraduationCap, UserRound } from "lucide-react";
 import { TeachHero } from "./_components/teach-hero";
 import { TeachBenefits } from "./_components/teach-benefits";
 import { ApplyInstructorForm } from "./_components/apply-instructor-form";
@@ -43,7 +43,7 @@ export default function TeachPage() {
   // Only fetched for a signed-in, not-yet-approved user — a guest has no
   // application to check, and an approved instructor already has its own
   // branch above.
-  const { data: profile } = useInstructorProfile(!!user && !alreadyInstructor);
+  const { data: profile, isLoading: profileLoading } = useInstructorProfile(!!user && !alreadyInstructor);
 
   function body() {
     if (alreadyInstructor) {
@@ -70,9 +70,24 @@ export default function TeachPage() {
         />
       );
     }
-    // Signed in already (as a student, or reapplying after a rejection) —
-    // apply using the existing account instead of creating a new one.
-    if (user) return <ApplyInstructorForm isReapplication={profile?.status === "REJECTED"} rejectionReason={profile?.status === "REJECTED" ? profile.note : null} />;
+    // Signed in: only an applicant whose instructor application was rejected
+    // may reapply with this account. A learner account can't take on another
+    // role — the API refuses it too — so say so instead of showing the form.
+    if (user && profileLoading) return null;
+    if (user && profile?.status === "REJECTED") {
+      return <ApplyInstructorForm isReapplication rejectionReason={profile.note} />;
+    }
+    if (user) {
+      return (
+        <StatusCard
+          tile="var(--tint-violet)"
+          icon={UserRound}
+          title="This is a learner account"
+          body="A learner account can't apply to teach. To become an instructor, log out and apply with a different email."
+          action={<Button render={<Link href="/dashboard" />} variant="outline">Go to my learning</Button>}
+        />
+      );
+    }
     // Logged out: the dedicated instructor journey — account + application
     // in one step, no detour through student signup.
     return <InstructorSignupForm />;

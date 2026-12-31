@@ -95,15 +95,13 @@ export function renderEmailLayout({
 </html>`;
 }
 
-/** Structural credential box for `org_admin_credentials` — never admin-editable,
- *  since it must always reflect the real generated account. */
-export function credentialsBoxHtml(email: string, tempPassword: string): string {
+/** Structural one-time-code box for `login_code` — never admin-editable, so a
+ *  customised template can never drop the code itself. */
+export function otpCodeBoxHtml(code: string): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f5ff;border:1px solid #e4dcfb;border-radius:12px;margin:24px 0 8px">
-    <tr><td style="padding:20px 24px">
-      <p style="margin:0 0 6px;color:#7a6fa0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Email</p>
-      <p style="margin:0 0 18px;color:#1a1625;font-size:15px;font-weight:600">${escapeHtml(email)}</p>
-      <p style="margin:0 0 6px;color:#7a6fa0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Temporary password</p>
-      <p style="margin:0;color:#1a1625;font-size:17px;font-weight:700;letter-spacing:0.04em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${escapeHtml(tempPassword)}</p>
+    <tr><td align="center" style="padding:20px 24px">
+      <p style="margin:0 0 8px;color:#7a6fa0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Your code</p>
+      <p style="margin:0;color:#1a1625;font-size:30px;font-weight:700;letter-spacing:0.3em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${escapeHtml(code)}</p>
     </td></tr>
   </table>`;
 }

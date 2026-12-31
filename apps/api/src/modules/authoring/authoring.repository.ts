@@ -183,8 +183,8 @@ export class AuthoringRepository {
     });
   }
 
-  createCourse(data: Prisma.CourseCreateInput) {
-    return this.prisma.course.create({ data });
+  createCourse(data: Prisma.CourseCreateInput, tx?: Db) {
+    return (tx ?? this.prisma).course.create({ data });
   }
 
   updateCourse(id: string, data: Prisma.CourseUpdateInput) {
@@ -200,7 +200,7 @@ export class AuthoringRepository {
     const [orders, enrollments, certificates, reviews, comments, coupons, orgAssignments, partnerAssignments, campaigns, revisions] = await Promise.all([
       db.orderItem.count({ where: { courseId } }),
       db.enrollment.count({ where: { courseId } }),
-      db.certificate.count({ where: { enrollment: { courseId } } }),
+      db.certificate.count({ where: { OR: [{ enrollment: { courseId } }, { courseId }] } }),
       db.review.count({ where: { courseId } }),
       db.comment.count({ where: { courseId } }),
       db.coupon.count({ where: { courseId } }),

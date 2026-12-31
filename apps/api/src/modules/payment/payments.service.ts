@@ -12,10 +12,12 @@ import { OrdersService } from "../commerce/orders.service";
 import { PaymentGatewayFactory } from "./factory/payment-gateway.factory";
 import type {
   PaidAmount,
+  PaymentReversal,
   PendingPaymentResolution,
   WebhookInput,
 } from "./interfaces/payment-gateway.interface";
 import { PaymentsRepository } from "./payments.repository";
+import type { PaymentUrls } from "./interfaces/payment-gateway.interface";
 import type { OrderRow } from "./types";
 
 @Injectable()
@@ -46,9 +48,12 @@ export class PaymentsService {
     return `${this.webOrigin}/cart?canceled=${orderId}`;
   }
 
+  /** `urls` overrides the course return pages (org billing builds its own,
+   *  server-side from WEB_ORIGIN — never from client input). */
   async startPayment(
     order: OrderRow,
     gateway: PaymentGatewayName,
+    urls?: PaymentUrls,
   ): Promise<CheckoutSessionDto> {
     const impl = this.factory.getGateway(gateway.toLowerCase());
 
@@ -75,7 +80,7 @@ export class PaymentsService {
       };
     }
 
-    const { redirectUrl, providerRef } = await impl.startPayment(order, {
+    const { redirectUrl, providerRef } = await impl.startPayment(order, urls ?? {
       successUrl: this.successUrl(order.id),
       cancelUrl: this.cancelUrl(order.id),
     });
@@ -211,9 +216,55 @@ export class PaymentsService {
         await this.orders.fulfill(order.id, result.providerPaymentId);
     }
 
+    if (!result.orderId && result.reversal) await this.handleReversal(gateway, result.reversal);
+
     // Only after handling succeeded: a throw above leaves the event
     // unprocessed so the provider's retry runs it again.
     await this.repo.markWebhookProcessed(provider, result.eventId);
+  }
+
+  /**
+   * A refund or dispute reported by the provider, including ones made in its
+   * own dashboard. Only a certain, full return of the money takes plan time
+   * back; anything else goes to an admin. An order our admin panel already
+   * refunded is no longer PAID, so its echo is ignored here.
+   */
+  private async handleReversal(gateway: PaymentGatewayName, r: PaymentReversal): Promise<void> {
+    if (!r.paymentIds.length) {
+      this.logger.warn(`${gateway} ${r.kind} without a payment id — ignored`);
+      return;
+    }
+    const order = await this.repo.findOrderByPaymentIds(gateway, r.paymentIds);
+    if (!order) {
+      this.logger.warn(`${gateway} ${r.kind} for unknown payment ${r.paymentIds.join(", ")}`);
+      return;
+    }
+    // Course refunds split money across items and store credit, so they are
+    // only ever made from the admin panel.
+    if (order.purpose !== "ORG_SUBSCRIPTION") {
+      this.logger.warn(`${gateway} ${r.kind} on course order ${order.id} — not applied automatically`);
+      return;
+    }
+    if (order.status !== "PAID") return;
+
+    if (r.kind === "DISPUTE_OPENED")
+      return this.orders.flagSubscriptionForReview(order, `the customer opened a dispute at ${gateway}. Respond to it there; if it is lost, the plan time is taken back automatically.`);
+    if (r.kind === "DISPUTE_UNCLEAR")
+      return this.orders.flagSubscriptionForReview(order, `a dispute closed at ${gateway}, but its result wasn't clear. Check it there and refund or change the plan if needed.`);
+
+    const full =
+      r.amountCents !== null &&
+      r.currency.toUpperCase() === order.currency.toUpperCase() &&
+      r.amountCents >= order.totalCents;
+    if (!full) {
+      const amount = r.amountCents === null ? "an unknown amount" : `${r.currency.toUpperCase()} ${(r.amountCents / 100).toFixed(2)}`;
+      return this.orders.flagSubscriptionForReview(order, `${amount} was returned to the customer at ${gateway}, not the full payment. Adjust the paid-until date if needed.`);
+    }
+    await this.orders.reverseSubscription(order, {
+      actorUserId: null,
+      reason: `${r.kind} reported by ${gateway}`,
+      how: r.kind === "REFUND" ? "refunded" : "reversed after a payment dispute",
+    });
   }
 
   async devSimulate(userId: string, orderId: string) {

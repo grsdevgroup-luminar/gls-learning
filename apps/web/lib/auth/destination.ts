@@ -1,7 +1,6 @@
 import type { AuthUserDto } from "@grslearning/shared";
 
-/** Where to send a user right after they authenticate (fresh login, or
- *  finishing a forced password change). Role portals take priority over a
+/** Where to send a user right after they authenticate. Role portals take priority over a
  *  stale/previous return path — otherwise e.g. an admin could land in
  *  /dashboard instead of /admin. */
 export function destinationFor(me: AuthUserDto, next?: string | null): string {

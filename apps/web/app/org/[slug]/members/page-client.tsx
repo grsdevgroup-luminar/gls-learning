@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { OrgMemberDto } from "@grslearning/shared";
 import { orgApi } from "@/lib/api/endpoints";
+import { useSession } from "@/lib/api/session";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { initials, relativeDate } from "@/lib/format";
 import { ReasonConfirmDialog } from "@/components/shared/reason-confirm-dialog";
@@ -12,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -24,6 +28,13 @@ import { UserPlus, Trash2, Search, Users, MailPlus, X, Eye, Loader2 } from "luci
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
 
+const STAFF_TITLES = ["Manager", "Admin", "Coordinator"];
+/** Lets the owner type a role that isn't in the list. */
+const OTHER_TITLE = "Other";
+
+const roleLabel = (m: Pick<OrgMemberDto, "role" | "title">) =>
+  m.role === "ADMIN" ? "super admin" : m.title ?? m.role.toLowerCase();
+
 export default function OrgMembers() {
   const params = useParams<{ slug: string }>();
   const qc = useQueryClient();
@@ -31,6 +42,11 @@ export default function OrgMembers() {
   const q = useDebouncedSearch(qInput);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
+  // Team mode invites a STAFF user labelled with `staffTitle`.
+  const [teamMode, setTeamMode] = useState(false);
+  const [staffTitle, setStaffTitle] = useState("");
+  const [customTitle, setCustomTitle] = useState(false);
+  const { user } = useSession();
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   const { data: org } = useQuery({
@@ -59,10 +75,12 @@ export default function OrgMembers() {
   };
 
   const inviteMutation = useMutation({
-    mutationFn: () => orgApi.invite(org!.id, email.trim()),
+    mutationFn: () => orgApi.invite(org!.id, email.trim(), teamMode ? staffTitle.trim() : undefined),
     onSuccess: () => {
       toast.success(`Invited ${email}`, { description: "They'll get access when they claim the invite." });
       setEmail("");
+      setStaffTitle("");
+      setCustomTitle(false);
       setInviteOpen(false);
       refresh();
     },
@@ -89,6 +107,14 @@ export default function OrgMembers() {
   });
 
   if (!org) return null;
+  // Team (STAFF) users get a read-only view; only the owner manages people.
+  const staff = org.members.some((m) => m.userId === user?.id && m.role === "STAFF");
+  const teamCount =
+    org.members.filter((m) => m.role === "STAFF").length +
+    (invitations ?? []).filter((i) => i.role === "STAFF").length;
+  const teamFull = teamCount >= org.staffLimit;
+
+  const pausedCount = org.members.filter((m) => m.seatPaused).length;
 
   const filtered = org.members.filter(
     (m) => !q || `${m.name} ${m.email}`.toLowerCase().includes(q.toLowerCase()),
@@ -100,10 +126,10 @@ export default function OrgMembers() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Members</h1>
           <p className="text-muted-foreground">
-            {org.usedSeats} of {org.seatCount} seats used.
+            {org.usedSeats} of {org.seatCount} seats used · {teamCount} of {org.staffLimit} team users.
           </p>
         </div>
-        <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        {!staff && <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
           <DialogTrigger render={<Button />}>
             <UserPlus /> Invite member
           </DialogTrigger>
@@ -112,6 +138,47 @@ export default function OrgMembers() {
               <DialogTitle>Invite a member</DialogTitle>
             </DialogHeader>
             <div className="mt-2 space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant={teamMode ? "outline" : "default"} onClick={() => setTeamMode(false)}>Learner</Button>
+                <Button variant={teamMode ? "default" : "outline"} onClick={() => setTeamMode(true)} disabled={teamFull}>
+                  Team user
+                </Button>
+              </div>
+              {teamMode && (
+                <div className="flex flex-col gap-2.5">
+                  <Label htmlFor="org-staff-title">Role name</Label>
+                  <Select
+                    value={customTitle ? OTHER_TITLE : staffTitle || null}
+                    onValueChange={(value) => {
+                      setCustomTitle(value === OTHER_TITLE);
+                      setStaffTitle(value && value !== OTHER_TITLE ? value : "");
+                    }}
+                  >
+                    <SelectTrigger id="org-staff-title" className="w-full">
+                      <SelectValue placeholder="Choose a role" />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {STAFF_TITLES.map((title) => (
+                        <SelectItem key={title} value={title}>{title}</SelectItem>
+                      ))}
+                      <SelectItem value={OTHER_TITLE}>{OTHER_TITLE}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {customTitle && (
+                    <Input
+                      autoFocus
+                      aria-label="Custom role name"
+                      maxLength={40}
+                      placeholder="Type the role name"
+                      value={staffTitle}
+                      onChange={(e) => setStaffTitle(e.target.value)}
+                    />
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Team users can view the portal but can&apos;t invite, edit or remove people.
+                  </p>
+                </div>
+              )}
               <div className="flex flex-col gap-2.5">
                 <Label htmlFor="org-member-invite-email">Email address</Label>
                 <Input
@@ -126,7 +193,7 @@ export default function OrgMembers() {
                 <Button variant="outline" onClick={() => setInviteOpen(false)}>Cancel</Button>
                 <Button
                   onClick={() => inviteMutation.mutate()}
-                  disabled={!email.trim() || inviteMutation.isPending}
+                  disabled={!email.trim() || (teamMode && (!staffTitle.trim() || teamFull)) || inviteMutation.isPending}
                 >
                   {inviteMutation.isPending && <Loader2 className="animate-spin" />}
                   {inviteMutation.isPending ? "Sending…" : "Send invite"}
@@ -134,7 +201,7 @@ export default function OrgMembers() {
               </div>
             </div>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
 
       <div className="flex gap-3">
@@ -143,6 +210,28 @@ export default function OrgMembers() {
           <Input value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Search members…" className="search-input border-input bg-background pl-9 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 dark:bg-input/30" />
         </div>
       </div>
+
+      {pausedCount > 0 && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-medium">
+            {pausedCount} {pausedCount === 1 ? "learner is" : "learners are"} paused
+          </p>
+          <p className="mt-0.5 text-muted-foreground">
+            Your plan includes {org.seatCount} seats, so learners who joined after the first {org.seatCount} can&apos;t open
+            your courses right now. Their progress and certificates are kept.{" "}
+            {staff ? (
+              "Ask your organization owner to upgrade to restore their access."
+            ) : (
+              <>
+                <Link href={`/org/${params.slug}/billing`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  Upgrade your plan
+                </Link>{" "}
+                to restore their access automatically.
+              </>
+            )}
+          </p>
+        </div>
+      )}
 
       {(invitations ?? []).length > 0 && (
         <Card>
@@ -153,10 +242,10 @@ export default function OrgMembers() {
                 <div className="min-w-0 flex-1 break-words">
                   <span className="font-medium">{inv.email}</span>{" "}
                   <span className="text-xs text-muted-foreground">
-                    · pending {inv.role.toLowerCase()} invite
+                    · pending {inv.title ?? inv.role.toLowerCase()} invite
                   </span>
                 </div>
-                <Button
+                {!staff && <Button
                   variant="ghost"
                   size="icon-sm"
                   className="shrink-0 text-muted-foreground hover:text-destructive"
@@ -164,7 +253,7 @@ export default function OrgMembers() {
                   aria-label="Cancel invitation"
                 >
                   <X className="h-4 w-4" />
-                </Button>
+                </Button>}
               </div>
             ))}
           </CardContent>
@@ -192,13 +281,18 @@ export default function OrgMembers() {
                       <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{m.email}</div>
                       <div className="mt-1.5 flex items-center gap-2">
                         <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
-                          {m.role.toLowerCase()}
+                          {roleLabel(m)}
                         </Badge>
+                        {m.seatPaused && (
+                          <Badge variant="outline" className="border-warning/40 text-warning" title="Beyond your plan's seats: course access is paused">
+                            Paused
+                          </Badge>
+                        )}
                         <span className="text-xs text-muted-foreground">{relativeDate(m.joinedAt)}</span>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      {m.userId && m.role !== "ADMIN" && (
+                      {m.userId && m.role === "MEMBER" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -209,7 +303,7 @@ export default function OrgMembers() {
                           <Eye className="h-4 w-4" />
                         </Button>
                       )}
-                      {m.role !== "ADMIN" && (
+                      {!staff && m.role !== "ADMIN" && (
                         <ReasonConfirmDialog
                           trigger={
                             <Button
@@ -263,16 +357,23 @@ export default function OrgMembers() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
-                            {m.role.toLowerCase()}
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className={m.role === "ADMIN" ? "text-primary" : "text-muted-foreground"}>
+                              {roleLabel(m)}
+                            </Badge>
+                            {m.seatPaused && (
+                              <Badge variant="outline" className="border-warning/40 text-warning" title="Beyond your plan's seats: course access is paused">
+                                Paused
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {relativeDate(m.joinedAt)}
                         </TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-1">
-                            {m.userId && m.role !== "ADMIN" && (
+                            {m.userId && m.role === "MEMBER" && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -283,7 +384,7 @@ export default function OrgMembers() {
                                 <Eye className="h-4 w-4" />
                               </Button>
                             )}
-                            {m.role !== "ADMIN" && (
+                            {!staff && m.role !== "ADMIN" && (
                               <ReasonConfirmDialog
                                 trigger={
                                   <Button

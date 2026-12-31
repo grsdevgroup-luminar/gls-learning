@@ -16,5 +16,7 @@ export interface MailJobData {
   /** Where replies go, when not the configured default (contact messages). */
   replyTo?: string;
   protectedHtml?: string;
+  /** Plain-text twin of `protectedHtml` for the text/plain alternative. */
+  protectedText?: string;
   attachments?: MailAttachment[];
 }

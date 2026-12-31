@@ -38,8 +38,9 @@ import { MediaService } from "../media/media.service";
 import { CategoriesService } from "../categories/categories.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { randomUUID } from "node:crypto";
-import { isOrgAccessLocked } from "@grslearning/shared";
+import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked } from "@grslearning/shared";
 import { courseSeconds, orgCourseUsage } from "../organizations/org-course-usage";
+import { lockOrg } from "../billing/org-plan";
 
 type CourseAccess = Awaited<ReturnType<AuthoringRepository["findCourseInstructor"]>>;
 // `instructorId` is selected by findCourseInstructor and is present at
@@ -143,7 +144,10 @@ export class AuthoringService {
   }
 
   /** Org courses share one minutes budget. A revision is counted in place of
-   *  its live original. `extraSeconds` is a lesson change not yet saved. */
+   *  its live original. `extraSeconds` is a lesson change not yet saved; with
+   *  none (a status change) the course's own added minutes are what's checked.
+   *  Only changes that ADD minutes are refused, so an org over its limit
+   *  (e.g. after moving to a smaller plan) can still fix or shorten courses. */
   private async assertOrgMinutes(user: RequestUser, courseId: string, extraSeconds = 0) {
     if (user.role !== "ORG_ADMIN") return;
     const org = await this.authoringOrg(user);
@@ -152,13 +156,34 @@ export class AuthoringService {
       select: { revisionOfId: true },
     });
     let seconds = (await orgCourseUsage(this.prisma, [org.id])).get(org.id)!.seconds + extraSeconds;
-    if (course?.revisionOfId)
-      seconds +=
+    let added = extraSeconds;
+    if (course?.revisionOfId) {
+      const delta =
         (await courseSeconds(this.prisma, courseId)) -
         (await courseSeconds(this.prisma, course.revisionOfId));
-    if (seconds > org.courseMinutesLimit * 60)
+      seconds += delta;
+      if (!extraSeconds) added = delta;
+    } else if (!extraSeconds) {
+      added = await courseSeconds(this.prisma, courseId);
+    }
+    if (added > 0 && seconds > org.courseMinutesLimit * 60)
       throw new BadRequestException(
-        `This exceeds your organization's course minutes limit (${Math.ceil(seconds / 60)} of ${org.courseMinutesLimit} minutes). Contact GRS Learning to raise it.`,
+        `This exceeds your plan's video minutes (${Math.ceil(seconds / 60)} of ${org.courseMinutesLimit} minutes). Shorten your courses or upgrade your plan.`,
+      );
+  }
+
+  /** Org courses go live only with fully processed videos: until Bunny
+   *  reports a video's real length, the minutes limit can't be checked. */
+  private async assertOrgVideosReady(user: RequestUser, lessons: { cfVideoUid: string | null }[]) {
+    if (user.role !== "ORG_ADMIN") return;
+    const uids = lessons.map((l) => l.cfVideoUid).filter((uid): uid is string => !!uid);
+    if (!uids.length) return;
+    const pending = await this.prisma.upload.count({
+      where: { cloudflareUid: { in: uids }, status: { not: "READY" } },
+    });
+    if (pending)
+      throw new BadRequestException(
+        `${pending} video${pending === 1 ? " is" : "s are"} still processing — submit once ${pending === 1 ? "it's" : "they're"} ready.`,
       );
   }
 
@@ -889,20 +914,25 @@ export class AuthoringService {
     }
   }
   async create(user: RequestUser, input: CreateCourseInput) {
-    let ownerOrgId: string | undefined;
-    if (user.role === "ORG_ADMIN") {
-      const org = await this.authoringOrg(user);
-      const { courses } = (await orgCourseUsage(this.prisma, [org.id])).get(org.id)!;
-      if (courses >= org.courseLimit)
-        throw new BadRequestException(
-          `Your organization has reached its course limit (${org.courseLimit}). Contact GRS Learning to raise it.`,
-        );
-      ownerOrgId = org.id;
-    }
+    const org = user.role === "ORG_ADMIN" ? await this.authoringOrg(user) : null;
+    // Suspended (grace period): existing courses can be edited, no new ones.
+    if (org?.status === "SUSPENDED") throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
+    const ownerOrgId = org?.id;
     await this.assertUniqueCourseTitle(user.id, input.title);
     const category = await this.categories.ensureForAuthor(input.category, user);
     const slug = await this.uniqueSlug(input.slug ?? slugify(input.title));
-    const course = await this.repo.createCourse({
+    const course = await this.prisma.$transaction(async (tx) => {
+      if (org) {
+        // Count under the org row lock so two parallel creates can't both
+        // take the last course slot.
+        await lockOrg(tx, org.id);
+        const { courses } = (await orgCourseUsage(tx, [org.id])).get(org.id)!;
+        if (courses >= org.courseLimit)
+          throw new BadRequestException(
+            `Your organization has reached its plan's course limit (${org.courseLimit}). Upgrade your plan to add more.`,
+          );
+      }
+      return this.repo.createCourse({
       courseNumber: `CRS-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
       slug,
       title: input.title,
@@ -924,6 +954,7 @@ export class AuthoringService {
       // Organization courses are private to their organization, always.
       ...(ownerOrgId ? { ownerOrg: { connect: { id: ownerOrgId } }, visibility: "PRIVATE" as const } : {}),
       status: "DRAFT",
+    }, tx);
     });
     return this.detail(course.id);
   }
@@ -1094,6 +1125,7 @@ export class AuthoringService {
       const lessons = await this.repo.findLessonsForPublishValidation(id);
       if (lessons.length === 0)
         throw new BadRequestException("Add at least one lesson before submitting this course");
+      await this.assertOrgVideosReady(user, lessons);
 
       const incomplete = lessons.filter((lesson) => {
         const hasResource = parseLessonResources(lesson.resources).length > 0;
@@ -1222,7 +1254,7 @@ export class AuthoringService {
         `"${courseTitle}" has ${impact.orders} order item${impact.orders === 1 ? "" : "s"}. Ask an admin to archive it and keep its order history.`,
       );
     if (Object.values(impact).some((count) => count > 0))
-      throw new BadRequestException(`"${courseTitle}" has reviews or assignments. Ask an admin to archive it instead.`);
+      throw new BadRequestException(`"${courseTitle}" has certificates, reviews or assignments. Ask an admin to archive it instead.`);
   }
 
   async requestDeletion(
@@ -1390,8 +1422,20 @@ export class AuthoringService {
 
   async myCourses(user: RequestUser) {
     const rows = await this.repo.findManyCoursesByInstructor(user.id);
+    // Organization courses beyond the plan's course limit (counted in creation
+    // order, like EnrollmentRepository.isCourseOnHold) are on hold for learners.
+    const held = new Set<string>();
+    for (const orgId of new Set(rows.map((r) => r.ownerOrgId).filter((id): id is string => !!id))) {
+      const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { courseLimit: true } });
+      const ordered = await this.prisma.course.findMany({
+        where: { ownerOrgId: orgId, revisionOfId: null },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      ordered.slice(org?.courseLimit ?? ordered.length).forEach((c) => held.add(c.id));
+    }
     // Owners also get their own revenue figure (not part of the public summary).
-    return rows.map((r) => ({ ...toCourseSummary(r), revenueCents: r.revenueCents }));
+    return rows.map((r) => ({ ...toCourseSummary(r), revenueCents: r.revenueCents, onHold: held.has(r.id) }));
   }
 
   // ── sections ───────────────────────────────────────────────────────────
@@ -1442,7 +1486,9 @@ export class AuthoringService {
   async addLesson(user: RequestUser, sectionId: string, input: LessonInput) {
     const courseId = await this.courseIdOfSection(sectionId);
     const course = await this.assertCourseWritable(courseId, user);
-    if (input.durationSec > 0) await this.assertOrgMinutes(user, courseId, input.durationSec);
+    // Only video lessons count toward the plan's course video minutes.
+    if (input.type === "VIDEO" && input.durationSec > 0)
+      await this.assertOrgMinutes(user, courseId, input.durationSec);
     if (input.cfVideoUid) {
       await this.media.assertAttachableUpload({
         uid: input.cfVideoUid,
@@ -1484,8 +1530,12 @@ export class AuthoringService {
     const priorUid = priorVideo?.cfVideoUid ?? null;
 
     if (user.role === "ORG_ADMIN" && input.durationSec !== undefined) {
-      const prior = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { durationSec: true } });
-      const delta = input.durationSec - (prior?.durationSec ?? 0);
+      const prior = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { durationSec: true, type: true } });
+      // Only video lessons count toward the plan's course video minutes.
+      const videoSeconds = (type: string | undefined, sec: number) => (type === "VIDEO" ? sec : 0);
+      const delta =
+        videoSeconds(input.type ?? prior?.type, input.durationSec) -
+        videoSeconds(prior?.type, prior?.durationSec ?? 0);
       if (delta > 0) await this.assertOrgMinutes(user, courseId, delta);
     }
 

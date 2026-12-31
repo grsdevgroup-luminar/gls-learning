@@ -1,3 +1,4 @@
+import { OrgApplicationLinks } from "./org-application-links";
 import {
   BadRequestException,
   ConflictException,
@@ -7,18 +8,22 @@ import {
   NotFoundException,
   forwardRef,
 } from "@nestjs/common";
-import { randomBytes, randomUUID } from "node:crypto";
-import * as argon2 from "argon2";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { isOrgAccessLocked } from "@grslearning/shared";
+import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
+import { findFreePlan, lockOrg, planLimitsData } from "../billing/org-plan";
 import type {
   AdminMembershipEntryDto,
   AssignOrgCourseInput,
   CreateOrganizationInput,
   CreateOrganizationResultDto,
   InviteOrgMemberInput,
+  MyOrganizationDto,
   OrganizationDto,
+  OrganizationApplicationDto,
+  OrganizationApplicationStatusDto,
   UpdateOrganizationInput,
+  CustomPlanRequestDetailsDto,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -36,20 +41,9 @@ import { STORAGE_DRIVER } from "../storage/storage.constants";
 import type { StorageDriver } from "../storage/storage.driver";
 import {
   OrganizationsRepository,
+  type MyOrgRow,
   type OrgRow,
 } from "./organizations.repository";
-
-const TEMP_PASSWORD_CHARS =
-  "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
-
-function generateTempPassword(length = 14): string {
-  const bytes = randomBytes(length);
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += TEMP_PASSWORD_CHARS[bytes[i] % TEMP_PASSWORD_CHARS.length];
-  }
-  return `${out}Aa1!`;
-}
 
 function slugify(s: string): string {
   return s
@@ -71,9 +65,16 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     @Inject(STORAGE_DRIVER) private readonly storage: StorageDriver,
     private readonly courses: CoursesService,
+    private readonly applicationLinks: OrgApplicationLinks,
   ) {}
 
   private toDto(o: OrgRow): OrganizationDto {
+    // Learners keep their seat in joining order; anyone past the plan's seat
+    // count is paused (same rule as EnrollmentRepository.findSeatPausedOrgIds).
+    let learnerIndex = 0;
+    const seatPaused = new Map(
+      o.members.map((m) => [m.id, m.role === "MEMBER" && learnerIndex++ >= o.seatCount]),
+    );
     return {
       id: o.id,
       slug: o.slug,
@@ -99,13 +100,37 @@ export class OrganizationsService {
         name: m.name,
         email: m.email,
         role: m.role,
+        title: m.title,
         joinedAt: m.joinedAt.toISOString(),
+        seatPaused: seatPaused.get(m.id) ?? false,
       })),
       assignedCourseCount: o._count.courseAssignments,
       courseUploadEnabled: o.courseUploadEnabled,
       courseLimit: o.courseLimit,
       courseMinutesLimit: o.courseMinutesLimit,
-      customCertificatesEnabled: o.customCertificatesEnabled,
+      staffLimit: o.staffLimit,
+      storageGbLimit: o.storageGbLimit,
+      streamingGbMonthly: o.streamingGbMonthly,
+      uploadMinutesMonthly: o.uploadMinutesMonthly,
+      planId: o.planId,
+      planName: o.plan.name,
+      planIsFree: o.plan.isFree,
+      planPeriodEnd: o.planPeriodEnd?.toISOString() ?? null,
+      requestedSeats: o.requestedSeats,
+      customPlanRequestedAt: o.customPlanRequestedAt?.toISOString() ?? null,
+      customPlanRequestNote: o.customPlanRequestNote,
+      customPlanRequestDetails: (o.customPlanRequestDetails as CustomPlanRequestDetailsDto | null) ?? null,
+    };
+  }
+
+  /** For any member, learners included — never the full toDto. */
+  private toMyDto(o: MyOrgRow): MyOrganizationDto {
+    return {
+      id: o.id,
+      slug: o.slug,
+      name: o.name,
+      accessLocked: isOrgAccessLocked(o),
+      assignedCourseCount: o._count.courseAssignments,
     };
   }
 
@@ -158,11 +183,12 @@ export class OrganizationsService {
 
   /** Platform ADMIN can manage any org; an org's own ADMIN member can manage
    *  it — unless the org's access is currently locked by suspension, which
-   *  even its own admin cannot lift (only the platform can reactivate). */
-  private async assertOrgAdmin(user: RequestUser, idOrSlug: string): Promise<string> {
+   *  even its own admin cannot lift (only the platform can reactivate).
+   *  `allowStaff` opens read-only endpoints to the org's STAFF users. */
+  private async assertOrgAdmin(user: RequestUser, idOrSlug: string, allowStaff = false): Promise<string> {
     const org = await this.getRow(idOrSlug);
     if (user.role === "ADMIN") return org.id;
-    const member = await this.repo.findAdminMembership(org.id, user.id);
+    const member = await this.repo.findAdminMembership(org.id, user.id, allowStaff);
     if (!member) throw new ForbiddenException("Not an admin of this organization");
     if (isOrgAccessLocked(org))
       throw new ForbiddenException("This organization's access is currently suspended");
@@ -188,12 +214,12 @@ export class OrganizationsService {
 
   // ── platform admin ───────────────────────────────────────────────────────
   /**
-   * Creates the org and provisions its admin account directly — a temp
-   * password + a "your organization is ready" email, not the self-service
-   * invite/claim flow ordinary members use. The slug is generated from the
+   * Creates the org and provisions its admin account directly — a "your
+   * organization is ready" email (they sign in with an emailed one-time code),
+   * not the self-service invite/claim flow ordinary members use. The slug is generated from the
    * name; admins never type one.
    */
-  async create(input: CreateOrganizationInput): Promise<CreateOrganizationResultDto> {
+  async create(input: CreateOrganizationInput, reviewerId?: string): Promise<CreateOrganizationResultDto> {
     const adminEmail = input.adminEmail.toLowerCase();
     if (await this.repo.findUserByEmail(adminEmail))
       throw new BadRequestException(
@@ -201,48 +227,109 @@ export class OrganizationsService {
       );
 
     const slug = await this.uniqueSlug(input.name);
-    const tempPassword = generateTempPassword();
-    const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
     const adminName = input.adminName?.trim() || adminEmail.split("@")[0];
 
     const org = await this.prisma.$transaction(async (tx) => {
+      let requestedSeats: number | null = null;
+      if (input.applicationId) {
+        const { count } = await this.repo.reviewOrganizationApplication(input.applicationId, "APPROVED", reviewerId ?? null, null, tx);
+        if (!count) throw new ConflictException("This application was already reviewed");
+        // Keep the seat count the applicant asked for: it drives the upgrade prompt.
+        const application = await tx.organizationApplication.findUnique({
+          where: { id: input.applicationId },
+          select: { seatCount: true },
+        });
+        requestedSeats = application?.seatCount ?? null;
+      }
+      // Every new org starts on the Free plan (limits copied from it).
+      const free = await findFreePlan(tx);
       const created = await this.repo.createOrganizationWithAdmin(
         {
           name: input.name,
           slug,
           domain: input.domain,
           adminEmail,
-          seatCount: input.seatCount,
           status: "TRIAL",
+          ...planLimitsData(free),
+          plan: { connect: { id: free.id } },
+          planChangedAt: new Date(),
+          requestedSeats,
         },
-        { email: adminEmail, name: adminName, passwordHash },
+        { email: adminEmail, name: adminName },
         tx,
       );
       await this.notifyOrgAdmins(created.id, {
         event: "ORG_INVITE_RECEIVED",
         title: "Welcome to GRS Learning",
-        body: `${created.name} has invited you to manage its learning account. Your organization is ready.`,
+        body: `${created.name} is ready on GRS Learning and you're its admin. Invite your team and assign courses to get started.`,
         href: `/org/${created.slug}`,
-        skipEmail: true, // the credentials email below already welcomes the new admin
+        skipEmail: true, // the welcome email below already greets the new admin
       }, tx);
       return created;
     });
 
-    let credentialsEmailSent = true;
+    let welcomeEmailSent = true;
     try {
-      await this.email.sendOrgAdminCredentials(adminEmail, adminName, org.name, tempPassword);
+      await this.email.sendOrgAdminWelcome(adminEmail, adminName, org.name);
     } catch {
-      credentialsEmailSent = false;
+      welcomeEmailSent = false;
     }
 
-    return { ...this.toDto(org), tempPassword, credentialsEmailSent };
+    return { ...this.toDto(org), welcomeEmailSent };
+  }
+
+  /** Public, read-only: the applicant's own status page. A wrong key and an
+   *  unknown id give the same 404 so links can't be probed. */
+  async applicationStatus(id: string, key: unknown): Promise<OrganizationApplicationStatusDto> {
+    if (!this.applicationLinks.verify(id, key)) throw new NotFoundException("Application not found");
+    const app = await this.repo.findOrganizationApplication(id);
+    if (!app) throw new NotFoundException("Application not found");
+    return {
+      orgName: app.orgName,
+      name: app.name,
+      email: app.email,
+      country: app.country,
+      seatCount: app.seatCount,
+      businessNumber: app.businessNumber,
+      customFields: parsePartnerCustomFields(app.customFields),
+      appliedAt: app.appliedAt.toISOString(),
+      status: app.status,
+      reviewedAt: app.reviewedAt?.toISOString() ?? null,
+      note: app.status === "REJECTED" ? app.note : null,
+    };
+  }
+
+  async listApplications(): Promise<OrganizationApplicationDto[]> {
+    const rows = await this.repo.findPendingOrganizationApplications();
+    return rows.map((r) => ({ ...r, customFields: parsePartnerCustomFields(r.customFields), appliedAt: r.appliedAt.toISOString() }));
+  }
+
+  async rejectApplication(id: string, note: string, reviewerId: string): Promise<{ ok: true }> {
+    const app = await this.repo.findOrganizationApplication(id);
+    if (!app) throw new NotFoundException("Application not found");
+    const { count } = await this.repo.reviewOrganizationApplication(id, "REJECTED", reviewerId, note);
+    if (!count) throw new ConflictException("This application was already reviewed");
+    // No account exists yet, so email is the only channel.
+    this.email
+      .sendNotificationEmail(
+        "ORG_APPLICATION_REJECTED", app.email, app.name,
+        "Organization application update",
+        `Your application for ${app.orgName} was not approved. Reason: ${note}`,
+        this.applicationLinks.statusPath(app.id),
+      )
+      .catch(() => {});
+    return { ok: true };
   }
 
   /** Refuses when deletion would take learner-facing data with it (authored
    *  courses, branded certificates) — suspend those orgs instead. */
   async remove(idOrSlug: string): Promise<{ ok: true }> {
     const org = await this.getRow(idOrSlug);
-    const [courses, certificates] = await this.repo.countDeletionBlockers(org.id);
+    const [courses, certificates, subscriptionOrders] = await this.repo.countDeletionBlockers(org.id);
+    if (subscriptionOrders)
+      throw new ConflictException(
+        `${org.name} has subscription payments on record — suspend the organization instead of deleting it`,
+      );
     if (courses)
       throw new ConflictException(
         `${org.name} owns ${courses} course${courses === 1 ? "" : "s"} — suspend the organization instead of deleting it`,
@@ -284,18 +371,22 @@ export class OrganizationsService {
     // Let the authenticated organization admin read the lock state so the
     // portal can render a suspension screen. Every operational org endpoint
     // still goes through assertOrgAdmin and remains blocked while locked.
+    const dto = this.toDto(row);
     if (user.role !== "ADMIN") {
-      const member = await this.repo.findAdminMembership(row.id, user.id);
+      const member = await this.repo.findAdminMembership(row.id, user.id, true);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
+      // Billing is the owner's: team users don't see its dates or requests.
+      if (member.role === "STAFF")
+        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: null });
     }
-    return (await this.withCourseUsage([this.toDto(row)]))[0];
+    return (await this.withCourseUsage([dto]))[0];
   }
 
   /**
-   * Org admins may edit their own branding (name, domain, logo). `seatCount`
-   * and `status` are commercial fields — letting a customer raise their own
-   * seat count or lift a suspension would be self-serve entitlement — so those
-   * are platform-admin only.
+   * Org admins may edit only their own branding (name, domain, logo) — an
+   * allowlist, so a new commercial field can never become self-serve by
+   * omission. Status/suspension are platform-admin only; seats, course quotas
+   * and certificates come solely from the org's plan (billing module).
    */
   async update(
     user: RequestUser,
@@ -303,25 +394,15 @@ export class OrganizationsService {
     input: UpdateOrganizationInput,
   ): Promise<OrganizationDto> {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
-    if (
-      user.role !== "ADMIN" &&
-      (input.seatCount !== undefined ||
-        input.status !== undefined ||
-        input.suspensionMode !== undefined ||
-        input.graceDays !== undefined ||
-        input.courseUploadEnabled !== undefined ||
-        input.courseLimit !== undefined ||
-        input.courseMinutesLimit !== undefined ||
-        input.customCertificatesEnabled !== undefined)
-    )
+    const SELF_SERVE = new Set(["name", "domain", "logoUrl"]);
+    if (user.role !== "ADMIN" && Object.keys(input).some((k) => !SELF_SERVE.has(k)))
       throw new ForbiddenException(
-        "Seat count and status are managed by GRS Learning — contact support",
+        "Plan limits and status are managed by GRS Learning — see Billing to change your plan",
       );
 
-    const { suspensionMode, graceDays, ...rest } = input;
-    const previousOrg =
-      input.status || input.seatCount !== undefined ? await this.getRow(orgId) : null;
-    const data: Prisma.OrganizationUpdateInput = { ...rest };
+    const { suspensionMode, graceDays, name, domain, logoUrl, status, requestedSeats } = input;
+    const previousOrg = status ? await this.getRow(orgId) : null;
+    const data: Prisma.OrganizationUpdateInput = { name, domain, logoUrl, status, requestedSeats };
     if (input.status === "SUSPENDED") {
       const mode = suspensionMode ?? "LOCK_NOW";
       if (mode === "GRACE_PERIOD" && !graceDays)
@@ -339,19 +420,6 @@ export class OrganizationsService {
     const notifications = await this.prisma.$transaction(async (tx) => {
       await this.repo.updateOrganization(orgId, data, tx);
       const sent: NotifyInput[] = [];
-      if (
-        previousOrg &&
-        input.seatCount !== undefined &&
-        input.seatCount !== previousOrg.seatCount
-      ) {
-        const raised = input.seatCount > previousOrg.seatCount;
-        sent.push(...(await this.notifyOrgAdmins(orgId, {
-          event: "ORG_SEATS_CHANGED",
-          title: raised ? "Seats increased" : "Seats decreased",
-          body: `${input.name ?? previousOrg.name} now has ${input.seatCount} seats (was ${previousOrg.seatCount}). ${previousOrg.usedSeats} ${previousOrg.usedSeats === 1 ? "is" : "are"} in use.`,
-          href: `/org/${previousOrg.slug}/members`,
-        }, tx)));
-      }
       if (!input.status || input.status === previousOrg?.status) return sent;
       const statusCopy = input.status === "SUSPENDED"
         ? {
@@ -378,12 +446,19 @@ export class OrganizationsService {
   async invite(user: RequestUser, idOrSlug: string, input: InviteOrgMemberInput) {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
     const org = await this.getRow(orgId);
-    if (org.usedSeats >= org.seatCount)
-      throw new BadRequestException("No seats remaining");
-    // Org admins invite members only — additional org admins are provisioned
-    // at org creation, not via the self-service invite flow.
+    // Suspended (grace period): no growth until a platform admin reactivates.
+    if (user.role !== "ADMIN" && org.status === "SUSPENDED")
+      throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
+    // Org admins invite members or STAFF — additional org admins are
+    // provisioned at org creation, not via the self-service invite flow.
     if (user.role !== "ADMIN" && input.role === "ADMIN")
-      throw new BadRequestException("Org admins can only invite members");
+      throw new BadRequestException("Org admins can only invite members or team users");
+    const title = input.role === "STAFF" ? input.title! : null;
+    // Pending invites hold a seat too, so a plan's seats can't be over-invited.
+    if (input.role === "MEMBER" && org.usedSeats + (await this.repo.countPendingInvites(orgId, "MEMBER")) >= org.seatCount)
+      throw new BadRequestException("No seats remaining — remove a member, cancel a pending invite, or upgrade your plan");
+    if (input.role === "STAFF" && (await this.repo.countStaff(orgId)) >= org.staffLimit)
+      throw new BadRequestException(`Your plan allows up to ${org.staffLimit} team users`);
     const email = input.email.toLowerCase();
     if (await this.repo.findActiveMemberByEmail(orgId, email))
       throw new ConflictException("This student is already a member.");
@@ -396,6 +471,7 @@ export class OrganizationsService {
           orgId,
           email,
           role: input.role,
+          title,
           token,
           expiresAt: new Date(Date.now() + 7 * 86_400_000),
         },
@@ -407,7 +483,7 @@ export class OrganizationsService {
     // Deliver the join link. Non-blocking: the admin still gets the invitation
     // (with token) back so the link can be copied if email delivery fails.
     this.email
-      .sendOrgInvite(invitation.email, org.name, invitation.role, token)
+      .sendOrgInvite(invitation.email, org.name, invitation.role, token, title)
       .catch(() => {});
     // If the invited email already belongs to a platform user, also surface
     // the invite in their in-app notification feed, not just via email.
@@ -426,7 +502,7 @@ export class OrganizationsService {
           userId: existingUser.id,
           event: "ORG_INVITE_RECEIVED",
           title: "Organization invitation",
-          body: `You've been invited to join ${org.name} as ${input.role === "ADMIN" ? "an admin" : "a member"}.`,
+          body: `You've been invited to join ${org.name} as ${title ?? (input.role === "ADMIN" ? "an admin" : "a member")}.`,
           href: `/join/${token}`,
           skipEmail: true, // the invite email above already covers delivery
         })
@@ -445,6 +521,7 @@ export class OrganizationsService {
       valid,
       email: invite?.email ?? null,
       role: invite?.role ?? null,
+      title: invite?.title ?? null,
       orgName: invite?.org.name ?? null,
       orgSlug: invite?.org.slug ?? null,
     };
@@ -461,7 +538,7 @@ export class OrganizationsService {
    *    instructor and learner roles are kept separate (see the certificate/
    *    enrollment ownership checks in EnrollmentService for the same rule
    *    applied the other direction). */
-  async claimInvitation(user: RequestUser, token: string): Promise<OrganizationDto> {
+  async claimInvitation(user: RequestUser, token: string): Promise<MyOrganizationDto> {
     const invite = await this.repo.findInvitationByTokenPlain(token);
     if (!invite || invite.claimedAt || invite.declinedAt || invite.expiresAt < new Date())
       throw new BadRequestException("Invalid or expired invitation");
@@ -476,6 +553,10 @@ export class OrganizationsService {
       throw new ForbiddenException(
         "Instructor accounts can't join organizations as a member",
       );
+    // A team invite turns the account into ORG_ADMIN — never let it overwrite
+    // a platform admin / partner identity.
+    if (invite.role !== "MEMBER" && dbUser.role !== "STUDENT" && dbUser.role !== "ORG_ADMIN")
+      throw new ForbiddenException("This account can't join an organization's team");
 
     // Built inside the transaction, sent after it commits — see
     // NotificationsService's notify()/notifyEmailAfterCommit() split.
@@ -483,8 +564,22 @@ export class OrganizationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const org = await this.repo.findOrgByIdOrThrow(invite.orgId, tx);
-      if (org.usedSeats >= org.seatCount)
+      if (org.status === "SUSPENDED")
+        throw new BadRequestException("This organization is suspended, so it can't take new members right now. Please try again later.");
+      // Both are conditional writes, so two concurrent claims can't both
+      // take the last seat or reuse one token.
+      if (!(await this.repo.markInvitationClaimed(token, tx)))
+        throw new BadRequestException("Invalid or expired invitation");
+      if (invite.role === "MEMBER" && !(await this.repo.takeSeat(invite.orgId, tx)))
         throw new BadRequestException("Organization is full");
+      // Team users: re-checked here under the org lock, so parallel invites or
+      // invites sent before a downgrade can't exceed the plan.
+      if (invite.role === "STAFF") {
+        await lockOrg(tx, invite.orgId);
+        const staff = await tx.orgMember.count({ where: { orgId: invite.orgId, role: "STAFF", removedAt: null } });
+        if (staff >= org.staffLimit)
+          throw new BadRequestException("This organization's plan has no room for another team user");
+      }
 
       await this.repo.upsertOrgMember(
         invite.orgId,
@@ -493,11 +588,9 @@ export class OrganizationsService {
         dbUser.name,
         invite.role,
         tx,
+        invite.title,
       );
-      if (invite.role === "MEMBER")
-        await this.repo.incrementUsedSeats(invite.orgId, tx);
-      await this.repo.markInvitationClaimed(token, tx);
-      if (invite.role === "ADMIN")
+      if (invite.role !== "MEMBER")
         await this.repo.updateUserRole(user.id, "ORG_ADMIN", tx);
 
       const admins = (await this.repo.findOrgAdminUserIds(invite.orgId, tx))
@@ -552,7 +645,7 @@ export class OrganizationsService {
       void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
     }
 
-    return this.toDto(await this.getRow(invite.orgId));
+    return this.toMyDto(await this.getRow(invite.orgId));
   }
 
   /** The invited person turning down an invite — no seat is consumed, so
@@ -592,7 +685,7 @@ export class OrganizationsService {
    *  this naturally 404s for e.g. the org's own ADMIN member — which is fine,
    *  the ask was to see *students* the org is responsible for. */
   async memberProfile(user: RequestUser, idOrSlug: string, memberId: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const member = await this.repo.findMember(memberId, orgId);
     if (!member) throw new NotFoundException("Member not found");
     if (!member.userId) throw new NotFoundException("This member has no account yet");
@@ -614,9 +707,12 @@ export class OrganizationsService {
         throw new BadRequestException("An organization must keep one admin");
     }
     const org = await this.getRow(orgId);
-    await this.repo.softRemoveMember(memberId, user.id, reason);
-    if (member.role === "MEMBER")
-      await this.repo.decrementUsedSeats(orgId);
+    await this.prisma.$transaction(async (tx) => {
+      await this.repo.softRemoveMember(memberId, user.id, reason, tx);
+      if (member.role === "MEMBER") await this.repo.decrementUsedSeats(orgId, tx);
+    });
+    if (member.role === "STAFF" && member.userId)
+      await this.repo.revertStaffRole(member.userId);
     void this.audit.record({
       actorUserId: user.id,
       action: "ORG_MEMBER_REMOVED",
@@ -771,7 +867,7 @@ export class OrganizationsService {
 
   /** Read-only full-content access for an active organization admin. */
   async coursePreview(user: RequestUser, idOrSlug: string, courseId: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const assignment = await this.repo.findCourseInOrg(courseId, orgId);
     if (!assignment) throw new NotFoundException("Course is not assigned to this organization");
     return this.courses.organizationPreview(courseId);
@@ -779,7 +875,7 @@ export class OrganizationsService {
 
   // ── invitation management ─────────────────────────────────────────────────
   async listInvitations(user: RequestUser, idOrSlug: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     return this.repo.findActiveInvitations(orgId);
   }
 
@@ -802,7 +898,7 @@ export class OrganizationsService {
   /** Courses assigned to an org — visible to any member (or platform admin),
    *  unless the org's access is currently locked by suspension. */
   async learningDashboard(user: RequestUser, idOrSlug: string) {
-    const orgId = await this.assertOrgAdmin(user, idOrSlug);
+    const orgId = await this.assertOrgAdmin(user, idOrSlug, true);
     const [courses, memberRows] = await Promise.all([
       this.repo.findOrgLearningCourses(orgId),
       this.repo.findOrgLearnerUserIds(orgId),
@@ -872,13 +968,13 @@ export class OrganizationsService {
   }
 
   /** Orgs the current user belongs to (for the member/org-admin portal). */
-  async myOrganizations(user: RequestUser): Promise<OrganizationDto[]> {
+  async myOrganizations(user: RequestUser): Promise<MyOrganizationDto[]> {
     const memberships = await this.repo.findUserMemberships(user.id);
     if (!memberships.length) return [];
     const rows = await this.repo.findOrganizationsByIds(
       memberships.map((m) => m.orgId),
     );
-    return rows.map((o) => this.toDto(o));
+    return rows.map((o) => this.toMyDto(o));
   }
 
   // ── scheduled ─────────────────────────────────────────────────────────────

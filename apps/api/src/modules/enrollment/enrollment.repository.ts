@@ -33,6 +33,8 @@ export type EnrollmentRow = Prisma.EnrollmentGetPayload<{
  *  doc comment for why a revoked grant must still be visible here. */
 function courseAccessSelect(userId: string) {
   return {
+    id: true,
+    ownerOrgId: true,
     visibility: true,
     basePriceCents: true,
     orgAssignments: {
@@ -78,7 +80,7 @@ export class EnrollmentRepository {
   }
   findManyByUser(userId: string) {
     return this.prisma.enrollment.findMany({
-      where: { userId },
+      where: { userId, type: "ONLINE" },
       include: ENROLLMENT_INCLUDE,
       orderBy: { lastActivityAt: "desc" },
     });
@@ -86,26 +88,27 @@ export class EnrollmentRepository {
 
   findByUserAndCourse(userId: string, courseId: string) {
     return this.prisma.enrollment.findUnique({
-      where: { userId_courseId: { userId, courseId } },
+      where: { userId_courseId: { userId, courseId }, type: "ONLINE" },
       include: ENROLLMENT_INCLUDE,
     });
   }
 
   findIdByUserAndCourse(userId: string, courseId: string, tx?: Db) {
     return this.db(tx).enrollment.findUnique({
-      where: { userId_courseId: { userId, courseId } },
+      where: { userId_courseId: { userId, courseId }, type: "ONLINE" },
       select: { id: true },
     });
   }
 
   countByUserAndCourse(userId: string, courseId: string) {
-    return this.prisma.enrollment.count({ where: { userId, courseId } });
+    return this.prisma.enrollment.count({ where: { userId, courseId, type: "ONLINE" } });
   }
   findActiveByUserAndCourse(userId: string, courseId: string) {
   return this.prisma.enrollment.findFirst({
     where: {
       userId,
       courseId,
+      type: "ONLINE",
       status: {
         in: ["IN_PROGRESS", "COMPLETED"],
       },
@@ -124,6 +127,7 @@ export class EnrollmentRepository {
       where: { id: courseId },
       select: {
         instructorId: true,
+        ownerOrgId: true,
         basePriceCents: true,
         status: true,
         archivedAt: true,
@@ -154,6 +158,51 @@ export class EnrollmentRepository {
         },
       },
     });
+  }
+
+  /** Of `orgIds`, the organizations where this user's learner seat is paused:
+   *  more active learners joined before them (earliest first, then id) than the
+   *  plan has seats — e.g. the 16th learner after a move to Free (15 seats).
+   *  Owners and team users are never paused. Derived on every check, so an
+   *  upgrade or a removed learner gives seats back straight away. */
+  /** True when an organization-made course is on hold: it is beyond the
+   *  owning org's plan course limit, counting the org's courses in creation
+   *  order (the same courses orgCourseUsage counts toward the limit). */
+  async isCourseOnHold(courseId: string, db: Db = this.prisma): Promise<boolean> {
+    const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT c."id" FROM "Course" c
+      JOIN "Organization" o ON o."id" = c."ownerOrgId"
+      WHERE c."id" = ${courseId}
+        AND (SELECT count(*) FROM "Course" x
+             WHERE x."ownerOrgId" = c."ownerOrgId" AND x."revisionOfId" IS NULL
+               AND (x."createdAt" < c."createdAt" OR (x."createdAt" = c."createdAt" AND x."id" < c."id"))
+        ) >= o."courseLimit"`);
+    return rows.length > 0;
+  }
+
+  async findSeatPausedOrgIds(userId: string, orgIds: string[], db: Db = this.prisma): Promise<Set<string>> {
+    if (orgIds.length === 0) return new Set();
+    const rows = await db.$queryRaw<{ orgId: string }[]>(Prisma.sql`
+      SELECT m."orgId" FROM "OrgMember" m
+      JOIN "Organization" o ON o."id" = m."orgId"
+      WHERE m."userId" = ${userId} AND m."orgId" IN (${Prisma.join(orgIds)})
+        AND m."removedAt" IS NULL AND m."role" = 'MEMBER'
+        AND (
+          SELECT count(*) FROM "OrgMember" x
+          WHERE x."orgId" = m."orgId" AND x."role" = 'MEMBER' AND x."removedAt" IS NULL
+            AND (x."joinedAt" < m."joinedAt" OR (x."joinedAt" = m."joinedAt" AND x."id" < m."id"))
+        ) >= o."seatCount"`);
+    return new Set(rows.map((r) => r.orgId));
+  }
+
+  /** Orgs of `orgIds` the user is an active member of, while the org's access
+   *  isn't locked (same rule as findAnyOrgMembership). */
+  async findActiveOrgMembershipIds(orgIds: string[], userId: string): Promise<string[]> {
+    const rows = await this.prisma.orgMember.findMany({
+      where: { userId, orgId: { in: orgIds }, removedAt: null, org: { OR: [{ status: { not: "SUSPENDED" } }, { accessLocksAt: null }, { accessLocksAt: { gt: new Date() } }] } },
+      select: { orgId: true },
+    });
+    return rows.map((r) => r.orgId);
   }
 
   findOrgMembership(orgId: string, userId: string) {
@@ -211,8 +260,74 @@ export class EnrollmentRepository {
   upsertEnrollment(userId: string, courseId: string, tx?: Db) {
     return this.db(tx).enrollment.upsert({
       where: { userId_courseId: { userId, courseId } },
-      update: {},
+      // Buying or getting a course online upgrades an in-person enrollment;
+      // its certificate is kept.
+      update: { type: "ONLINE" },
       create: { userId, courseId },
+    });
+  }
+
+  /** Any published, public GRS course can be taught in person. */
+  findInPersonCourse(courseId: string) {
+    return this.prisma.course.findFirst({
+      // Org-owned courses print the org's own certificate; only the org issues those.
+      where: { id: courseId, status: "PUBLISHED", archivedAt: null, revisionOfId: null, visibility: "PUBLIC", ownerOrgId: null },
+      select: { id: true, title: true, courseNumber: true, instructorId: true },
+    });
+  }
+
+  findEnrollmentWithCertificate(userId: string, courseId: string) {
+    return this.prisma.enrollment.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+      select: { id: true, type: true, certificate: { select: { id: true } } },
+    });
+  }
+
+  /** A certificate already issued without an account for this course: by email,
+   *  or by name and class dates when no email was given. Revoked ones count,
+   *  so a removed certificate is restored rather than re-issued. */
+  findGuestCertificate(courseId: string, guest: { name: string; email: string | null }, start: Date, end: Date) {
+    return this.prisma.certificate.findFirst({
+      where: guest.email
+        ? { courseId, learnerEmail: guest.email }
+        : {
+            courseId, learnerEmail: null, courseStartDate: start, courseEndDate: end,
+            learnerName: { equals: guest.name, mode: "insensitive" },
+          },
+      select: { id: true },
+    });
+  }
+
+  createGuestCertificate(data: {
+    courseId: string; courseNumber: string; serial: string; uniqueId: string; learnerName: string;
+    learnerEmail: string | null; courseStartDate: Date; courseEndDate: Date; soldPriceCents: number; issuedById: string;
+  }) {
+    return this.prisma.certificate.create({ data, select: { serial: true } });
+  }
+
+  findUnclaimedCertificates(learnerEmail: string) {
+    return this.prisma.certificate.findMany({
+      where: { learnerEmail, enrollmentId: null },
+      select: {
+        id: true, courseId: true, courseStartDate: true, courseEndDate: true, issuedAt: true,
+        soldPriceCents: true, revokedAt: true, course: { select: { title: true } },
+      },
+    });
+  }
+
+  /** Moves a guest certificate onto an enrollment. Count 0 = already moved. */
+  attachCertificate(id: string, enrollmentId: string, tx: Db) {
+    return tx.certificate.updateMany({
+      where: { id, enrollmentId: null },
+      data: { enrollmentId, courseId: null, learnerEmail: null, soldPriceCents: null },
+    });
+  }
+
+  /** Class dates live on the enrollment, so the certificate prints them. */
+  createInPersonEnrollment(userId: string, courseId: string, start: Date, end: Date, soldPriceCents: number | null, tx?: Db) {
+    return this.db(tx).enrollment.create({
+      data: { userId, courseId, type: "IN_PERSON", status: "COMPLETED", enrolledAt: start, completedAt: end, soldPriceCents },
+      select: { id: true },
     });
   }
 
@@ -403,11 +518,10 @@ export class EnrollmentRepository {
         courseNumber: true,
         title: true,
         instructorId: true,
-        // The owning org's current certificate branding, if it has custom
-        // certificates — the version a new certificate is issued with.
+        // The owning org's current certificate branding, if it saved
+        // any — the version a new certificate is issued with.
         ownerOrg: {
           select: {
-            customCertificatesEnabled: true,
             certificateBrandings: {
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               take: 1,
@@ -451,9 +565,10 @@ export class EnrollmentRepository {
     courseNumber: string,
     tx?: Db,
     brandingId: string | null = null,
+    issuedById: string | null = null,
   ) {
     return this.db(tx).certificate.create({
-      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber, brandingId },
+      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber, brandingId, issuedById },
     });
   }
 

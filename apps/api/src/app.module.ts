@@ -28,6 +28,7 @@ import { AdminModule } from "./modules/admin/admin.module";
 import { DeliveryPartnerModule } from "./modules/delivery-partner/delivery-partner.module";
 import { PayoutsModule } from "./modules/payouts/payouts.module";
 import { OrganizationsModule } from "./modules/organizations/organizations.module";
+import { OrgBillingModule } from "./modules/billing/org-billing.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { CreditsModule } from "./modules/credits/credits.module";
 import { JobsModule } from "./modules/jobs/jobs.module";
@@ -36,7 +37,6 @@ import { ContactModule } from "./modules/contact/contact.module";
 import { HealthController } from "./modules/health/health.controller";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
-import { MustChangePasswordGuard } from "./common/guards/must-change-password.guard";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { AuditInterceptor } from "./common/interceptors/audit.interceptor";
 import { LoggingModule } from "./logging/logging.module";
@@ -89,6 +89,7 @@ import { RequestLoggingMiddleware } from "./logging/request-logging.middleware";
     DeliveryPartnerModule,
     PayoutsModule,
     OrganizationsModule,
+    OrgBillingModule,
     NotificationsModule,
     CreditsModule,
     JobsModule,
@@ -99,7 +100,6 @@ import { RequestLoggingMiddleware } from "./logging/request-logging.middleware";
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: MustChangePasswordGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

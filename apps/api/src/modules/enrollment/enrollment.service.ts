@@ -19,10 +19,15 @@ import {
   type ActivityPeriod,
   type WatchTimeResultDto,
   type OrgStatus,
-
+  type IssueInPersonCertificatesInput,
+  type IssueInPersonCertificatesResultDto,
+  type InPersonAccountDto,
+  type InPersonLearner,
+  type InPersonPreviewDto,
 } from "@grslearning/shared";
 import { ConfigService } from "@nestjs/config";
 import { AdminAlertsService } from "../email/admin-alerts.service";
+import { EmailService } from "../email/email.service";
 import {
   NotificationsService,
   type NotifyInput,
@@ -40,6 +45,7 @@ import {
 } from "./enrollment.repository";
 
 const MAX_CERTIFICATE_SERIAL_RETRIES = 3;
+const ALREADY_CERTIFIED = "Already has a certificate for this course";
 
 function countLessons(course: EnrollmentRow["course"]): number {
   return course.sections.reduce((n, s) => n + s.lessons.length, 0);
@@ -85,6 +91,12 @@ function mapCertificate(
   };
 }
 
+/** Shown to a learner beyond their organization's plan seats. */
+export const COURSE_ON_HOLD_MESSAGE =
+  "This course is on hold because your organization's current plan includes fewer courses. Your progress and certificates are safe; ask your organization to upgrade to continue.";
+export const SEAT_PAUSED_MESSAGE =
+  "Your organization's current plan doesn't include your seat right now. Your progress and certificates are safe; ask your organization to upgrade to continue.";
+
 @Injectable()
 export class EnrollmentService {
   constructor(
@@ -94,13 +106,14 @@ export class EnrollmentService {
     private readonly alerts: AdminAlertsService,
     private readonly notifications: NotificationsService,
     private readonly users: UsersService,
+    private readonly email: EmailService,
   ) { }
 
   private get apiBase(): string {
     return apiBaseUrl(this.config);
   }
 
-  private toDto(row: EnrollmentRow, accessRevoked = false, passedQuizLessonIds: readonly string[] = [], pendingReviewLessonIds: readonly string[] = []): EnrollmentDto {
+  private toDto(row: EnrollmentRow, accessBlock: string | null = null, passedQuizLessonIds: readonly string[] = [], pendingReviewLessonIds: readonly string[] = []): EnrollmentDto {
     const lessonCount = countLessons(row.course);
     // Quiz completion comes from grading, never the manually toggled progress
     // row. This also corrects the view for quiz rows marked before that rule.
@@ -145,7 +158,8 @@ export class EnrollmentService {
       lastActivityAt: row.lastActivityAt.toISOString(),
       completedAt: status === "COMPLETED" ? row.completedAt?.toISOString() ?? null : null,
       certificate: mapCertificate(row.certificate, this.apiBase),
-      accessRevoked,
+      accessRevoked: accessBlock !== null,
+      accessPaused: accessBlock === SEAT_PAUSED_MESSAGE || accessBlock === COURSE_ON_HOLD_MESSAGE,
     };
   }
 
@@ -181,22 +195,23 @@ export class EnrollmentService {
 
   async myCertificates(userId: string): Promise<CertificateDto[]> {
     const certs = await this.repo.findCertificatesByUser(userId);
-    return certs.map((c) => ({
+    // Found through the learner's enrollments, so `e` is always set.
+    return certs.map(({ enrollment: e, ...c }) => ({
       serial: c.serial,
       uniqueId: c.uniqueId,
       learnerName: c.learnerName,
       courseNumber: c.courseNumber,
       pdfUrl: c.pdfUrl ?? certificatePdfUrl(this.apiBase, c.serial),
       issuedAt: c.issuedAt.toISOString(),
-      courseId: c.enrollment.courseId,
-      courseTitle: (c.enrollment.course as { title: string }).title,
-      isoStandard: c.enrollment.course.isoStandard,
-      certifiedBy: c.enrollment.course.certifiedBy,
-      certifiedFor: c.enrollment.course.certifiedFor,
+      courseId: e!.courseId,
+      courseTitle: e!.course.title,
+      isoStandard: e!.course.isoStandard,
+      certifiedBy: e!.course.certifiedBy,
+      certifiedFor: e!.course.certifiedFor,
       issuer: toIssuer(c.branding),
-      courseSlug: (c.enrollment.course as { slug: string }).slug,
-      courseStartDate: (c.courseStartDate ?? c.enrollment.enrolledAt).toISOString(),
-      courseEndDate: (c.courseEndDate ?? c.enrollment.completedAt ?? c.issuedAt).toISOString(),
+      courseSlug: e!.course.slug,
+      courseStartDate: (c.courseStartDate ?? e!.enrolledAt).toISOString(),
+      courseEndDate: (c.courseEndDate ?? e!.completedAt ?? c.issuedAt).toISOString(),
     }));
   }
 
@@ -218,10 +233,10 @@ export class EnrollmentService {
       const id = result.lesson.section.courseId;
       pendingByCourse.set(id, [...(pendingByCourse.get(id) ?? []), result.lessonId]);
     }
-    const revoked = await Promise.all(
-      rows.map((r) => this.isCourseAccessRevoked(userId, r.courseId)),
+    const blocks = await Promise.all(
+      rows.map((r) => this.courseAccessBlock(userId, r.courseId)),
     );
-    return rows.map((r, i) => this.toDto(r, revoked[i], passedByCourse.get(r.courseId), pendingByCourse.get(r.courseId)));
+    return rows.map((r, i) => this.toDto(r, blocks[i], passedByCourse.get(r.courseId), pendingByCourse.get(r.courseId)));
   }
 
   async getOne(userId: string, courseId: string): Promise<EnrollmentDto> {
@@ -229,8 +244,8 @@ export class EnrollmentService {
     if (!row) throw new NotFoundException("Not enrolled in this course");
     const passed = await this.repo.findPassedQuizLessons(userId, [courseId]);
     const pending = await this.repo.findPendingReviewQuizLessons(userId, [courseId]);
-    const accessRevoked = await this.isCourseAccessRevoked(userId, courseId);
-    return this.toDto(row, accessRevoked, passed.map((result) => result.lessonId), pending.map((result) => result.lessonId));
+    const block = await this.courseAccessBlock(userId, courseId);
+    return this.toDto(row, block, passed.map((result) => result.lessonId), pending.map((result) => result.lessonId));
   }
 
   async isEnrolled(userId: string, courseId: string): Promise<boolean> {
@@ -257,6 +272,17 @@ export class EnrollmentService {
       progressPercent: completionPct(completedCount, lessonCount),
       status: enrollment.status,
     };
+  }
+
+  /** True when the user is an active member of at least one of these orgs AND
+   *  holds a seat there (not paused by a smaller plan). CoursesService uses it
+   *  to decide whether to offer "Enroll" for an organization course. */
+  async hasOrgSeatInAny(orgIds: string[], userId: string): Promise<boolean> {
+    if (orgIds.length === 0) return false;
+    const member = await this.repo.findActiveOrgMembershipIds(orgIds, userId);
+    if (member.length === 0) return false;
+    const paused = await this.repo.findSeatPausedOrgIds(userId, member);
+    return member.some((id) => !paused.has(id));
   }
 
   /** Thin wrapper so other modules (e.g. CoursesService) can check org
@@ -304,7 +330,7 @@ export class EnrollmentService {
     const course = await this.repo.findCourseAccess(courseId, userId);
     const activeAssignedOrgs = course?.orgAssignments
       .map(({ org }) => org)
-      .filter((org) => org.members.some((member) => member.role === "ADMIN" && !member.removedAt)) ?? [];
+      .filter((org) => org.members.some((member) => member.role !== "MEMBER" && !member.removedAt)) ?? [];
     if (!course || course.status !== "PUBLISHED" || course.archivedAt || activeAssignedOrgs.length === 0) {
       throw new ForbiddenException("This course is not assigned to your organization");
     }
@@ -374,7 +400,7 @@ export class EnrollmentService {
       visibility: string;
       basePriceCents: number;
       orgAssignments: {
-        org: { status: OrgStatus; accessLocksAt: Date | null; members: { removedAt: Date | null }[] };
+        org: { id: string; status: OrgStatus; accessLocksAt: Date | null; members: { removedAt: Date | null }[] };
       }[];
       deliveryPartnerAssignments: {
         partner: { status: string };
@@ -382,7 +408,12 @@ export class EnrollmentService {
       }[];
     },
     hasUnrefundedPurchase: boolean,
+    seatPausedOrgIds: Set<string> = new Set(),
+    onHold = false,
   ): string | null {
+    // An org course beyond the plan's course limit is held for everyone,
+    // whatever path they came through.
+    if (onHold) return COURSE_ON_HOLD_MESSAGE;
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     if (!needsGrant || hasUnrefundedPurchase) return null;
 
@@ -400,7 +431,11 @@ export class EnrollmentService {
     const memberPartnerAssignments = course.deliveryPartnerAssignments.filter((a) =>
       a.members.some((m) => !m.removedAt),
     );
-    const orgLocked = memberOrgs.length > 0 && memberOrgs.every((org) => isOrgAccessLocked(org));
+    // A learner whose seat is paused (the org moved to a plan with fewer seats
+    // than learners) has no working path through that org, like a lock.
+    const orgLocked =
+      memberOrgs.length > 0 &&
+      memberOrgs.every((org) => isOrgAccessLocked(org) || seatPausedOrgIds.has(org.id));
     const partnerLocked =
       memberPartnerAssignments.length > 0 &&
       memberPartnerAssignments.every((a) => a.partner.status !== "APPROVED");
@@ -413,7 +448,9 @@ export class EnrollmentService {
       (memberOrgs.length === 0 || orgLocked) &&
       (memberPartnerAssignments.length === 0 || partnerLocked);
     if (hasAnyActivePath && allActivePathsLocked) {
-      return "Access to this course is currently suspended";
+      return memberOrgs.some((org) => seatPausedOrgIds.has(org.id) && !isOrgAccessLocked(org))
+        ? SEAT_PAUSED_MESSAGE
+        : "Access to this course is currently suspended";
     }
     // No currently-active path — either this user was never granted access
     // through any of the course's orgs/assignments (predates the
@@ -443,15 +480,48 @@ export class EnrollmentService {
    *  False for courses that never needed a grant (free public) or where the
    *  user isn't enrolled at all. */
   async isCourseAccessRevoked(userId: string, courseId: string): Promise<boolean> {
+    return (await this.courseAccessBlock(userId, courseId)) !== null;
+  }
+
+  /** Why an enrolled user can't open this course right now, or null. */
+  private async courseAccessBlock(userId: string, courseId: string): Promise<string | null> {
     const enrollment = await this.repo.findIdByUserAndCourse(userId, courseId);
-    if (!enrollment) return false;
+    if (!enrollment) return null;
     const course = await this.repo.findCourseAccessContext(courseId, userId);
-    if (!course) return false;
+    if (!course) return null;
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     const hasUnrefundedPurchase = needsGrant
       ? await this.repo.hasUnrefundedPurchase(userId, courseId)
       : false;
-    return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase) !== null;
+    return this.resolveCourseAccessBlock(course, hasUnrefundedPurchase, await this.seatPaused(userId, course), await this.onHold(course));
+  }
+
+  /** True when this org-made course is beyond its org's plan course limit. */
+  private onHold(course: { id: string; ownerOrgId: string | null }): Promise<boolean> {
+    return course.ownerOrgId ? this.repo.isCourseOnHold(course.id) : Promise.resolve(false);
+  }
+
+  /** Public form for other modules (e.g. CoursesService). */
+  isCourseOnHold(courseId: string, ownerOrgId: string | null): Promise<boolean> {
+    return this.onHold({ id: courseId, ownerOrgId });
+  }
+
+  /** Orgs on this course where the user's learner seat is paused. Only
+   *  looked up when the course needs a grant and the user is an active
+   *  member of at least one assigned org. */
+  private async seatPaused(
+    userId: string,
+    course: {
+      visibility: string;
+      basePriceCents: number;
+      orgAssignments: { org: { id: string; members: { removedAt: Date | null }[] } }[];
+    },
+  ): Promise<Set<string>> {
+    if (course.visibility !== "PRIVATE" && course.basePriceCents <= 0) return new Set();
+    const orgIds = course.orgAssignments
+      .filter((a) => a.org.members.some((m) => !m.removedAt))
+      .map((a) => a.org.id);
+    return orgIds.length ? this.repo.findSeatPausedOrgIds(userId, orgIds) : new Set();
   }
 
   /** Why a platform admin's direct grant of this course wouldn't give the
@@ -463,7 +533,7 @@ export class EnrollmentService {
   async adminGrantBlockReason(userId: string, courseId: string): Promise<string | null> {
     const course = await this.repo.findCourseAccessContext(courseId, userId);
     if (!course) return "Course not found";
-    return this.resolveCourseAccessBlock(course, false);
+    return this.resolveCourseAccessBlock(course, false, await this.seatPaused(userId, course), await this.onHold(course));
   }
 
   /** True if the learner paid for this course and it wasn't fully refunded. */
@@ -487,7 +557,7 @@ export class EnrollmentService {
     const hasUnrefundedPurchase = needsGrant
       ? await this.repo.hasUnrefundedPurchase(userId, lesson.section.courseId)
       : false;
-    const block = this.resolveCourseAccessBlock(course, hasUnrefundedPurchase);
+    const block = this.resolveCourseAccessBlock(course, hasUnrefundedPurchase, await this.seatPaused(userId, course), await this.onHold(course));
     if (block) throw new ForbiddenException(block);
 
     const completed = await this.progressionLessonIds(userId, lesson.section.courseId);
@@ -541,6 +611,8 @@ export class EnrollmentService {
     // matching guard in manageCertificate below.
     if (course.instructorId === userId)
       throw new ForbiddenException("You can't enroll in a course you manage");
+    if (await this.onHold({ id: courseId, ownerOrgId: course.ownerOrgId }))
+      throw new ForbiddenException(COURSE_ON_HOLD_MESSAGE);
 
     const needsGrant = course.visibility === "PRIVATE" || course.basePriceCents > 0;
     if (needsGrant) {
@@ -572,10 +644,19 @@ export class EnrollmentService {
       const partnersAllSuspended =
         memberPartnerAssignments.length > 0 &&
         memberPartnerAssignments.every((a) => a.partner.status !== "APPROVED");
-      const hasActiveOrgPath = memberOrgs.length > 0 && !orgsAllSuspended;
+      // A paused seat (more learners than the plan's seats) can't start a course.
+      const paused = memberOrgs.length
+        ? await this.repo.findSeatPausedOrgIds(userId, memberOrgs.map((org) => org.id))
+        : new Set<string>();
+      const seatedOrgs = memberOrgs.filter((org) => org.status !== "SUSPENDED" && !paused.has(org.id));
+      const hasActiveOrgPath = seatedOrgs.length > 0;
       const hasActivePartnerPath = memberPartnerAssignments.length > 0 && !partnersAllSuspended;
       if (!hasActiveOrgPath && !hasActivePartnerPath) {
-        throw new ForbiddenException("Access to this course is currently suspended");
+        throw new ForbiddenException(
+          !orgsAllSuspended && memberOrgs.some((org) => paused.has(org.id))
+            ? SEAT_PAUSED_MESSAGE
+            : "Access to this course is currently suspended",
+        );
       }
     }
 
@@ -612,6 +693,160 @@ export class EnrollmentService {
           .then((u) => this.alerts.newEnrollment(u?.name ?? "A learner", course.title))
           .catch(() => undefined);
       }
+    }
+  }
+
+  /** In-person class, issued by an instructor or an admin. A student account
+   *  gets a completed IN_PERSON enrollment plus the normal certificate (same
+   *  notification, email and verification); it never opens the online course —
+   *  every access lookup filters to ONLINE. Anyone else gets the same
+   *  certificate without an enrollment, emailed when an address was given. */
+  async issueInPerson(input: IssueInPersonCertificatesInput, issuedById: string): Promise<IssueInPersonCertificatesResultDto> {
+    const { course, start, end } = await this.inPersonClass(input);
+    const result: IssueInPersonCertificatesResultDto = { issued: [], skipped: [] };
+    const seen = new Set<string>();
+    for (const raw of input.learners) {
+      const plan = await this.planInPerson(raw, course, start, end, seen);
+      const { learner } = plan;
+      const skip = (reason: string) => result.skipped.push({ ...learner, reason });
+      if (plan.outcome === "skip") { skip(plan.reason); continue; }
+      if (plan.outcome === "guest") {
+        const serial = await this.issueGuestCertificate(learner, course, start, end, input.soldPriceCents, issuedById);
+        if (serial) result.issued.push({ ...learner, serial });
+        else skip(ALREADY_CERTIFIED);
+        continue;
+      }
+      let enrollmentId = plan.enrollmentId;
+      if (!enrollmentId) {
+        try {
+          enrollmentId = (await this.repo.createInPersonEnrollment(plan.userId, course.id, start, end, input.soldPriceCents)).id;
+        } catch (e) {
+          if (!isUniqueViolation(e)) throw e;
+          skip("Already enrolled"); continue;
+        }
+      }
+      const cert = await this.manageCertificate(plan.userId, enrollmentId, course.id, true, issuedById);
+      if (cert) result.issued.push({ ...learner, name: cert.learnerName, serial: cert.serial });
+      else skip("Certificate could not be issued");
+    }
+    return result;
+  }
+
+  /** Says only whether there is a student account, never whose it is. */
+  async inPersonAccount(email: string): Promise<InPersonAccountDto> {
+    return { hasAccount: (await this.users.findByEmail(email))?.role === "STUDENT" };
+  }
+
+  /** What issueInPerson would do for each learner; writes nothing. */
+  async previewInPerson(input: IssueInPersonCertificatesInput): Promise<InPersonPreviewDto> {
+    const { course, start, end } = await this.inPersonClass(input);
+    const seen = new Set<string>();
+    const rows: InPersonPreviewDto = [];
+    for (const raw of input.learners) {
+      const plan = await this.planInPerson(raw, course, start, end, seen);
+      rows.push({ ...plan.learner, outcome: plan.outcome, ...(plan.outcome === "skip" ? { reason: plan.reason } : {}) });
+    }
+    return rows;
+  }
+
+  private async inPersonClass(input: IssueInPersonCertificatesInput) {
+    const course = await this.repo.findInPersonCourse(input.courseId);
+    if (!course) throw new BadRequestException("Course is not published");
+    return {
+      course,
+      start: new Date(`${input.courseStartDate}T00:00:00.000Z`),
+      end: new Date(`${input.courseEndDate}T00:00:00.000Z`),
+    };
+  }
+
+  /** Decides how one learner is handled. `seen` spots repeats within a list. */
+  private async planInPerson(
+    raw: IssueInPersonCertificatesInput["learners"][number],
+    course: { id: string; instructorId: string },
+    start: Date,
+    end: Date,
+    seen: Set<string>,
+  ) {
+    const learner = { name: raw.name.replace(/\s+/g, " ").trim(), email: raw.email ?? null };
+    const skip = (reason: string) => ({ learner, outcome: "skip" as const, reason });
+    const key = learner.email ?? `name:${learner.name.toLowerCase()}`;
+    if (seen.has(key)) return skip("Listed more than once");
+    seen.add(key);
+
+    const user = learner.email ? await this.users.findByEmail(learner.email) : null;
+    if (user?.id === course.instructorId) return skip("This is the course's own instructor");
+    if (user?.role === "STUDENT") {
+      const existing = await this.repo.findEnrollmentWithCertificate(user.id, course.id);
+      if (existing?.certificate || (await this.repo.findGuestCertificate(course.id, learner, start, end)))
+        return skip(ALREADY_CERTIFIED);
+      if (existing?.type === "ONLINE") return skip("Already enrolled online");
+      // The account's name is printed, so don't echo a different typed one.
+      return { learner: { ...learner, name: "" }, outcome: "account" as const, userId: user.id, enrollmentId: existing?.id };
+    }
+    if (!learner.name) return skip("No student account with this email. Add their name to issue without one");
+    if (await this.repo.findGuestCertificate(course.id, learner, start, end))
+      return skip(learner.email ? ALREADY_CERTIFIED : "Someone with this name already has a certificate for this class. Add an email to tell them apart");
+    return { learner, outcome: "guest" as const };
+  }
+
+  /** Null when the same email and course was issued at the same moment. */
+  private async issueGuestCertificate(
+    learner: InPersonLearner,
+    course: { id: string; title: string; courseNumber: string },
+    start: Date,
+    end: Date,
+    soldPriceCents: number,
+    issuedById: string,
+  ): Promise<string | null> {
+    for (let attempt = 0; attempt < MAX_CERTIFICATE_SERIAL_RETRIES; attempt++) {
+      try {
+        const { serial } = await this.repo.createGuestCertificate({
+          courseId: course.id,
+          courseNumber: course.courseNumber,
+          serial: generateCertificateSerial(),
+          uniqueId: generateCertificateUniqueId(),
+          learnerName: learner.name,
+          learnerEmail: learner.email,
+          courseStartDate: start,
+          courseEndDate: end,
+          soldPriceCents,
+          issuedById,
+        });
+        if (learner.email)
+          void this.email.sendGuestCertificateIssued(learner.email, learner.name, course.title, serial).catch(() => undefined);
+        return serial;
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        if (learner.email && (await this.repo.findGuestCertificate(course.id, learner, start, end))) return null;
+      }
+    }
+    throw new Error("Could not allocate certificate serial");
+  }
+
+  /** Puts certificates issued to this email before the account existed onto
+   *  the learner's dashboard. The caller must have verified the email. */
+  async claimCertificates(userId: string, email: string): Promise<void> {
+    for (const cert of await this.repo.findUnclaimedCertificates(email)) {
+      const courseId = cert.courseId;
+      // Already on this course some other way: leave it as it is, still verifiable.
+      if (!courseId || (await this.repo.findEnrollmentWithCertificate(userId, courseId))) continue;
+      await this.prisma.$transaction(async (tx) => {
+        const enrollment = await this.repo.createInPersonEnrollment(
+          userId, courseId, cert.courseStartDate ?? cert.issuedAt, cert.courseEndDate ?? cert.issuedAt, cert.soldPriceCents, tx,
+        );
+        const { count } = await this.repo.attachCertificate(cert.id, enrollment.id, tx);
+        if (!count) throw new Error("Certificate was already claimed");
+        // They were emailed when it was issued, so in-app only (a tx never emails).
+        if (!cert.revokedAt)
+          await this.notifications.notify({
+            userId,
+            event: "CERTIFICATE_ISSUED",
+            title: "Certificate added",
+            body: `Your certificate for "${cert.course?.title}" has been added to your dashboard.`,
+            href: "/dashboard/certificates",
+            skipEmail: true,
+          }, tx);
+      });
     }
   }
 
@@ -729,6 +964,7 @@ export class EnrollmentService {
     enrollmentId: string,
     courseId: string,
     done: boolean,
+    issuedById: string | null = null,
   ): Promise<CertificateDto | null> {
     const existing = await this.repo.findCertificateByEnrollment(enrollmentId);
     if (existing) return mapCertificate(existing, this.apiBase);
@@ -754,11 +990,9 @@ export class EnrollmentService {
       href: "/dashboard/certificates",
     };
 
-    // Org-owned course with custom certificates and saved branding → issue
-    // with that branding version. Otherwise (incl. not yet set up) GRS's.
-    const brandingId = course.ownerOrg?.customCertificatesEnabled
-      ? course.ownerOrg.certificateBrandings[0]?.id ?? null
-      : null;
+    // Org-owned course with saved branding → issue with that branding
+    // version, whatever the org's plan. Otherwise (incl. not set up) GRS's.
+    const brandingId = course.ownerOrg?.certificateBrandings[0]?.id ?? null;
 
     let serial = generateCertificateSerial();
     let uniqueId = generateCertificateUniqueId();
@@ -774,6 +1008,7 @@ export class EnrollmentService {
             course.courseNumber,
             tx,
             brandingId,
+            issuedById,
           );
           await this.notifications.notify(notifyInput, tx);
           return created;

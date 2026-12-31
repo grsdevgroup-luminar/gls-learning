@@ -28,6 +28,7 @@ import {
 import { CreditsService } from "../credits/credits.service";
 import { OrdersRepository, type OrderRow } from "./orders.repository";
 import { CartService } from "./cart.service";
+import { OrgSubscriptionActivator, type SubscriptionReversal } from "../billing/org-subscription.activator";
 
 export interface CreateOrderInput {
   userId: string;
@@ -55,6 +56,7 @@ export class OrdersService {
     private readonly cart: CartService,
     private readonly notifications: NotificationsService,
     private readonly credits: CreditsService,
+    private readonly orgSubscriptions: OrgSubscriptionActivator,
   ) {}
 
   private toDto(row: OrderRow): OrderDto {
@@ -233,6 +235,15 @@ export class OrdersService {
     };
   }
 
+  /** Org plan payments: take back what a refunded or disputed payment bought. */
+  reverseSubscription(order: OrderRow, reversal: SubscriptionReversal): Promise<void> {
+    return this.orgSubscriptions.reverse(order, reversal);
+  }
+
+  flagSubscriptionForReview(order: OrderRow, what: string): Promise<void> {
+    return this.orgSubscriptions.flagForReview(order, what);
+  }
+
   /**
    * Marks an order paid and grants access. Idempotent and race-safe: the
    * PENDING|FAILED → PAID transition is an atomic claim inside the
@@ -252,6 +263,13 @@ export class OrdersService {
     const order = await this.findById(orderId);
     if (!order) throw new NotFoundException("Order not found");
     if (order.status !== "PENDING" && order.status !== "FAILED") return this.toDto(order);
+    // Org plan payments have no course items — never run course fulfilment
+    // on them (it would treat the empty order as a duplicate and refund it
+    // as store credit).
+    if (order.purpose === "ORG_SUBSCRIPTION") {
+      await this.orgSubscriptions.activate(order, providerPaymentId);
+      return this.toDto((await this.findById(orderId))!);
+    }
 
     const base = (cents: number) => toBaseCents(cents, order.currency);
     const courseNames = order.items.map((i) => i.titleSnapshot).join(", ");

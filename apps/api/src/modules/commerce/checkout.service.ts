@@ -411,7 +411,8 @@ export class CheckoutService {
    *  whatever happens to be in their cart now. */
   async resumeSession(userId: string, orderId: string): Promise<CheckoutSessionDto> {
     const order = await this.repo.findById(orderId);
-    if (!order || order.userId !== userId) {
+    // Org plan orders are paid from the organization billing page, never here.
+    if (!order || order.userId !== userId || order.purpose === "ORG_SUBSCRIPTION") {
       throw new NotFoundException("Order not found");
     }
     if (order.status === "PAID") {
@@ -496,6 +497,9 @@ export class CheckoutService {
    *  (paid via webhook between the two client attempts), hand back the
    *  success URL — the client's redirect logic will do the right thing. */
   private async resurrectSession(order: OrderRow): Promise<CheckoutSessionDto> {
+    // Covers the Idempotency-Key replay too: a key shared with an org plan
+    // checkout must never hand back (or restart) that payment.
+    if (order.purpose === "ORG_SUBSCRIPTION") throw new NotFoundException("Order not found");
     if (order.status !== "PENDING") {
       return {
         orderId: order.id,

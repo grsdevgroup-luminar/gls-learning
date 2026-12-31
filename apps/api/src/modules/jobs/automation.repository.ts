@@ -28,6 +28,7 @@ export class AutomationRepository {
   findPendingOrders(before: Date) {
     return this.prisma.order.findMany({
       where: {
+        purpose: "COURSE", // abandoned-cart reminders are for course checkouts only
         status: "PENDING",
         createdAt: { lt: before },
       },

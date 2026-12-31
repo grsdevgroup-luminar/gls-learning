@@ -29,7 +29,10 @@ type IssuedCertificate = {
   serial: string;
   uniqueId: string;
   learnerName: string;
-  learnerEmail: string;
+  /** Null = no account and no email was given. */
+  learnerEmail: string | null;
+  /** False = issued for an in-person class without a student account. */
+  hasAccount: boolean;
   courseTitle: string;
   /** The course's ISO standard. */
   standard: string;
@@ -39,6 +42,8 @@ type IssuedCertificate = {
   issuedAt: string;
   revokedAt: string | null;
   revokedReason: string | null;
+  /** Who issued it for an in-person class; null = automatic on completion. */
+  issuedBy: { name: string; role: string } | null;
 };
 type IssuedPage = { items: IssuedCertificate[]; total: number; page: number; pageSize: number; totalPages: number };
 type Status = "active" | "revoked" | "all";
@@ -139,11 +144,12 @@ export function IssuedCertificates() {
                   <td className="p-2">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-foreground">{certificate.learnerName}</span>
+                      {!certificate.hasAccount && <Badge variant="outline">No account</Badge>}
                       {removed && (
                         <Badge variant="outline" className="border-destructive/40 text-destructive" title={certificate.revokedReason ?? undefined}>Removed</Badge>
                       )}
                     </div>
-                    <div className="text-xs text-muted-foreground">{certificate.learnerEmail}</div>
+                    <div className="text-xs text-muted-foreground">{certificate.learnerEmail ?? "No email"}</div>
                   </td>
                   <td className="p-2 font-mono text-xs">{certificate.serial}</td>
                   <td className="p-2 font-mono text-xs">{certificate.uniqueId}</td>
@@ -151,7 +157,14 @@ export function IssuedCertificates() {
                     <div className="truncate" title={certificate.standard}>{certificate.standard || "—"}</div>
                     <div className="truncate text-xs text-muted-foreground" title={certificate.courseTitle}>{certificate.courseTitle}</div>
                   </td>
-                  <td className="whitespace-nowrap p-2">{certificate.issuedAt}</td>
+                  <td className="whitespace-nowrap p-2">
+                    <div>{certificate.issuedAt}</div>
+                    {certificate.issuedBy && (
+                      <div className="text-xs text-muted-foreground">
+                        In person, by {certificate.issuedBy.name} ({certificate.issuedBy.role === "ADMIN" ? "Admin" : "Instructor"})
+                      </div>
+                    )}
+                  </td>
                   <td className="p-2 text-right">
                     <CertificateRowActions
                       serial={certificate.serial}
@@ -257,8 +270,8 @@ function EditDialog({ certificate, onClose }: { certificate: IssuedCertificate; 
         <DialogHeader>
           <DialogTitle>Edit certificate</DialogTitle>
           <DialogDescription>
-            <span className="font-medium text-foreground">{certificate.courseTitle}</span> · {certificate.learnerEmail}.
-            The course title comes from the course itself. Date changes apply to this certificate only, not the learner&apos;s enrollment.
+            <span className="font-medium text-foreground">{certificate.courseTitle}</span> · {certificate.learnerEmail ?? "No email"}.
+            The course title comes from the course itself.{certificate.hasAccount && " Date changes apply to this certificate only, not the learner's enrollment."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
@@ -321,8 +334,8 @@ function RevokeDialog({ certificate, onClose }: { certificate: IssuedCertificate
           <DialogTitle className="text-destructive">Remove certificate</DialogTitle>
           <DialogDescription>
             <strong className="text-foreground">{certificate.learnerName}</strong>&apos;s certificate for {certificate.courseTitle} will
-            stop verifying, its PDF will be unavailable and it will disappear from their dashboard. The learner is notified,
-            and a new one will not be issued. You can restore it later from the Removed filter.
+            stop verifying{certificate.hasAccount ? ", its PDF will be unavailable and it will disappear from their dashboard" : " and its PDF will be unavailable"}.
+            {certificate.learnerEmail ? " The learner is notified, and a" : " There is no email to notify the learner. A"} new one will not be issued. You can restore it later from the Removed filter.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={revoke} className="space-y-4">
@@ -366,7 +379,7 @@ function RestoreDialog({ certificate, onClose }: { certificate: IssuedCertificat
         <DialogHeader>
           <DialogTitle>Restore certificate</DialogTitle>
           <DialogDescription>
-            {certificate.learnerName}&apos;s certificate <span className="font-mono">{certificate.serial}</span> will verify again and reappear on their dashboard.
+            {certificate.learnerName}&apos;s certificate <span className="font-mono">{certificate.serial}</span> will verify again{certificate.hasAccount && " and reappear on their dashboard"}.
             {certificate.revokedReason ? <> It was removed because: “{certificate.revokedReason}”.</> : null}
           </DialogDescription>
         </DialogHeader>

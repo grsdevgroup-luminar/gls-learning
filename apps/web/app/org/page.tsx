@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import type { OrganizationDto } from "@grslearning/shared";
+import type { MyOrganizationDto } from "@grslearning/shared";
 import { serverApiOptional } from "@/lib/api/server";
 
 export const metadata: Metadata = {
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 /** Resolve the organization portal entry point for an authenticated org user. */
 export default async function OrganizationEntryPage() {
-  const organizations = await serverApiOptional<OrganizationDto[]>(
+  const organizations = await serverApiOptional<MyOrganizationDto[]>(
     "/me/organizations",
   );
   const organization = organizations?.[0];

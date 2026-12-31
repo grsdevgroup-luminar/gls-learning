@@ -63,6 +63,7 @@ function makeService(order: ReturnType<typeof makeOrder>, repoOverrides: Partial
   const cart = { resetOnFulfilled: vi.fn().mockResolvedValue(undefined) } as unknown as CartService;
   const service = new OrdersService(
     prisma, repo, enrollment, deliveryPartners, {} as EmailService, cart, notifications, credits,
+    {} as never, // OrgSubscriptionActivator — course orders never reach it
   );
   return { service, repo, enrollment, deliveryPartners, credits };
 }

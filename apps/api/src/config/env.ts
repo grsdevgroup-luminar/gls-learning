@@ -111,6 +111,10 @@ const rawEnvSchema = z.object({
   // service layer (templates + helpers) is provider-agnostic. Adding a new
   // provider = extend the enum + register an adapter in EmailModule.
   EMAIL_DRIVER: z.enum(["resend", "smtp", "log"]).optional(),
+  // Most emails this API sends per second, across every queue. Keep it at or
+  // under the email service's API limit (Resend's default is low), or bulk
+  // sends get "Too many requests" and emails are lost.
+  EMAIL_MAX_PER_SECOND: z.coerce.number().int().min(1).max(100).default(2),
   RESEND_API_KEY: z.string().optional(),
   // Generic SMTP transport. Primary local use: Mailpit
   // (docker-compose service `mailpit`, SMTP :1025, UI :8025). Also usable
@@ -136,13 +140,9 @@ const rawEnvSchema = z.object({
   PLAYWRIGHT_EXECUTABLE_PATH: z.string().optional(),
   SENTRY_DSN: z.string().optional(),
 
-  // Platform admin login. When set, the API syncs this account on every boot:
-  // creates it if missing, rotates the password if it changed (see env-admin.ts).
+  // Platform admin login. When set, the API creates this account on boot if
+  // missing; the admin signs in with an emailed one-time code (env-admin.ts).
   ADMIN_EMAIL: z.preprocess((v) => (v === "" ? undefined : v), z.string().trim().email().optional()),
-  ADMIN_PASSWORD: z.preprocess(
-    (v) => (v === "" ? undefined : v),
-    z.string().min(12, "ADMIN_PASSWORD must be at least 12 characters").optional(),
-  ),
   ADMIN_NAME: z.string().optional(),
 
   // Swagger docs. In production the docs are only mounted when both are set —
@@ -225,12 +225,21 @@ export const envSchema = rawEnvSchema
     EMAIL_FROM: env.EMAIL_FROM ?? env.RESEND_FROM_EMAIL,
   }))
   .superRefine((env, ctx) => {
-    if (!env.ADMIN_EMAIL !== !env.ADMIN_PASSWORD) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: [env.ADMIN_EMAIL ? "ADMIN_PASSWORD" : "ADMIN_EMAIL"],
-        message: "Set both ADMIN_EMAIL and ADMIN_PASSWORD, or neither",
-      });
+    if (env.NODE_ENV === "production") {
+      if (/change_me|dev_access_secret/i.test(env.JWT_ACCESS_SECRET) || env.JWT_ACCESS_SECRET.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_ACCESS_SECRET"],
+          message: "JWT_ACCESS_SECRET must be a random value of at least 32 characters in production",
+        });
+      }
+      if (env.ALLOW_DEV_SIMULATE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ALLOW_DEV_SIMULATE"],
+          message: "ALLOW_DEV_SIMULATE must not be enabled in production",
+        });
+      }
     }
     if (env.NODE_ENV === "production" && env.LOG_DESTINATION === "file") {
       ctx.addIssue({

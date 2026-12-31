@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
 import type { CertificateVerificationDto } from '@grslearning/shared';
 import { serverApiOptional } from '@/lib/api/server';
@@ -35,6 +36,11 @@ export default async function CertificatePrintPage({
     );
   }
 
+  // People without an account open this from their email or the verify page.
+  const backHref = (await cookies()).has('refresh_token')
+    ? '/dashboard/certificates'
+    : `/verify/${encodeURIComponent(cert.serial)}`;
+
   return (
     <main className="min-h-screen bg-muted/40 text-foreground print:bg-white">
       <style>{`
@@ -68,8 +74,8 @@ export default async function CertificatePrintPage({
           }
         }
       `}</style>
-      <CertificatePrintClient />
-      <CertificatePrintActions />
+      <CertificatePrintClient backHref={backHref} />
+      <CertificatePrintActions backHref={backHref} />
       <div className="flex min-h-screen items-center justify-center p-6 print:block print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden print:p-0">
         <CertificateTemplate
           variant="print"

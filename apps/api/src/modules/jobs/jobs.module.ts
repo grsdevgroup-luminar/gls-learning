@@ -4,6 +4,7 @@ import { ConfigService } from "@nestjs/config";
 import type { Env } from "../../config/env";
 import { OrganizationsModule } from "../organizations/organizations.module";
 import { MediaModule } from "../media/media.module";
+import { OrgBillingModule } from "../billing/org-billing.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { AutomationService } from "./automation.service";
 import { FxService } from "./fx.service";
@@ -53,6 +54,7 @@ function parseRedis(url: string | undefined) {
     OrganizationsModule,
     MediaModule,
     NotificationsModule,
+    OrgBillingModule,
   ],
   providers: [
     AutomationService,

@@ -130,14 +130,14 @@ export class UploadRepository {
   markAbandonedIfCreated(uploadId: string, tx?: Db) {
     return this.db(tx).upload.updateMany({
       where: { id: uploadId, status: UploadStatus.CREATED },
-      data: { status: UploadStatus.ABANDONED },
+      data: { status: UploadStatus.ABANDONED, durationSec: null },
     });
   }
 
   markAbandonedIfUploading(uploadId: string, tx?: Db) {
     return this.db(tx).upload.updateMany({
       where: { id: uploadId, status: UploadStatus.UPLOADING },
-      data: { status: UploadStatus.ABANDONED },
+      data: { status: UploadStatus.ABANDONED, durationSec: null },
     });
   }
 
@@ -167,10 +167,12 @@ export class UploadRepository {
     });
   }
 
+  /** Failed before its bytes reached Bunny: the declared length is dropped,
+   *  so it doesn't count toward the org's upload minutes. */
   markFailed(uploadId: string, reason: string, tx?: Db) {
     return this.db(tx).upload.update({
       where: { id: uploadId },
-      data: { status: UploadStatus.FAILED, failureReason: reason },
+      data: { status: UploadStatus.FAILED, failureReason: reason, durationSec: null },
     });
   }
 
@@ -221,11 +223,13 @@ export class UploadRepository {
     return result.count > 0;
   }
 
-  /** Atomically marks FAILED only from a non-terminal encoding state. */
+  /** Atomically marks FAILED only from a non-terminal encoding state.
+   *  `durationSec` replaces the stored length (null clears it); omit to keep. */
   async markFailedFromEncoding(
     uploadId: string,
     reason: string,
     tx?: Db,
+    durationSec?: number | null,
   ): Promise<boolean> {
     const result = await this.db(tx).upload.updateMany({
       where: {
@@ -235,23 +239,34 @@ export class UploadRepository {
       data: {
         status: UploadStatus.FAILED,
         failureReason: reason,
+        ...(durationSec !== undefined ? { durationSec } : {}),
       },
     });
     return result.count > 0;
   }
 
-  markAbandoned(uploadId: string, tx?: Db) {
-    return this.db(tx).upload.update({
+  markAbandoned(uploadId: string, durationSec: number | null) {
+    return this.prisma.upload.update({
       where: { id: uploadId },
-      data: { status: UploadStatus.ABANDONED },
+      data: { status: UploadStatus.ABANDONED, durationSec },
     });
   }
 
-  countOutstandingByOwner(ownerUserId: string) {
+  /** The browser is still sending this upload: refreshes `updatedAt`. */
+  async touchUploading(uploadId: string, ownerUserId: string): Promise<void> {
+    await this.prisma.upload.updateMany({
+      where: { id: uploadId, ownerUserId, status: UploadStatus.UPLOADING },
+      data: { updatedAt: new Date() },
+    });
+  }
+
+  /** `activeSince` leaves out uploads quiet since then. */
+  countOutstandingByOwner(ownerUserId: string, activeSince?: Date) {
     return this.prisma.upload.count({
       where: {
         ownerUserId,
         status: { in: [UploadStatus.CREATED, UploadStatus.UPLOADING] },
+        ...(activeSince ? { updatedAt: { gte: activeSince } } : {}),
       },
     });
   }
@@ -264,12 +279,25 @@ export class UploadRepository {
     cloudflareUid: string,
     lessonId: string,
     courseId: string,
+    orgId: string | null,
     tx?: Db,
   ) {
     return this.db(tx).upload.update({
       where: { cloudflareUid },
-      data: { lessonId, courseId },
+      data: { lessonId, courseId, ...(orgId ? { orgId } : {}) },
     });
+  }
+
+  /** Bunny-reported size and length (null leaves the stored value). */
+  recordVideoFacts(uploadId: string, storageBytes: number | null, durationSec: number | null, tx?: Db) {
+    if (storageBytes === null && durationSec === null) return Promise.resolve();
+    return this.db(tx).upload.update({
+      where: { id: uploadId },
+      data: {
+        ...(storageBytes !== null ? { storageBytes: BigInt(storageBytes) } : {}),
+        ...(durationSec !== null ? { durationSec } : {}),
+      },
+    }).then(() => undefined);
   }
 
   detachFromLesson(cloudflareUid: string, tx?: Db, expectedLessonId?: string) {

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { passwordSchema } from "./auth.js";
 import { coursePageContentSchema, learningCategorySchema } from "./catalog.js";
 import { searchQuerySchema } from "./common.js";
 import { isValidPhone } from "../phone.js";
@@ -276,8 +275,3 @@ export const updateProfileSchema = z.object({
 });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
-export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: passwordSchema,
-});
-export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

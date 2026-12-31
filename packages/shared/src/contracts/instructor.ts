@@ -7,7 +7,7 @@ import {
   type MonthlyEarningsDto,
   type Paginated,
 } from "./common.js";
-import { countryCodeSchema, emailSchema, passwordSchema } from "./auth.js";
+import { countryCodeSchema, emailSchema, otpCodeSchema } from "./auth.js";
 import { isValidPhone } from "../phone.js";
 
 export const MAX_INSTRUCTOR_ABOUT_LENGTH = 4000;
@@ -46,7 +46,7 @@ export type AttachInstructorCvInput = z.infer<typeof attachInstructorCvSchema>;
 export const instructorSignupSchema = z.object({
   name: z.string().trim().min(1, "Full name is required.").max(120),
   email: emailSchema,
-  password: passwordSchema,
+  code: otpCodeSchema,
   country: countryCodeSchema,
   phone: z
     .string()

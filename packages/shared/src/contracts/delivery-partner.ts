@@ -6,7 +6,7 @@ import {
   yearMonthSchema,
   type Paginated,
 } from "./common.js";
-import { countryCodeSchema, emailSchema, passwordSchema } from "./auth.js";
+import { countryCodeSchema, emailSchema, otpCodeSchema } from "./auth.js";
 import type { CourseSummaryDto } from "./catalog.js";
 
 export const PARTNER_MAX_CUSTOM_FIELDS = 10;
@@ -67,7 +67,7 @@ export type ReapplyDeliveryPartnerInput = z.infer<typeof ReapplyDeliveryPartnerS
 export const DeliveryPartnerSignupSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: emailSchema,
-  password: passwordSchema,
+  code: otpCodeSchema,
 }).merge(ApplyDeliveryPartnerSchema);
 export type DeliveryPartnerSignupInput = z.infer<typeof DeliveryPartnerSignupSchema>;
 

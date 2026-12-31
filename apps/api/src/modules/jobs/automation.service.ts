@@ -4,7 +4,7 @@ import { AutomationRule, ReminderTrigger } from "@prisma/client";
 import { Queue } from "bullmq";
 import { completionPct, parseAutomationRuleParams } from "@grslearning/shared";
 import { firstName } from "../../common/utils/text";
-import { NOTIFICATIONS_QUEUE } from "./jobs.constants";
+import { EMAIL_JOB_RETRY, NOTIFICATIONS_QUEUE } from "./jobs.constants";
 import type { ReminderJobData } from "./notifications.processor";
 import { AutomationRepository } from "./automation.repository";
 
@@ -110,9 +110,8 @@ export class AutomationService {
           };
           await this.queue.add("reminder", data, {
             removeOnComplete: 100,
-            removeOnFail: 100,
-            attempts: 3,
-            backoff: { type: "exponential", delay: 30_000 },
+            removeOnFail: 500,
+            ...EMAIL_JOB_RETRY,
           });
           enqueued += 1;
         }

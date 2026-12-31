@@ -1,3 +1,4 @@
+import { pendingApplicationConflict } from "../../common/utils/pending-application";
 import {
   BadRequestException,
   ConflictException,
@@ -229,6 +230,9 @@ export class DeliveryPartnerService {
     const account = await this.repo.findUserByIdOrThrow(user.id);
     if (account.role !== "STUDENT" || await this.repo.findPartnerByUserId(user.id)) {
       throw new ForbiddenException("Only rejected applicants can reapply");
+    }
+    if (await this.repo.findPendingInstructorApplication(user.id)) {
+      throw pendingApplicationConflict("instructor");
     }
 
     let application: DeliveryPartnerApplication;
@@ -955,6 +959,10 @@ export class DeliveryPartnerService {
     if (!course) throw new NotFoundException("Course not found");
     if (course.status !== "PUBLISHED" || course.archivedAt) {
       throw new BadRequestException("Publish and restore this course before assigning it to a delivery partner");
+    }
+    // Org-private courses are seat-gated to their organization only.
+    if (course.ownerOrgId) {
+      throw new BadRequestException("This course belongs to an organization and is private to it");
     }
     if (await this.repo.findCourseAssignment(input.courseId, partnerId)) {
       throw new BadRequestException("This course is already assigned to this partner");

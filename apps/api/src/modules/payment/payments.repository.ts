@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PaymentGateway } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
+import { orderInclude } from "../commerce/orders.repository";
 
 @Injectable()
 export class PaymentsRepository {
@@ -20,6 +21,14 @@ export class PaymentsRepository {
         // session URL instead of opening a second session at the provider.
         ...(providerRedirectUrl !== undefined ? { providerRedirectUrl } : {}),
       },
+    });
+  }
+
+  /** The order a provider's payment id belongs to. */
+  findOrderByPaymentIds(gateway: PaymentGateway, paymentIds: string[]) {
+    return this.prisma.order.findFirst({
+      where: { gateway, providerPaymentId: { in: paymentIds } },
+      include: orderInclude,
     });
   }
 

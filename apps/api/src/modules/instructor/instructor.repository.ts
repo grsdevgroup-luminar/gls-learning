@@ -18,6 +18,15 @@ export class InstructorRepository {
     });
   }
 
+  /** One open role application per account: a pending delivery partner
+   *  application blocks applying to teach until an admin reviews it. */
+  findPendingDeliveryPartnerApplication(userId: string) {
+    return this.prisma.deliveryPartnerApplication.findFirst({
+      where: { userId, status: "PENDING" },
+      select: { id: true },
+    });
+  }
+
   findPendingApplication(userId: string) {
     return this.prisma.instructorApplication.findFirst({
       where: { userId, status: "PENDING" },

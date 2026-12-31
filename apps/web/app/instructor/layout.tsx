@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 const items: NavItem[] = [
   { href: "/instructor", label: "Overview", icon: "LayoutDashboard", exact: true },
   { href: "/instructor/courses", label: "My Courses", icon: "BookOpen" },
+  { href: "/instructor/in-person", label: "In-person training", icon: "Users" },
   { href: "/instructor/earnings", label: "Earnings", icon: "BarChart3" },
   { href: "/instructor/profile", label: "Profile", icon: "UserCog" },
 ];

@@ -1,10 +1,12 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
+import { OnWorkerEvent, Processor, WorkerHost } from "@nestjs/bullmq";
 import { Logger } from "@nestjs/common";
 import { ReminderChannel } from "@prisma/client";
 import { Job } from "bullmq";
+import { EMAIL_TEMPLATES } from "../email/email-templates.registry";
 import { EmailService } from "../email/email.service";
 // import { SmsService } from "../email/sms.service"; // SMS reminders are paused.
 import { NotificationPreferencesService } from "../notifications/notification-preferences.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { NOTIFICATIONS_QUEUE } from "./jobs.constants";
 import { NotificationsRepository } from "./notifications.repository";
 
@@ -42,6 +44,7 @@ export class NotificationsProcessor extends WorkerHost {
     private readonly email: EmailService,
     // private readonly sms: SmsService,
     private readonly prefs: NotificationPreferencesService,
+    private readonly notifications: NotificationsService,
   ) {
     super();
   }
@@ -64,6 +67,10 @@ export class NotificationsProcessor extends WorkerHost {
       return { ok: false, reason: "opted out" };
     }
 
+    // In-app-only event with no email template (jobs queued before such
+    // events were filtered out): nothing to send, so don't retry it.
+    if (body && !EMAIL_TEMPLATES[trigger]) return { ok: false, reason: "no email template" };
+
     if (body) {
       await this.email.sendNotificationEmail(trigger, user.email, user.name, subject, body, href);
     } else {
@@ -76,5 +83,33 @@ export class NotificationsProcessor extends WorkerHost {
     await this.repo.createReminderLog({ userId, channel, trigger, subject, ruleId });
     this.logger.log(`reminder sent (${channel}/${trigger}) to ${userId}`);
     return { ok: true };
+  }
+  /** Fires once a job has used up every retry: the email is now truly lost,
+   *  not "still retrying". Record it as FAILED so it's visible in the email
+   *  log, and alert platform admins about transactional emails (like "You
+   *  have a new course"). Automation reminders are only logged: a provider
+   *  outage during a large run would otherwise flood the admins. */
+  @OnWorkerEvent("failed")
+  async onFailed(job: Job<ReminderJobData> | undefined, err?: Error): Promise<void> {
+    if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
+    const { userId, trigger, subject, ruleId } = job.data;
+    this.logger.error(`email exhausted retries: trigger=${trigger} user=${userId} (${err?.message ?? job.failedReason})`);
+    try {
+      await this.repo.createReminderLog({ userId, channel: job.data.channel, trigger, subject, ruleId, status: "FAILED" });
+    } catch (e) {
+      this.logger.error("Could not record failed email", e as Error);
+    }
+    // Never alert about a failed alert: that email failing again would loop.
+    if (ruleId || trigger === "EMAIL_DELIVERY_FAILED") return;
+    try {
+      await this.notifications.notifyAdmins({
+        event: "EMAIL_DELIVERY_FAILED",
+        title: "An email failed to send",
+        body: `The "${subject}" email (${trigger}) could not be delivered after ${job.attemptsMade} attempts. Check the email provider's logs and limits.`,
+        href: "/admin/marketing",
+      });
+    } catch (e) {
+      this.logger.error("Could not notify admins of a failed email", e as Error);
+    }
   }
 }

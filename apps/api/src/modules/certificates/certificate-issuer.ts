@@ -1,5 +1,11 @@
 import type { CertificateIssuerDto } from "@grslearning/shared";
 
+/** The course a certificate is for: through the enrollment, or directly when
+ *  it was issued without an account. A DB constraint requires one of them. */
+export function certificateCourse<C>(cert: { enrollment: { course: C } | null; course: C | null }): C {
+  return (cert.enrollment?.course ?? cert.course)!;
+}
+
 /** Prisma select for a certificate's branding version (null = GRS template). */
 export const ISSUER_BRANDING_SELECT = {
   select: {

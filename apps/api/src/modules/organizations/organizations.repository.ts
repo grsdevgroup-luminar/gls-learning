@@ -8,13 +8,25 @@ export const ORG_INCLUDE = {
   // Active roster only — a soft-removed member (see OrgMember.removedAt) is
   // no longer part of the org's day-to-day view; their history is admin-only,
   // via findMembershipHistory below.
-  members: { where: { removedAt: null }, orderBy: { joinedAt: "asc" } },
+  members: { where: { removedAt: null }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }] },
   _count: { select: { courseAssignments: true } },
+  plan: { select: { name: true, isFree: true } },
 } satisfies Prisma.OrganizationInclude;
 
 export type OrgRow = Prisma.OrganizationGetPayload<{
   include: typeof ORG_INCLUDE;
 }>;
+
+/** The only org columns ordinary members get back (see MyOrganizationDto). */
+const MY_ORG_SELECT = {
+  id: true,
+  slug: true,
+  name: true,
+  status: true,
+  accessLocksAt: true,
+  _count: { select: { courseAssignments: true } },
+} satisfies Prisma.OrganizationSelect;
+export type MyOrgRow = Prisma.OrganizationGetPayload<{ select: typeof MY_ORG_SELECT }>;
 
 @Injectable()
 export class OrganizationsRepository {
@@ -32,9 +44,33 @@ export class OrganizationsRepository {
       });
   }
 
-  findAdminMembership(orgId: string, userId: string) {
+  /** `allowStaff` also accepts the org's STAFF (read-only team) users. */
+  findAdminMembership(orgId: string, userId: string, allowStaff = false) {
     return this.prisma.orgMember.findFirst({
-      where: { orgId, userId, role: "ADMIN", removedAt: null },
+      where: { orgId, userId, role: { in: allowStaff ? ["ADMIN", "STAFF"] : ["ADMIN"] }, removedAt: null },
+    });
+  }
+
+  /** Active STAFF users plus pending STAFF invites — checked against ORG_STAFF_LIMIT. */
+  async countStaff(orgId: string) {
+    const [members, invites] = await Promise.all([
+      this.prisma.orgMember.count({ where: { orgId, role: "STAFF", removedAt: null } }),
+      this.prisma.orgInvitation.count({
+        where: { orgId, role: "STAFF", claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
+      }),
+    ]);
+    return members + invites;
+  }
+
+  /** A removed STAFF user goes back to STUDENT unless they still help run another org. */
+  revertStaffRole(userId: string) {
+    return this.prisma.user.updateMany({
+      where: {
+        id: userId,
+        role: "ORG_ADMIN",
+        orgMemberships: { none: { role: { in: ["ADMIN", "STAFF"] }, removedAt: null } },
+      },
+      data: { role: "STUDENT" },
     });
   }
 
@@ -93,9 +129,29 @@ export class OrganizationsRepository {
     return this.db(tx).organization.update({ where: { id: orgId }, data });
   }
 
+  findPendingOrganizationApplications() {
+    return this.prisma.organizationApplication.findMany({
+      where: { status: "PENDING" },
+      orderBy: { appliedAt: "asc" },
+      select: { id: true, orgName: true, name: true, email: true, country: true, seatCount: true, businessNumber: true, customFields: true, appliedAt: true },
+    });
+  }
+
+  findOrganizationApplication(id: string) {
+    return this.prisma.organizationApplication.findUnique({ where: { id } });
+  }
+
+  /** Only a PENDING application changes; count 0 means someone else already decided. */
+  reviewOrganizationApplication(id: string, status: "APPROVED" | "REJECTED", reviewedBy: string | null, note: string | null, tx?: Db) {
+    return this.db(tx).organizationApplication.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status, reviewedBy, note, reviewedAt: new Date() },
+    });
+  }
+
   createOrganizationWithAdmin(
     org: Omit<Prisma.OrganizationCreateInput, "usedSeats">,
-    admin: { email: string; name: string; passwordHash: string },
+    admin: { email: string; name: string },
     tx: Db,
   ) {
     return this.db(tx).organization.create({
@@ -111,9 +167,7 @@ export class OrganizationsRepository {
               create: {
                 email: admin.email,
                 name: admin.name,
-                passwordHash: admin.passwordHash,
                 role: "ORG_ADMIN",
-                mustChangePassword: true,
               },
             },
           },
@@ -190,15 +244,16 @@ export class OrganizationsRepository {
     name: string,
     role: Prisma.OrgMemberCreateInput["role"],
     tx?: Db,
+    title: string | null = null,
   ) {
     const db = this.db(tx);
     const active = await db.orgMember.findFirst({
       where: { orgId, email, removedAt: null },
     });
     if (active) {
-      return db.orgMember.update({ where: { id: active.id }, data: { userId, role } });
+      return db.orgMember.update({ where: { id: active.id }, data: { userId, role, title } });
     }
-    return db.orgMember.create({ data: { orgId, userId, name, email, role } });
+    return db.orgMember.create({ data: { orgId, userId, name, email, role, title } });
   }
 
   incrementUsedSeats(orgId: string, tx?: Db) {
@@ -208,10 +263,26 @@ export class OrganizationsRepository {
     });
   }
 
-  markInvitationClaimed(token: string, tx?: Db) {
-    return this.db(tx).orgInvitation.update({
-      where: { token },
+  /** Single use: false when the token was already claimed/declined/expired. */
+  async markInvitationClaimed(token: string, tx?: Db): Promise<boolean> {
+    const { count } = await this.db(tx).orgInvitation.updateMany({
+      where: { token, claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
       data: { claimedAt: new Date() },
+    });
+    return count > 0;
+  }
+
+  /** Takes one seat only if one is free (Prisma can't compare two columns). */
+  async takeSeat(orgId: string, tx?: Db): Promise<boolean> {
+    const updated = await this.db(tx).$executeRaw(Prisma.sql`
+      UPDATE "Organization" SET "usedSeats" = "usedSeats" + 1
+       WHERE "id" = ${orgId} AND "usedSeats" < "seatCount"`);
+    return updated > 0;
+  }
+
+  countPendingInvites(orgId: string, role: "MEMBER" | "STAFF") {
+    return this.prisma.orgInvitation.count({
+      where: { orgId, role, claimedAt: null, declinedAt: null, expiresAt: { gt: new Date() } },
     });
   }
 
@@ -228,6 +299,7 @@ export class OrganizationsRepository {
     return Promise.all([
       this.prisma.course.count({ where: { ownerOrgId: orgId } }),
       this.prisma.certificate.count({ where: { branding: { orgId } } }),
+      this.prisma.order.count({ where: { orgId, purpose: "ORG_SUBSCRIPTION" } }),
     ]);
   }
 
@@ -277,8 +349,8 @@ export class OrganizationsRepository {
   /** Soft delete — the row is kept (with removedAt/removedBy/removedReason
    *  set) so a platform admin can see and restore it later. See OrgMember's
    *  doc comment in schema.prisma. */
-  softRemoveMember(memberId: string, removedBy: string, removedReason: string | null) {
-    return this.prisma.orgMember.update({
+  softRemoveMember(memberId: string, removedBy: string, removedReason: string | null, tx?: Db) {
+    return this.db(tx).orgMember.update({
       where: { id: memberId },
       data: { removedAt: new Date(), removedBy, removedReason },
     });
@@ -310,9 +382,9 @@ export class OrganizationsRepository {
     });
   }
 
-  decrementUsedSeats(orgId: string) {
-    return this.prisma.organization.update({
-      where: { id: orgId },
+  decrementUsedSeats(orgId: string, tx?: Db) {
+    return this.db(tx).organization.updateMany({
+      where: { id: orgId, usedSeats: { gt: 0 } },
       data: { usedSeats: { decrement: 1 } },
     });
   }
@@ -434,7 +506,7 @@ export class OrganizationsRepository {
   findOrganizationsByIds(ids: string[]) {
     return this.prisma.organization.findMany({
       where: { id: { in: ids } },
-      include: ORG_INCLUDE,
+      select: MY_ORG_SELECT,
     });
   }
 

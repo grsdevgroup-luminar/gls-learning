@@ -19,7 +19,6 @@ import { CreditCard, Building2, Users2, Bell, Check, Loader2 } from 'lucide-reac
 import { toast } from 'sonner';
 import { FormSkeleton, PageHeaderSkeleton } from '@/components/shared/loading-skeletons';
 import { HomeCoursesCard } from './_components/home-courses-card';
-import { ChangePasswordCard } from '@/components/shared/change-password-card';
 
 /** Admin notification toggles. Keys are persisted in `settings.notifications`. */
 const NOTIFICATION_TOGGLES: { key: string; label: string }[] = [
@@ -197,8 +196,6 @@ export default function AdminSettings() {
           </p>
         </CardContent>
       </Card>
-
-      <ChangePasswordCard />
 
       {/* Notifications */}
       <Card>

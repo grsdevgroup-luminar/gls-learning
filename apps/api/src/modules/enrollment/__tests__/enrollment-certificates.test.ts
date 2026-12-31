@@ -29,6 +29,10 @@ const certRow = {
   revokedAt: null,
   revokedReason: null,
   brandingId: null,
+  issuedById: null,
+  courseId: null,
+  learnerEmail: null,
+  soldPriceCents: null,
 };
 
 function p2002() {
@@ -109,6 +113,7 @@ function makeService(overrides: {
     alerts,
     notifications,
     { hasPendingRoleApplication: vi.fn().mockResolvedValue(false), hasDeliveryPartnerApplicantStatus: vi.fn().mockResolvedValue(false) } as never,
+    {} as never,
   );
 
   return { service, repo, prisma, notifications };
@@ -166,14 +171,14 @@ describe("EnrollmentService certificate persistence", () => {
       "C-1",
       {},
       null, // GRS course → GRS template
+      null, // completed online → no issuer
     );
   });
 
   it.each([
-    ["enabled with saved branding", { customCertificatesEnabled: true, certificateBrandings: [{ id: "brand-v2" }] }, "brand-v2"],
-    ["enabled but branding not saved yet", { customCertificatesEnabled: true, certificateBrandings: [] }, null],
-    ["switched off", { customCertificatesEnabled: false, certificateBrandings: [{ id: "brand-v2" }] }, null],
-  ])("org-owned course, custom certificates %s → issued with branding %s", async (_label, ownerOrg, expected) => {
+    ["saved", { certificateBrandings: [{ id: "brand-v2" }] }, "brand-v2"],
+    ["not saved yet", { certificateBrandings: [] }, null],
+  ])("org-owned course on any plan, branding %s → issued with branding %s", async (_label, ownerOrg, expected) => {
     const { service, repo } = makeService({});
     mockSequentialAccess(repo, [lesson1]);
     vi.mocked(repo.findLessonProgress).mockResolvedValue(null);

@@ -26,6 +26,7 @@ import { CheckoutController } from "./checkout.controller";
 import { CartService } from "./cart.service";
 import { CartController } from "./cart.controller";
 import { CartRepository } from "./cart.repository";
+import { OrgSubscriptionActivator } from "../billing/org-subscription.activator";
 
 // Single module for the whole commerce surface (pricing, coupons, checkout,
 // orders, payments) to keep the order ↔ payment relationship free of circular
@@ -63,6 +64,7 @@ import { CartRepository } from "./cart.repository";
     PaymentGatewayFactory,
     CartService,
     CartRepository,
+    OrgSubscriptionActivator,
   ],
   exports: [
     PricingService,

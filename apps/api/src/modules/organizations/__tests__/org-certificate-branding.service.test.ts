@@ -5,8 +5,8 @@ import type { PrismaService } from "../../../prisma/prisma.service";
 import { OrgCertificateBrandingSchema, type OrgCertificateBrandingInput } from "@grslearning/shared";
 import { OrgCertificateBrandingService } from "../org-certificate-branding.service";
 
-const platformAdmin: RequestUser = { id: "admin_1", email: "a@grs.dev", role: "ADMIN", mustChangePassword: false };
-const orgAdmin: RequestUser = { id: "org_admin_1", email: "o@acme.io", role: "ORG_ADMIN", mustChangePassword: false };
+const platformAdmin: RequestUser = { id: "admin_1", email: "a@grs.dev", role: "ADMIN" };
+const orgAdmin: RequestUser = { id: "org_admin_1", email: "o@acme.io", role: "ORG_ADMIN" };
 
 const input: OrgCertificateBrandingInput = {
   fontPreset: "elegant",
@@ -31,8 +31,8 @@ const input: OrgCertificateBrandingInput = {
   website: "acme.io",
 };
 
-function makePrisma(opts: { enabled?: boolean; member?: boolean; org?: boolean; auditFails?: boolean } = {}) {
-  const { enabled = true, member = true, org = true, auditFails = false } = opts;
+function makePrisma(opts: { member?: boolean; org?: boolean; auditFails?: boolean } = {}) {
+  const { member = true, org = true, auditFails = false } = opts;
   const created = { id: "brand_1", ...input, createdAt: new Date("2026-12-07T00:00:00Z") };
   const tx = {
     orgCertificateBranding: { create: vi.fn().mockResolvedValue(created) },
@@ -43,7 +43,7 @@ function makePrisma(opts: { enabled?: boolean; member?: boolean; org?: boolean; 
   const prisma = {
     organization: {
       findFirst: vi.fn().mockResolvedValue(org
-        ? { id: "org_1", status: "ACTIVE", accessLocksAt: null, customCertificatesEnabled: enabled }
+        ? { id: "org_1", status: "ACTIVE", accessLocksAt: null }
         : null),
     },
     orgMember: { findFirst: vi.fn().mockResolvedValue(member ? { id: "m_1" } : null) },
@@ -136,8 +136,8 @@ describe("OrgCertificateBrandingService", () => {
     mocks = makePrisma();
   });
 
-  it("returns the enabled flag and no branding when none saved", async () => {
-    await expect(svc().get(orgAdmin, "acme")).resolves.toEqual({ enabled: true, current: null });
+  it("returns no branding when none saved", async () => {
+    await expect(svc().get(orgAdmin, "acme")).resolves.toEqual({ current: null });
   });
 
   it("saves a new branding version with a strict audit row", async () => {
@@ -153,12 +153,6 @@ describe("OrgCertificateBrandingService", () => {
     expect(res.current?.id).toBe("brand_1");
   });
 
-  it("refuses to save until GRS Learning enables custom certificates", async () => {
-    mocks = makePrisma({ enabled: false });
-    await expect(svc().save(orgAdmin, "acme", input)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
-  });
-
   it("rejects users who aren't an admin of the organization", async () => {
     mocks = makePrisma({ member: false });
     await expect(svc().save(orgAdmin, "acme", input)).rejects.toBeInstanceOf(ForbiddenException);
@@ -167,7 +161,7 @@ describe("OrgCertificateBrandingService", () => {
 
   it("lets platform admins manage any organization", async () => {
     mocks = makePrisma({ member: false });
-    await expect(svc().save(platformAdmin, "acme", input)).resolves.toMatchObject({ enabled: true });
+    await expect(svc().save(platformAdmin, "acme", input)).resolves.toMatchObject({ current: { id: "brand_1" } });
     expect(mocks.prisma.orgMember.findFirst).not.toHaveBeenCalled();
   });
 

@@ -22,6 +22,8 @@ function makeService(
     hasUnrefundedPurchase: vi.fn().mockResolvedValue(false),
     findPassedQuizLessons: vi.fn().mockResolvedValue([]),
     findPendingReviewQuizLessons: vi.fn().mockResolvedValue([]),
+    findSeatPausedOrgIds: vi.fn().mockResolvedValue(new Set()),
+    isCourseOnHold: vi.fn().mockResolvedValue(false),
     ...repoOverrides,
   } as unknown as EnrollmentRepository;
   const config = { get: vi.fn() } as unknown as ConfigService<Env, true>;
@@ -35,6 +37,7 @@ function makeService(
     alerts,
     notifications,
     { hasPendingRoleApplication, hasDeliveryPartnerApplicantStatus } as never,
+    {} as never,
   );
 }
 
@@ -293,6 +296,85 @@ describe("EnrollmentService org-suspension gating", () => {
       });
 
       await expect(service.enrollFree(userId, courseId)).resolves.toMatchObject({ courseId });
+    });
+  });
+
+  describe("seat pause (more learners than the plan's seats)", () => {
+    const privateCourse = (orgAssignments: ReturnType<typeof memberOrg>[]) => ({
+      status: "PUBLISHED",
+      visibility: "PRIVATE",
+      basePriceCents: 0,
+      orgAssignments,
+      deliveryPartnerAssignments: [],
+    });
+
+    it("refuses a new enrollment for a paused learner with the seat message", async () => {
+      const service = makeService({
+        findCourseAccess: vi.fn().mockResolvedValue(privateCourse([memberOrg("org_1", "TRIAL")])),
+        findSeatPausedOrgIds: vi.fn().mockResolvedValue(new Set(["org_1"])),
+      });
+      await expect(service.enrollFree(userId, courseId)).rejects.toThrow("doesn't include your seat");
+    });
+
+    it("blocks lessons for a paused learner but keeps another org's seat working", async () => {
+      const lesson = (orgs: ReturnType<typeof memberOrg>[]) => ({
+        id: lessonId,
+        section: { courseId, course: { ...privateCourse(orgs), sections: [{ lessons: [{ id: lessonId }] }] } },
+      });
+      const paused = makeService({
+        findLessonAccessContext: vi.fn().mockResolvedValue(lesson([memberOrg("org_1", "TRIAL")])),
+        findIdByUserAndCourse: vi.fn().mockResolvedValue({ id: "enroll_1" }),
+        findSeatPausedOrgIds: vi.fn().mockResolvedValue(new Set(["org_1"])),
+      });
+      await expect(paused.assertLessonAccessible(userId, lessonId)).rejects.toThrow("doesn't include your seat");
+
+      const seatedElsewhere = makeService({
+        findLessonAccessContext: vi.fn().mockResolvedValue(lesson([memberOrg("org_1", "TRIAL"), memberOrg("org_2", "ACTIVE")])),
+        findIdByUserAndCourse: vi.fn().mockResolvedValue({ id: "enroll_1" }),
+        findCompletedLessonIds: vi.fn().mockResolvedValue([]),
+        findSeatPausedOrgIds: vi.fn().mockResolvedValue(new Set(["org_1"])),
+      });
+      await expect(seatedElsewhere.assertLessonAccessible(userId, lessonId)).resolves.not.toThrow();
+    });
+
+    it("holds an organization course beyond the plan's course limit for enrollment and lessons", async () => {
+      const course = { ...privateCourse([memberOrg("org_1", "ACTIVE")]), id: courseId, ownerOrgId: "org_1" };
+      const isCourseOnHold = vi.fn().mockResolvedValue(true);
+      const service = makeService({
+        findCourseAccess: vi.fn().mockResolvedValue(course),
+        findLessonAccessContext: vi.fn().mockResolvedValue({
+          id: lessonId,
+          section: { courseId, course: { ...course, sections: [{ lessons: [{ id: lessonId }] }] } },
+        }),
+        findIdByUserAndCourse: vi.fn().mockResolvedValue({ id: "enroll_1" }),
+        isCourseOnHold,
+      });
+      await expect(service.enrollFree(userId, courseId)).rejects.toThrow("on hold");
+      await expect(service.assertLessonAccessible(userId, lessonId)).rejects.toThrow("on hold");
+      expect(isCourseOnHold).toHaveBeenCalledWith(courseId);
+    });
+
+    it("never checks the hold for a course no organization made", async () => {
+      const isCourseOnHold = vi.fn();
+      const service = makeService({
+        findCourseAccessContext: vi.fn().mockResolvedValue({ ...privateCourse([]), id: courseId, ownerOrgId: null }),
+        isCourseOnHold,
+      });
+      await expect(service.adminGrantBlockReason(userId, courseId)).resolves.toBeNull();
+      expect(isCourseOnHold).not.toHaveBeenCalled();
+    });
+
+    it("never looks up seats for a free public course", async () => {
+      const findSeatPausedOrgIds = vi.fn();
+      const service = makeService({
+        findCourseAccessContext: vi.fn().mockResolvedValue({
+          ...privateCourse([memberOrg("org_1", "TRIAL")]),
+          visibility: "PUBLIC",
+        }),
+        findSeatPausedOrgIds,
+      });
+      await expect(service.adminGrantBlockReason(userId, courseId)).resolves.toBeNull();
+      expect(findSeatPausedOrgIds).not.toHaveBeenCalled();
     });
   });
 

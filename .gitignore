@@ -66,3 +66,6 @@ docs/plans
 
 # Bunny migration progress (local only)
 bunny-migration-state*.json
+
+# redis dumps
+dump.rdb

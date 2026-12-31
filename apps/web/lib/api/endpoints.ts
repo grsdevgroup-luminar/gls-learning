@@ -57,13 +57,20 @@ import type {
   InstructorMonthlyEarningsDto,
   MyOrderStatsDto,
   OrderDto,
+  OrgUploadAllowanceDto,
   TusUploadDto,
   UploadCompleteDto,
   UploadStatusDto,
   CreateTusUploadInput,
   CreateOrganizationInput,
   CreateOrganizationResultDto,
+  MyOrganizationDto,
   OrganizationDto,
+  OrgPlanDto,
+  OrgBillingDto,
+  UpsertOrgPlanInput,
+  AssignOrgPlanInput,
+  OrganizationApplicationDto,
   OrgCertificateBrandingInput,
   OrgCertificateBrandingStateDto,
   Paginated,
@@ -121,6 +128,10 @@ import type {
   ActivityPeriod,
   CategoryDto,
   WatchTimeResultDto,
+  IssueInPersonCertificatesInput,
+  IssueInPersonCertificatesResultDto,
+  InPersonAccountDto,
+  InPersonPreviewDto,
 } from "@grslearning/shared";
 import { apiFetch, apiFetchMultipart } from "./client";
 
@@ -394,6 +405,12 @@ export const api = {
     apiFetch<InstructorExpertiseChangeRequestDto>(`/admin/instructor-expertise-change-requests/` + id + `/reject`, { method: "POST", body: { note } }),
   // certificates
   myCertificates: () => apiFetch<CertificateDto[]>("/me/certificates"),
+  issueInPersonCertificates: (body: IssueInPersonCertificatesInput) =>
+    apiFetch<IssueInPersonCertificatesResultDto>("/instructor/in-person-certificates", { method: "POST", body }),
+  inPersonAccount: (email: string) =>
+    apiFetch<InPersonAccountDto>(`/instructor/in-person-account${qs({ email })}`),
+  previewInPersonCertificates: (body: IssueInPersonCertificatesInput) =>
+    apiFetch<InPersonPreviewDto>("/instructor/in-person-certificates/preview", { method: "POST", body }),
   // lesson notes (private per learner; enrollment required to write)
   lessonNote: (lessonId: string) =>
     apiFetch<LessonNoteDto | null>(`/me/lessons/${lessonId}/note`),
@@ -724,6 +741,8 @@ export const api = {
 /** Own-course listing includes revenue (owner-only field). `orgAssignmentCount`
  *  is only ever populated by the admin course list, not the instructor's own. */
 export type InstructorCourseDto = CourseSummaryDto & {
+  /** Organization course beyond the plan's course limit: learners can't open it until the org upgrades. */
+  onHold?: boolean;
   revenueCents: number;
   orgAssignmentCount?: number;
 };
@@ -743,32 +762,32 @@ export type OrgLearningDashboardDto = {
 };
 
 export const orgApi = {
-  /** Provisions the org's admin account directly (temp password) — the
-   *  response is the only time the raw password is ever returned. */
+  /** Provisions the org's admin account directly; the admin signs in with
+   *  an emailed one-time code. */
   create: (body: CreateOrganizationInput) =>
     apiFetch<CreateOrganizationResultDto>("/organizations", { method: "POST", body }),
   list: () => apiFetch<OrganizationDto[]>("/organizations"),
+  applications: () => apiFetch<OrganizationApplicationDto[]>("/admin/organization-applications"),
+  rejectApplication: (id: string, note: string) =>
+    apiFetch<{ ok: true }>(`/admin/organization-applications/${id}/reject`, { method: "POST", body: { note } }),
   remove: (orgId: string) =>
     apiFetch<{ ok: true }>(`/organizations/${orgId}`, { method: "DELETE" }),
   bySlug: (idOrSlug: string) =>
     apiFetch<OrganizationDto>(`/organizations/${idOrSlug}`),
-  mine: () => apiFetch<OrganizationDto[]>("/me/organizations"),
-  /** `seatCount`, `status`, `suspensionMode` and `graceDays` are platform-admin
-   *  only — the API rejects them from an org admin. */
+  mine: () => apiFetch<MyOrganizationDto[]>("/me/organizations"),
+  /** `status`, `suspensionMode` and `graceDays` are platform-admin only — the
+   *  API rejects them from an org admin. Limits come from the org's plan. */
   update: (
     orgId: string,
     body: Partial<{
       name: string;
       domain: string;
       logoUrl: string;
-      seatCount: number;
       status: OrganizationDto["status"];
       suspensionMode: NonNullable<OrganizationDto["suspensionMode"]>;
       graceDays: number;
-      courseUploadEnabled: boolean;
-      courseLimit: number;
-      courseMinutesLimit: number;
-      customCertificatesEnabled: boolean;
+      /** Platform admin only. */
+      requestedSeats: number | null;
     }>,
   ) => apiFetch<OrganizationDto>(`/organizations/${orgId}`, { method: "PATCH", body }),
   certificateBranding: (idOrSlug: string) =>
@@ -779,13 +798,14 @@ export const orgApi = {
       method: "PUT",
       body,
     }),
-  invite: (orgId: string, email: string) =>
+  /** STAFF = a team user (role name in `title`); only the org owner may invite. */
+  invite: (orgId: string, email: string, staffTitle?: string) =>
     apiFetch<{ id: string; token: string; email: string }>(
       `/organizations/${orgId}/invite`,
-      { method: "POST", body: { email, role: "MEMBER" } },
+      { method: "POST", body: staffTitle ? { email, role: "STAFF", title: staffTitle } : { email, role: "MEMBER" } },
     ),
   invitations: (orgId: string) =>
-    apiFetch<{ id: string; email: string; role: string; expiresAt: string }[]>(
+    apiFetch<{ id: string; email: string; role: string; title: string | null; expiresAt: string }[]>(
       `/organizations/${orgId}/invitations`,
     ),
   cancelInvitation: (orgId: string, inviteId: string) =>
@@ -803,12 +823,13 @@ export const orgApi = {
     apiFetch<{
       valid: boolean;
       email: string | null;
-      role: "ADMIN" | "MEMBER" | null;
+      role: "ADMIN" | "MEMBER" | "STAFF" | null;
+      title: string | null;
       orgName: string | null;
       orgSlug: string | null;
     }>(`/organizations/invitations/${token}`),
   claim: (token: string) =>
-    apiFetch<OrganizationDto>(`/organizations/claim/${token}`, { method: "POST" }),
+    apiFetch<MyOrganizationDto>(`/organizations/claim/${token}`, { method: "POST" }),
   decline: (token: string) =>
     apiFetch<{ ok: true }>(`/organizations/decline/${token}`, { method: "POST" }),
   courses: (orgId: string) =>
@@ -825,6 +846,33 @@ export const orgApi = {
   unassignCourse: (orgId: string, courseId: string) =>
     apiFetch<OrganizationDto>(`/organizations/${orgId}/courses/${courseId}`, {
       method: "DELETE",
+    }),
+  /** Owner only: current plan, usage, purchasable plans and plan payments. */
+  billing: (orgId: string) =>
+    apiFetch<import("@grslearning/shared").OrgBillingDto>(`/organizations/${orgId}/billing`),
+  /** The server prices the plan; expectedTotalCents only guards against a stale page (409). */
+  billingCheckout: (
+    orgId: string,
+    body: import("@grslearning/shared").OrgBillingCheckoutInput,
+    idempotencyKey: string,
+    signal?: AbortSignal,
+  ) =>
+    apiFetch<CheckoutSessionDto>(`/organizations/${orgId}/billing/checkout`, {
+      method: "POST",
+      body,
+      signal,
+      headers: { "Idempotency-Key": idempotencyKey },
+    }),
+  /** Owner only: ask GRS Learning for a custom plan (one open request at a time). */
+  requestCustomPlan: (orgId: string, note?: string, selection?: import("@grslearning/shared").PlanBuildSelection) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request`, {
+      method: "POST",
+      body: { note: note || undefined, selection },
+    }),
+  /** Owner only: withdraw the open custom plan request. */
+  cancelCustomPlanRequest: (orgId: string) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request/cancel`, {
+      method: "POST",
     }),
 };
 
@@ -889,6 +937,39 @@ export const pricingAdminApi = {
     apiFetch<{ currency: string; rate: number }>(
       `/admin/pricing/fx-rate${qs({ currency })}`,
     ),
+};
+
+/** Platform admin: org subscription plans (prices in AUD cents, null limit = unlimited). */
+export const orgPlansAdminApi = {
+  list: () => apiFetch<OrgPlanDto[]>("/admin/org-plans"),
+  create: (body: UpsertOrgPlanInput) =>
+    apiFetch<OrgPlanDto>("/admin/org-plans", { method: "POST", body }),
+  /** Full object; saving re-applies the limits to every org on the plan. */
+  update: (id: string, body: UpsertOrgPlanInput) =>
+    apiFetch<OrgPlanDto>(`/admin/org-plans/${id}`, { method: "PUT", body }),
+  /** 409 while any org/order uses the plan — deactivate it instead. */
+  remove: (id: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-plans/${id}`, { method: "DELETE" }),
+  assign: (orgId: string, body: AssignOrgPlanInput) =>
+    apiFetch<OrganizationDto>(`/admin/organizations/${orgId}/plan`, { method: "PUT", body }),
+  /** Turn down an open custom plan request; the owner is emailed the reason. */
+  declineCustomPlanRequest: (orgId: string, reason?: string) =>
+    apiFetch<{ ok: true }>(`/admin/organizations/${orgId}/custom-plan-request/decline`, {
+      method: "POST",
+      body: { reason: reason || undefined },
+    }),
+  refundOrder: (orderId: string, reason: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-billing/orders/${orderId}/refund`, { method: "POST", body: { reason } }),
+  billing: (orgId: string) => apiFetch<OrgBillingDto>(`/organizations/${orgId}/billing`),
+  /** Custom plan options (what owners pick from) and what every request includes. */
+  options: () => apiFetch<import("@grslearning/shared").OrgPlanOptionsAdminDto>("/admin/org-plan-options"),
+  createOption: (body: import("@grslearning/shared").UpsertOrgPlanOptionInput) =>
+    apiFetch<import("@grslearning/shared").OrgPlanOptionDto>("/admin/org-plan-options", { method: "POST", body }),
+  /** Applies to new builds only; plans already built keep their own copy. */
+  updateOption: (id: string, body: import("@grslearning/shared").UpsertOrgPlanOptionInput) =>
+    apiFetch<import("@grslearning/shared").OrgPlanOptionDto>(`/admin/org-plan-options/${id}`, { method: "PUT", body }),
+  removeOption: (id: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-plan-options/${id}`, { method: "DELETE" }),
 };
 
 // ── authoring (instructor/admin course builder) ────────────────────────────
@@ -1078,6 +1159,13 @@ export const authoringApi = {
     apiFetch<AuthoringQuizDto>(`/quizzes/${quizId}/groups`, { method: "DELETE" }),
   createTusUpload: (body: CreateTusUploadInput) =>
     apiFetch<TusUploadDto>("/media/tus", { method: "POST", body }),
+
+  /** Organization owners: upload minutes left and unfinished uploads. */
+  orgUploadAllowance: () => apiFetch<OrgUploadAllowanceDto>("/media/org-upload-allowance"),
+
+  /** Keeps an upload's reserved minutes while the browser is still sending. */
+  uploadHeartbeat: (uploadId: string) =>
+    apiFetch<void>(`/media/uploads/${uploadId}/heartbeat`, { method: "POST" }),
 
   completeUpload: (uploadId: string) =>
     apiFetch<UploadCompleteDto>(`/media/uploads/${uploadId}/complete`, {

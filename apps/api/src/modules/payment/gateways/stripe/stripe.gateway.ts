@@ -15,7 +15,7 @@ import type {
   WebhookInput,
   WebhookResult,
 } from "../../interfaces/payment-gateway.interface";
-import type { OrderRow } from "../../types";
+import { orderLabel, type OrderRow } from "../../types";
 import { GATEWAY_TIMEOUT_MS } from "../gateway-timeout";
 
 @Injectable()
@@ -65,10 +65,7 @@ export class StripeGateway implements PaymentGateway {
               currency: order.currency.toLowerCase(),
               unit_amount: order.totalCents,
               product_data: {
-                name:
-                  order.items.length === 1
-                    ? order.items[0].titleSnapshot
-                    : `${order.items.length} courses`,
+                name: orderLabel(order),
               },
             },
           },
@@ -193,6 +190,31 @@ export class StripeGateway implements PaymentGateway {
           currency: session.currency ?? "",
         };
     }
+    // `amount_refunded` is the running total, so a later partial refund that
+    // completes the full amount counts as full.
+    if (event.type === "charge.refunded") {
+      const charge = event.data.object;
+      return {
+        eventId: event.id,
+        reversal: { kind: "REFUND", paymentIds: idOf(charge.payment_intent), amountCents: charge.amount_refunded, currency: charge.currency },
+      };
+    }
+    // `closed` also fires when the dispute was won or an inquiry ended.
+    if (event.type === "charge.dispute.created" || (event.type === "charge.dispute.closed" && event.data.object.status === "lost")) {
+      const dispute = event.data.object;
+      return {
+        eventId: event.id,
+        reversal: {
+          kind: event.type === "charge.dispute.created" ? "DISPUTE_OPENED" : "DISPUTE_LOST",
+          paymentIds: idOf(dispute.payment_intent),
+          amountCents: dispute.amount,
+          currency: dispute.currency,
+        },
+      };
+    }
     return { eventId: event.id };
   }
 }
+
+const idOf = (ref: string | { id: string } | null): string[] =>
+  ref ? [typeof ref === "string" ? ref : ref.id] : [];

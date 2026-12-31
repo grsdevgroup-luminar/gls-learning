@@ -61,8 +61,8 @@ function toCurrent(row: BrandingRow): NonNullable<OrgCertificateBrandingStateDto
 
 /**
  * An organization's certificate branding (logo, signatory, footer), used on
- * certificates for courses the organization owns once GRS Learning has
- * switched `customCertificatesEnabled` on. Saving appends a new version —
+ * certificates for courses the organization owns. Available to every
+ * organization, whatever its plan. Saving appends a new version —
  * certificates keep the version they were issued with.
  */
 @Injectable()
@@ -73,7 +73,6 @@ export class OrgCertificateBrandingService {
     const org = await this.assertOrgAdmin(user, idOrSlug);
     const current = await this.current(org.id);
     return {
-      enabled: org.customCertificatesEnabled,
       current: current ? toCurrent(current) : null,
     };
   }
@@ -81,9 +80,6 @@ export class OrgCertificateBrandingService {
   /** Goes live immediately for newly issued certificates; audited. */
   async save(user: RequestUser, idOrSlug: string, input: OrgCertificateBrandingInput): Promise<OrgCertificateBrandingStateDto> {
     const org = await this.assertOrgAdmin(user, idOrSlug);
-    if (!org.customCertificatesEnabled) {
-      throw new ForbiddenException("Custom certificates aren't enabled for your organization. Contact GRS Learning.");
-    }
     const saved = await this.prisma.$transaction(async (tx) => {
       const row = await tx.orgCertificateBranding.create({
         data: { ...input, orgId: org.id, createdById: user.id },
@@ -124,7 +120,7 @@ export class OrgCertificateBrandingService {
       });
       return row;
     });
-    return { enabled: true, current: toCurrent(saved) };
+    return { current: toCurrent(saved) };
   }
 
   private current(orgId: string) {
@@ -140,7 +136,7 @@ export class OrgCertificateBrandingService {
   private async assertOrgAdmin(user: RequestUser, idOrSlug: string) {
     const org = await this.prisma.organization.findFirst({
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-      select: { id: true, status: true, accessLocksAt: true, customCertificatesEnabled: true },
+      select: { id: true, status: true, accessLocksAt: true },
     });
     if (!org) throw new NotFoundException("Organization not found");
     if (user.role === "ADMIN") return org;

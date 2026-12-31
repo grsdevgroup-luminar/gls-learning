@@ -7,6 +7,7 @@ import { CoursePageForm } from "./course-page-form";
 import { CurriculumEditor } from "./curriculum-editor";
 import { CourseResources } from "./course-resources";
 import { useCourseBuilder } from "./use-course-builder";
+import { OrgUploadProvider } from "@/components/shared/org-upload";
 import { CourseStatusBadge } from "@/components/shared/course-status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,7 @@ export function CourseBuilder({
     dragSection, setDragSection, dragLesson, setDragLesson, collapsedSections, sections, totalLessons, moveSection, moveLesson,
     submissionIssues, revealLesson,
     addSection, patchSection, removeSection, addLesson, patchLesson, setLessonType, removeLesson,
-    handleThumbnailFile, save, onBack,
+    handleThumbnailFile, save, saveDraftForVideo, onBack,
   } = useCourseBuilder({ courseId, mode, revisionMode, basePath, selfPublish, defaultCertifiedBy });
   if (courseId && isLoading) {
     return (
@@ -96,7 +97,7 @@ export function CourseBuilder({
         savingAction={savingAction}
         published={published}
         onBack={onBack}
-        onSave={save}
+        onSave={(action) => save(action)}
         approvalMode={!!revisionApprovalRequestId}
         onApprove={onApproveRevision}
         approving={approvingRevision}
@@ -141,6 +142,10 @@ export function CourseBuilder({
             <CoursePageForm value={pageContent} onChange={setPageContent}
               whatYouLearn={whatYouLearn} onWhatYouLearnChange={setWhatYouLearn}
               requirements={requirements} onRequirementsChange={setRequirements} />
+            <OrgUploadProvider value={selfPublish && basePath ? {
+              billingHref: basePath.replace(/\/authoring$/, "/billing"),
+              saveDraftFirst: courseId ? undefined : saveDraftForVideo,
+            } : null}>
             <CurriculumEditor
               courseId={courseId}
               sections={sections}
@@ -162,6 +167,7 @@ addSection={addSection}
               setLessonType={setLessonType}
               removeLesson={removeLesson}
             />
+            </OrgUploadProvider>
             <CourseResources
               resources={courseResources}
               pendingFiles={pendingCourseResourceFiles}

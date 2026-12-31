@@ -1,9 +1,11 @@
-import { Controller, Delete, Get, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import {
   AssignOrgCourseSchema,
   CreateOrganizationSchema,
+  RejectOrganizationApplicationSchema,
+  type RejectOrganizationApplicationInput,
   InviteOrgMemberSchema,
   OrgCertificateBrandingSchema,
   RemoveOrgMemberSchema,
@@ -52,8 +54,35 @@ export class OrganizationsController {
   create(
     @ZodBody(CreateOrganizationSchema)
     body: CreateOrganizationInput,
+    @CurrentUser() user: RequestUser,
   ) {
-    return this.orgs.create(body);
+    return this.orgs.create(body, user.id);
+  }
+
+  /** The applicant's private status page — no account; the signed `key`
+   *  from their email is the credential. Read-only and rate-limited. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get("organization-applications/:id/status")
+  applicationStatus(@Param("id") id: string, @Query("key") key: string | undefined) {
+    return this.orgs.applicationStatus(id, key);
+  }
+
+  /** Signup-page applications; approving one is `create` with its applicationId. */
+  @Roles("ADMIN")
+  @Get("admin/organization-applications")
+  applications() {
+    return this.orgs.listApplications();
+  }
+
+  @Roles("ADMIN")
+  @Post("admin/organization-applications/:id/reject")
+  rejectApplication(
+    @Param("id") id: string,
+    @ZodBody(RejectOrganizationApplicationSchema) body: RejectOrganizationApplicationInput,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.orgs.rejectApplication(id, body.note, user.id);
   }
 
   @Roles("ADMIN")
