@@ -182,7 +182,7 @@ export interface WatchTimeResultDto {
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
-/** Instructor-run in-person class: issues certificates only, never online access. */
+/** In-person class (instructor or admin): issues certificates only, never online access. */
 export const issueInPersonCertificatesSchema = z
   .object({
     courseId: z.string().min(1),

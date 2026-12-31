@@ -21,6 +21,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin", label: "Overview", icon: "LayoutDashboard", exact: true, searchKeywords: ["dashboard", "home", "analytics", "summary"] },
     { href: "/admin/courses", label: "Courses", icon: "BookOpen", searchKeywords: ["course management", "course catalog", "lessons", "content", "quiz reviews", "quiz submissions", "final exam", "written answers", "grading"] },
     { href: "/admin/certificates", label: "Certificates", icon: "Award", searchKeywords: ["certificate verification", "legacy certificates", "old certificates", "import", "revoke", "edit certificate"] },
+    { href: "/admin/in-person", label: "In-person training", icon: "Users", searchKeywords: ["issue certificates", "classroom", "face to face", "offline training", "certification"] },
     {
       href: "/admin/instructors",
       label: "Instructors",

@@ -14,6 +14,7 @@ const stored = {
   courseEndDate: null as Date | null,
   revokedAt: null as Date | null,
   revokedReason: null as string | null,
+  issuedBy: { name: "Grace", role: "ADMIN" },
   enrollment: {
     userId: "learner-1",
     enrolledAt: new Date("2026-11-01T08:00:00.000Z"),
@@ -64,6 +65,7 @@ describe("issued certificate admin", () => {
     expect(result.items[0]).toMatchObject({
       courseStartDate: "2026-11-01", courseEndDate: "2026-11-15", issuedAt: "2026-11-15",
       courseTitle: "ISO 9001 Lead Auditor", learnerEmail: "ada@example.com",
+      issuedBy: { name: "Grace", role: "ADMIN" },
       standard: "ISO 9001:2015 — Quality Management",
     });
   });

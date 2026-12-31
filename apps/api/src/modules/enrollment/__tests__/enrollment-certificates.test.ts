@@ -29,6 +29,7 @@ const certRow = {
   revokedAt: null,
   revokedReason: null,
   brandingId: null,
+  issuedById: null,
 };
 
 function p2002() {
@@ -166,6 +167,7 @@ describe("EnrollmentService certificate persistence", () => {
       "C-1",
       {},
       null, // GRS course → GRS template
+      null, // completed online → no issuer
     );
   });
 
