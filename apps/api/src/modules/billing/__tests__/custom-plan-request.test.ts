@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { OrgBillingService } from "../org-billing.service";
 
 const owner = { id: "owner_1", email: "o@acme.test", role: "ORG_ADMIN" } as never;
@@ -39,7 +40,7 @@ describe("OrgBillingService.requestCustomPlan", () => {
     await expect(service.requestCustomPlan(owner, "acme", { note: "  We need 40 seats  " })).resolves.toEqual({ ok: true });
     expect(prisma.organization.updateMany).toHaveBeenCalledWith({
       where: { id: "org_1", customPlanRequestedAt: null },
-      data: { customPlanRequestedAt: expect.any(Date), customPlanRequestNote: "We need 40 seats" },
+      data: { customPlanRequestedAt: expect.any(Date), customPlanRequestNote: "We need 40 seats", customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null },
     });
     expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({
       event: "ORG_CUSTOM_PLAN_REQUESTED",
@@ -69,7 +70,7 @@ describe("OrgBillingService.createPlan for one organization", () => {
     await service.createPlan("admin_1", input);
     expect(prisma.organization.update).toHaveBeenCalledWith({
       where: { id: "org_1" },
-      data: { customPlanRequestedAt: null, customPlanRequestNote: null },
+      data: { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null },
     });
     expect(notifications.notify).toHaveBeenCalledWith(
       expect.objectContaining({ event: "ORG_CUSTOM_PLAN_READY", userId: "owner_1", href: "/org/acme/billing" }),
@@ -98,13 +99,67 @@ describe("OrgBillingService.createPlan when notifying fails", () => {
 
 describe("OrgBillingService.updatePlan for one organization", () => {
   const plan = { id: "plan_acme", code: "acme", name: "Acme 40", orgId: "org_1", active: true, isFree: false, monthlyPriceCents: 15000, yearlyPriceCents: null };
-  it.each([[1, 1], [0, 0]])("with %i open request(s), tells the owner %i time(s)", async (open, told) => {
+  // Editing may be unrelated to the request (a typo, a price fix), so it never answers it.
+  it.each([1, 0])("with %i open request(s), leaves the request open and tells nobody", async (open) => {
     const { service, prisma, notifications } = make();
     const tx = { $queryRaw: vi.fn(), orgPlan: { findUnique: vi.fn().mockResolvedValue(plan), update: vi.fn().mockResolvedValue(plan) }, organization: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } };
     Object.assign(prisma, { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) });
     Object.assign(prisma.organization, { count: vi.fn().mockResolvedValue(open) });
     await service.updatePlan("admin_1", "plan_acme", plan as never);
-    expect(notifications.notify).toHaveBeenCalledTimes(told);
-    expect(prisma.organization.update).toHaveBeenCalledTimes(told);
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(prisma.organization.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("OrgBillingService.cancelCustomPlanRequest", () => {
+  it("lets the owner withdraw their open request and tells the admins", async () => {
+    const { service, prisma, notifications } = make();
+    await expect(service.cancelCustomPlanRequest(owner, "acme")).resolves.toEqual({ ok: true });
+    expect(prisma.organization.updateMany).toHaveBeenCalledWith({
+      where: { id: "org_1", customPlanRequestedAt: { not: null } },
+      data: { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null },
+    });
+    expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: "Custom plan request withdrawn" }));
+  });
+
+  it("refuses when there's no open request", async () => {
+    const { service, notifications } = make({ updated: 0 });
+    await expect(service.cancelCustomPlanRequest(owner, "acme")).rejects.toBeInstanceOf(ConflictException);
+    expect(notifications.notifyAdmins).not.toHaveBeenCalled();
+  });
+
+  it("is for the organization's owners only", async () => {
+    const { service, prisma } = make({ member: null });
+    await expect(service.cancelCustomPlanRequest(owner, "acme")).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.organization.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("OrgBillingService.remindOpenCustomPlanRequests", () => {
+  const now = new Date("2027-01-10T00:00:00Z");
+
+  it("reminds the admins about a request waiting 3+ days and stamps it", async () => {
+    const { service, prisma, notifications } = make();
+    (prisma.organization as unknown as { findMany: unknown }).findMany = vi.fn().mockResolvedValue([
+      { id: "org_1", name: "Acme", customPlanRequestedAt: new Date("2027-01-05T00:00:00Z") },
+    ]);
+    await expect(service.remindOpenCustomPlanRequests(now)).resolves.toEqual({ reminded: 1 });
+    expect(prisma.organization.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "org_1" }),
+      data: { customPlanRequestRemindedAt: now },
+    }));
+    expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Custom plan request waiting",
+      body: expect.stringContaining("waiting 5 days"),
+    }));
+  });
+
+  it("doesn't remind twice when another run already claimed it", async () => {
+    const { service, prisma, notifications } = make({ updated: 0 });
+    (prisma.organization as unknown as { findMany: unknown }).findMany = vi.fn().mockResolvedValue([
+      { id: "org_1", name: "Acme", customPlanRequestedAt: new Date("2027-01-05T00:00:00Z") },
+    ]);
+    await expect(service.remindOpenCustomPlanRequests(now)).resolves.toEqual({ reminded: 0 });
+    expect(notifications.notifyAdmins).not.toHaveBeenCalled();
   });
 });

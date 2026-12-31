@@ -68,6 +68,7 @@ function makeService(overrides: {
   enrollment?: Partial<EnrollmentService>;
   streamCleanup?: Partial<StreamCleanupService>;
   video?: BunnyVideo | null | Error;
+  prisma?: unknown;
 }) {
   const values: Partial<Record<keyof Env, unknown>> = {
     BUNNY_STREAM_LIBRARY_ID: "123",
@@ -132,10 +133,10 @@ function makeService(overrides: {
   } as unknown as EnrollmentService;
 
   return {
-    service: new MediaService(config, repo, uploads, enrollment, streamCleanup, bunny, {
+    service: new MediaService(config, repo, uploads, enrollment, streamCleanup, bunny, (overrides.prisma ?? {
       $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn({ course: { findUnique: vi.fn().mockResolvedValue(null) } })),
       upload: { findUnique: vi.fn().mockResolvedValue(null) },
-    } as never),
+    }) as never),
     repo,
     uploads,
     enrollment,
@@ -591,5 +592,51 @@ describe("MediaService.getPlayback video states", () => {
       repo: { findLessonForPlayback: vi.fn().mockResolvedValue({ ...lesson, cfVideoUid: null }) },
     });
     expect(await service.getPlayback(undefined, "lesson_1")).toMatchObject({ videoState: "missing" });
+  });
+});
+
+describe("organization monthly upload minutes", () => {
+  const event = { VideoLibraryId: 123, VideoGuid: "0b5c1a8e-3f2d-4c6b-9a7e-1d2f3a4b5c6d", Status: 3 };
+  // The default Bunny video is 599 s (10 min). The plan allows 60 min a month.
+  function orgPrisma(usedSec: number) {
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
+      upload: { aggregate: vi.fn().mockResolvedValue({ _sum: { durationSec: usedSec } }) },
+    };
+    return {
+      tx,
+      prisma: {
+        $transaction: vi.fn((fn: (t: unknown) => unknown) => fn(tx)),
+        upload: { findUnique: vi.fn().mockResolvedValue({ orgId: "org_1", createdAt: new Date() }) },
+        organization: { findUnique: vi.fn().mockResolvedValue({ uploadMinutesMonthly: 60 }) },
+      },
+    };
+  }
+
+  it("refuses a video that would take the month over the plan's minutes, without counting it", async () => {
+    const { raw, headers } = signWebhook(event);
+    const { prisma } = orgPrisma(55 * 60);
+    const { service, uploads, streamCleanup } = makeService({
+      prisma,
+      uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ lessonId: "lesson_1" })) },
+    });
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", expect.stringMatching(/over its plan's 60 video upload minutes/), expect.anything());
+    expect(uploads.recordVideoFacts).not.toHaveBeenCalledWith("upload_1", null, 599, expect.anything());
+    expect(uploads.markReadyFromEncoding).not.toHaveBeenCalled();
+    expect(streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced).toHaveBeenCalled();
+  });
+
+  it("accepts a video that fits exactly what's left", async () => {
+    const { raw, headers } = signWebhook(event);
+    const { prisma } = orgPrisma(50 * 60); // 50 min used + 10 min video = 60 of 60
+    const { service, uploads } = makeService({
+      prisma,
+      uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ lessonId: "lesson_1" })) },
+    });
+    await service.handleStreamWebhook(raw, headers);
+    expect(uploads.markFailedFromEncoding).not.toHaveBeenCalled();
+    expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith("upload_1");
   });
 });

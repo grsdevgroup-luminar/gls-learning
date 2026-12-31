@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { orgApi } from "@/lib/api/endpoints";
-import type { OrganizationDto, CreateOrganizationResultDto } from "@grslearning/shared";
+import { formatPlanDate, type OrganizationDto, type CreateOrganizationResultDto } from "@grslearning/shared";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -235,7 +235,7 @@ export default function AdminOrganizations() {
                       )}
                       {o.planPeriodEnd && (
                         <div className="text-xs text-muted-foreground">
-                          until {new Date(o.planPeriodEnd).toLocaleDateString()}
+                          until {formatPlanDate(o.planPeriodEnd)}
                         </div>
                       )}
                     </TableCell>

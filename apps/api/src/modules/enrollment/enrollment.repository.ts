@@ -33,6 +33,8 @@ export type EnrollmentRow = Prisma.EnrollmentGetPayload<{
  *  doc comment for why a revoked grant must still be visible here. */
 function courseAccessSelect(userId: string) {
   return {
+    id: true,
+    ownerOrgId: true,
     visibility: true,
     basePriceCents: true,
     orgAssignments: {
@@ -125,6 +127,7 @@ export class EnrollmentRepository {
       where: { id: courseId },
       select: {
         instructorId: true,
+        ownerOrgId: true,
         basePriceCents: true,
         status: true,
         archivedAt: true,
@@ -155,6 +158,51 @@ export class EnrollmentRepository {
         },
       },
     });
+  }
+
+  /** Of `orgIds`, the organizations where this user's learner seat is paused:
+   *  more active learners joined before them (earliest first, then id) than the
+   *  plan has seats — e.g. the 16th learner after a move to Free (15 seats).
+   *  Owners and team users are never paused. Derived on every check, so an
+   *  upgrade or a removed learner gives seats back straight away. */
+  /** True when an organization-made course is on hold: it is beyond the
+   *  owning org's plan course limit, counting the org's courses in creation
+   *  order (the same courses orgCourseUsage counts toward the limit). */
+  async isCourseOnHold(courseId: string, db: Db = this.prisma): Promise<boolean> {
+    const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT c."id" FROM "Course" c
+      JOIN "Organization" o ON o."id" = c."ownerOrgId"
+      WHERE c."id" = ${courseId}
+        AND (SELECT count(*) FROM "Course" x
+             WHERE x."ownerOrgId" = c."ownerOrgId" AND x."revisionOfId" IS NULL
+               AND (x."createdAt" < c."createdAt" OR (x."createdAt" = c."createdAt" AND x."id" < c."id"))
+        ) >= o."courseLimit"`);
+    return rows.length > 0;
+  }
+
+  async findSeatPausedOrgIds(userId: string, orgIds: string[], db: Db = this.prisma): Promise<Set<string>> {
+    if (orgIds.length === 0) return new Set();
+    const rows = await db.$queryRaw<{ orgId: string }[]>(Prisma.sql`
+      SELECT m."orgId" FROM "OrgMember" m
+      JOIN "Organization" o ON o."id" = m."orgId"
+      WHERE m."userId" = ${userId} AND m."orgId" IN (${Prisma.join(orgIds)})
+        AND m."removedAt" IS NULL AND m."role" = 'MEMBER'
+        AND (
+          SELECT count(*) FROM "OrgMember" x
+          WHERE x."orgId" = m."orgId" AND x."role" = 'MEMBER' AND x."removedAt" IS NULL
+            AND (x."joinedAt" < m."joinedAt" OR (x."joinedAt" = m."joinedAt" AND x."id" < m."id"))
+        ) >= o."seatCount"`);
+    return new Set(rows.map((r) => r.orgId));
+  }
+
+  /** Orgs of `orgIds` the user is an active member of, while the org's access
+   *  isn't locked (same rule as findAnyOrgMembership). */
+  async findActiveOrgMembershipIds(orgIds: string[], userId: string): Promise<string[]> {
+    const rows = await this.prisma.orgMember.findMany({
+      where: { userId, orgId: { in: orgIds }, removedAt: null, org: { OR: [{ status: { not: "SUSPENDED" } }, { accessLocksAt: null }, { accessLocksAt: { gt: new Date() } }] } },
+      select: { orgId: true },
+    });
+    return rows.map((r) => r.orgId);
   }
 
   findOrgMembership(orgId: string, userId: string) {

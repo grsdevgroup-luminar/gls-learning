@@ -51,6 +51,8 @@ function makeService(repoOverrides: Partial<CoursesRepository> = {}) {
   } as unknown as CoursesRepository;
   const enrollment = {
     isOrgMemberOfAny: vi.fn().mockResolvedValue(false),
+    hasOrgSeatInAny: vi.fn().mockResolvedValue(true),
+    isCourseOnHold: vi.fn().mockResolvedValue(false),
     isPartnerMemberOfCourse: vi.fn().mockResolvedValue(false),
     hasActiveEnrollment: vi.fn().mockResolvedValue(false),
     assertOrgAdminCourseNotSuspended: vi.fn().mockResolvedValue(undefined),
@@ -334,6 +336,7 @@ describe("CoursesService.list — compact search", () => {
     expect(where.OR).toEqual([
       { title: { contains: "learncloudcomputing", mode: "insensitive" } },
       { category: { contains: "learncloudcomputing", mode: "insensitive" } },
+      { isoStandard: { contains: "learncloudcomputing", mode: "insensitive" } },
       { id: { in: ["course_1"] } },
     ]);
     expect(findIdsByCompactSearch).toHaveBeenCalledOnce();

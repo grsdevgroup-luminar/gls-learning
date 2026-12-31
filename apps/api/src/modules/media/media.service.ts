@@ -21,8 +21,8 @@ import type {
   UploadCompleteDto,
   UploadStatusDto,
 } from "@grslearning/shared";
-import { MAX_VIDEO_BYTES, isOrgAccessLocked } from "@grslearning/shared";
-import { lockOrg } from "../billing/org-plan";
+import { MAX_VIDEO_BYTES, ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked } from "@grslearning/shared";
+import { lockOrg, monthStart } from "../billing/org-plan";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   GB,
@@ -561,6 +561,8 @@ export class MediaService {
     if (!member) throw new ForbiddenException("Your organization's plan doesn't include course videos");
     const { org } = member;
     if (isOrgAccessLocked(org)) throw new ForbiddenException("This organization's access is currently suspended");
+    // Suspended (grace period): no new video uploads until reactivated.
+    if (org.status === "SUSPENDED") throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
     if ((await courseOwnerOrgId(db, courseId)) !== org.id) throw new ForbiddenException("Not your organization's course");
     await lockOrg(db, org.id);
 
@@ -602,6 +604,55 @@ export class MediaService {
     const org = await this.prisma.organization.findUnique({ where: { id: row.orgId }, select: { storageGbLimit: true } });
     if (!org || org.storageGbLimit === null) return false;
     return (await orgStorageBytes(this.prisma, row.orgId)) > org.storageGbLimit * GB;
+  }
+
+  /** For an organization's video that just finished processing: if its
+   *  real length takes the month over the plan's upload minutes, mark it
+   *  failed and remove it from Bunny. Its length isn't recorded, so a
+   *  refused video doesn't use up the month's allowance. Runs under the org
+   *  row lock and records the length of an accepted video in the same
+   *  transaction, so two videos finishing together can't both squeeze in. */
+  private async rejectIfOverUploadMinutes(
+    upload: Pick<Upload, "id" | "cloudflareUid">,
+    state: { durationSec: number | null },
+  ): Promise<boolean> {
+    if (state.durationSec === null) return false;
+    const durationSec = state.durationSec;
+    const row = await this.prisma.upload.findUnique({
+      where: { id: upload.id },
+      select: { orgId: true, createdAt: true },
+    });
+    if (!row?.orgId) return false;
+    const orgId = row.orgId;
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { uploadMinutesMonthly: true } });
+    const limit = org?.uploadMinutesMonthly;
+    if (limit === null || limit === undefined) return false;
+
+    const rejected = await this.prisma.$transaction(async (tx) => {
+      await lockOrg(tx, orgId);
+      // Same count as orgUploadMinutesThisMonth, for the month the upload
+      // started in, without this video.
+      const used = await tx.upload.aggregate({
+        _sum: { durationSec: true },
+        where: { orgId, id: { not: upload.id }, createdAt: { gte: monthStart(row.createdAt) } },
+      });
+      const minutes = Math.ceil(((used._sum.durationSec ?? 0) + durationSec) / 60);
+      if (minutes <= limit) {
+        await this.uploads.recordVideoFacts(upload.id, null, durationSec, tx);
+        return false;
+      }
+      return this.uploads.markFailedFromEncoding(
+        upload.id,
+        `This video (${Math.ceil(durationSec / 60)} min) would take your organization over its plan's ${limit} video upload minutes this month. Upload a shorter video, wait for next month, or upgrade your plan.`,
+        tx,
+      );
+    });
+    if (rejected) {
+      this.logger.warn(`Upload ${upload.id} refused: over the org's monthly upload minutes`);
+      if (upload.cloudflareUid)
+        await this.streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced(upload.cloudflareUid);
+    }
+    return rejected;
   }
 
   /** True when the video belongs to an org that has used its monthly
@@ -752,6 +803,10 @@ export class MediaService {
         const maxDuration = this.config.get("STREAM_MAX_DURATION_SECONDS", {
           infer: true,
         });
+        // An org video longer than the month's remaining upload minutes is
+        // refused now that its real length is known (it couldn't be at the
+        // start), so a plan never gets more upload minutes than it offers.
+        if (await this.rejectIfOverUploadMinutes(upload, state)) return;
         // Bunny's own size/length — server truth for the org's plan limits.
         await this.uploads.recordVideoFacts(upload.id, state.storageBytes, state.durationSec);
         if (state.durationSec !== null && state.durationSec > maxDuration) {

@@ -77,6 +77,10 @@ export interface EnrollmentDto {
    *  longer watch lessons. Only an admin restoring the membership clears
    *  this. */
   accessRevoked: boolean;
+  /** With accessRevoked: the block is temporary, because the organization's
+   *  plan doesn't cover this learner's seat or this course right now. It lifts
+   *  by itself when the organization upgrades. */
+  accessPaused: boolean;
 }
 
 export interface WeeklyActivityDayDto {

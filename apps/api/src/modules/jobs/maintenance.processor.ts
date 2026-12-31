@@ -45,7 +45,12 @@ export class MaintenanceProcessor extends WorkerHost {
       await this.alerts.dailyRevenue();
       return { ok: true };
     }
-    if (job.name === "org-plan-sweep") return this.orgBilling.sweep();
+    if (job.name === "org-plan-sweep") {
+      const result = await this.orgBilling.sweep();
+      // Same daily job: nudge admins about custom plan requests left unanswered.
+      const { reminded } = await this.orgBilling.remindOpenCustomPlanRequests();
+      return { ...result, customPlanRequestsReminded: reminded };
+    }
     if (job.name === "org-usage-sync") return this.orgBilling.syncStreamingUsage();
     if (job.name === "org-invite-expiry") {
       await this.organizations.checkExpiredInvitations();

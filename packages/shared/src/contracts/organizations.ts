@@ -208,6 +208,8 @@ export const OrgMemberDto = z.object({
   role: z.nativeEnum(OrgMemberRole),
   title: z.string().nullable(),
   joinedAt: z.string(),
+  /** A learner beyond the plan's seat count (by joining order): course access is paused until the plan has room. */
+  seatPaused: z.boolean(),
 });
 export type OrgMemberDto = z.infer<typeof OrgMemberDto>;
 
@@ -255,6 +257,8 @@ export const OrganizationDto = z.object({
   /** Set while the owner's custom plan request is open. */
   customPlanRequestedAt: z.string().nullable(),
   customPlanRequestNote: z.string().nullable(),
+  /** What the owner picked, if they built the request from options. */
+  customPlanRequestDetails: z.custom<import("./billing.js").CustomPlanRequestDetailsDto>().nullable(),
   /** Org-authored course usage — populated by the admin list and GET /organizations/:id. */
   courseUsage: z
     .object({ courses: z.number(), publishedCourses: z.number(), minutes: z.number() })

@@ -111,6 +111,10 @@ const rawEnvSchema = z.object({
   // service layer (templates + helpers) is provider-agnostic. Adding a new
   // provider = extend the enum + register an adapter in EmailModule.
   EMAIL_DRIVER: z.enum(["resend", "smtp", "log"]).optional(),
+  // Most emails this API sends per second, across every queue. Keep it at or
+  // under the email service's API limit (Resend's default is low), or bulk
+  // sends get "Too many requests" and emails are lost.
+  EMAIL_MAX_PER_SECOND: z.coerce.number().int().min(1).max(100).default(2),
   RESEND_API_KEY: z.string().optional(),
   // Generic SMTP transport. Primary local use: Mailpit
   // (docker-compose service `mailpit`, SMTP :1025, UI :8025). Also usable

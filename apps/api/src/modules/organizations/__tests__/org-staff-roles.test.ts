@@ -173,5 +173,21 @@ describe("org STAFF roles", () => {
     await expect(service.claimInvitation(staffUser, "tok")).rejects.toThrow(BadRequestException);
     expect(repo.updateUserRole).not.toHaveBeenCalled();
   });
+
+  it("a suspended organization (grace period) can't invite or take new members", async () => {
+    const suspended = { ...org, status: "SUSPENDED", accessLocksAt: new Date(Date.now() + 86_400_000), seatCount: 10, usedSeats: 0 };
+    const createInvitation = vi.fn();
+    const { service } = makeService({
+      findOrgBySlugOrId: vi.fn().mockResolvedValue(suspended),
+      findOrgByIdOrThrow: vi.fn().mockResolvedValue(suspended),
+      findAdminMembership: ownerMembership as never,
+      createInvitation: createInvitation as never,
+      findInvitationByTokenPlain: vi.fn().mockResolvedValue({ orgId: "org_1", email: "l@techcorp.io", role: "MEMBER", expiresAt: new Date(Date.now() + 86_400_000) }) as never,
+      findUserByIdOrThrow: vi.fn().mockResolvedValue({ id: "u", email: "l@techcorp.io", role: "STUDENT" }) as never,
+    });
+    await expect(service.invite(owner, "org_1", { email: "a@b.io", role: "MEMBER" })).rejects.toThrow(/suspended/);
+    expect(createInvitation).not.toHaveBeenCalled();
+    await expect(service.claimInvitation({ id: "u", email: "l@techcorp.io", role: "STUDENT" }, "tok")).rejects.toThrow(/suspended/);
+  });
 });
 

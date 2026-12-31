@@ -17,6 +17,7 @@ import type {
   AutomationRuleDto,
   AutomationScheduleDto,
   CommentDto,
+  ContactMessageInput,
   CouponDto,
   CourseDeletionRequestDto,
   CourseRevisionRequestDto,
@@ -223,6 +224,8 @@ export const api = {
     apiFetch<Paginated<CourseSummaryDto>>(`/courses${qs(params)}`),
   bestsellers: () => apiFetch<CourseSummaryDto[]>("/courses/bestsellers"),
   /** Admin-picked home page courses; a null section means "automatic". */
+  sendContactMessage: (input: ContactMessageInput) =>
+    apiFetch<{ ok: true }>("/contact", { method: "POST", body: input }),
   homeCourses: () => apiFetch<HomeCoursesDto>("/courses/home"),
   blogPosts: (page = 1, pageSize = 12) =>
     apiFetch<Paginated<BlogPostSummaryDto>>(`/blog?page=${page}&pageSize=${pageSize}`),
@@ -731,6 +734,8 @@ export const api = {
 /** Own-course listing includes revenue (owner-only field). `orgAssignmentCount`
  *  is only ever populated by the admin course list, not the instructor's own. */
 export type InstructorCourseDto = CourseSummaryDto & {
+  /** Organization course beyond the plan's course limit: learners can't open it until the org upgrades. */
+  onHold?: boolean;
   revenueCents: number;
   orgAssignmentCount?: number;
 };
@@ -774,6 +779,8 @@ export const orgApi = {
       status: OrganizationDto["status"];
       suspensionMode: NonNullable<OrganizationDto["suspensionMode"]>;
       graceDays: number;
+      /** Platform admin only. */
+      requestedSeats: number | null;
     }>,
   ) => apiFetch<OrganizationDto>(`/organizations/${orgId}`, { method: "PATCH", body }),
   certificateBranding: (idOrSlug: string) =>
@@ -850,10 +857,15 @@ export const orgApi = {
       headers: { "Idempotency-Key": idempotencyKey },
     }),
   /** Owner only: ask GRS Learning for a custom plan (one open request at a time). */
-  requestCustomPlan: (orgId: string, note?: string) =>
+  requestCustomPlan: (orgId: string, note?: string, selection?: import("@grslearning/shared").PlanBuildSelection) =>
     apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request`, {
       method: "POST",
-      body: { note: note || undefined },
+      body: { note: note || undefined, selection },
+    }),
+  /** Owner only: withdraw the open custom plan request. */
+  cancelCustomPlanRequest: (orgId: string) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request/cancel`, {
+      method: "POST",
     }),
 };
 
@@ -933,9 +945,24 @@ export const orgPlansAdminApi = {
     apiFetch<{ ok: true }>(`/admin/org-plans/${id}`, { method: "DELETE" }),
   assign: (orgId: string, body: AssignOrgPlanInput) =>
     apiFetch<OrganizationDto>(`/admin/organizations/${orgId}/plan`, { method: "PUT", body }),
+  /** Turn down an open custom plan request; the owner is emailed the reason. */
+  declineCustomPlanRequest: (orgId: string, reason?: string) =>
+    apiFetch<{ ok: true }>(`/admin/organizations/${orgId}/custom-plan-request/decline`, {
+      method: "POST",
+      body: { reason: reason || undefined },
+    }),
   refundOrder: (orderId: string, reason: string) =>
     apiFetch<{ ok: true }>(`/admin/org-billing/orders/${orderId}/refund`, { method: "POST", body: { reason } }),
   billing: (orgId: string) => apiFetch<OrgBillingDto>(`/organizations/${orgId}/billing`),
+  /** Custom plan options (what owners pick from) and what every request includes. */
+  options: () => apiFetch<import("@grslearning/shared").OrgPlanOptionsAdminDto>("/admin/org-plan-options"),
+  createOption: (body: import("@grslearning/shared").UpsertOrgPlanOptionInput) =>
+    apiFetch<import("@grslearning/shared").OrgPlanOptionDto>("/admin/org-plan-options", { method: "POST", body }),
+  /** Applies to new builds only; plans already built keep their own copy. */
+  updateOption: (id: string, body: import("@grslearning/shared").UpsertOrgPlanOptionInput) =>
+    apiFetch<import("@grslearning/shared").OrgPlanOptionDto>(`/admin/org-plan-options/${id}`, { method: "PUT", body }),
+  removeOption: (id: string) =>
+    apiFetch<{ ok: true }>(`/admin/org-plan-options/${id}`, { method: "DELETE" }),
 };
 
 // ── authoring (instructor/admin course builder) ────────────────────────────

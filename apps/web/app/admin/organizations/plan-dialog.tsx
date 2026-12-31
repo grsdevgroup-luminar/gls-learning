@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { orgApi, orgPlansAdminApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { formatAud, formatMoney } from "@/lib/format";
-import type { OrganizationDto } from "@grslearning/shared";
+import { describeCustomPlanRequest, planDay, planDayEnd, type OrganizationDto } from "@grslearning/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,27 +17,28 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { ReasonConfirmDialog } from "@/components/shared/reason-confirm-dialog";
-import { Loader2, Plus, Settings2 } from "lucide-react";
+import { Check, Loader2, Plus, Settings2, X } from "lucide-react";
 import { toast } from "sonner";
 import { PlanFormDialog } from "../plans/plan-form-dialog";
+import { OverLimitWarning, overLimitMessage } from "../plans/over-limit-warning";
 
 type SuspensionMode = NonNullable<OrganizationDto["suspensionMode"]>;
 
 /** Platform-admin only: the org's plan (limits come from it — see Admin → Plans),
- *  an optional paid-until date for offline/custom deals, and status. Choosing
- *  SUSPENDED also asks how access should lock — immediately, or after a grace
- *  period. Also lists the org's plan payments with a gateway refund. */
+ *  an optional paid-until date for offline/custom deals, and the requested
+ *  seats behind the upgrade prompt. Trial/Active follows the plan on the
+ *  server; suspending and reactivating are separate actions (AccessSection).
+ *  Also lists the org's plan payments with a gateway refund. */
 export function PlanDialog({ org }: { org: OrganizationDto }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [planId, setPlanId] = useState(org.planId);
-  const [periodEnd, setPeriodEnd] = useState(org.planPeriodEnd?.slice(0, 10) ?? "");
-  const [status, setStatus] = useState(org.status);
-  const [suspensionMode, setSuspensionMode] = useState<SuspensionMode>(
-    org.suspensionMode ?? "LOCK_NOW",
-  );
-  const [graceDays, setGraceDays] = useState("14");
+  // The date input works in calendar days of the plan time zone.
+  const savedDay = org.planPeriodEnd ? planDay(org.planPeriodEnd) : "";
+  const [periodEnd, setPeriodEnd] = useState(savedDay);
   const [requestedSeats, setRequestedSeats] = useState(org.requestedSeats?.toString() ?? "");
+  // Set when the chosen plan is smaller than what the org already uses.
+  const [overLimit, setOverLimit] = useState<string | null>(null);
 
   const plansQuery = useQuery({
     queryKey: ["admin", "org-plans"],
@@ -56,42 +57,41 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
   );
   const isFree = plans.find((p) => p.id === planId)?.isFree ?? false;
   const customPlans = (plansQuery.data ?? []).filter((p) => p.orgId === org.id);
-  const createCustom = (variant: "default" | "outline") => (
+  const createCustom = (variant: "default" | "outline", label?: string) => (
     <PlanFormDialog
       forOrg={{ org, current: plansQuery.data?.find((p) => p.id === org.planId) }}
-      trigger={<Button variant={variant} size="sm" disabled={!plansQuery.data}><Plus /> Create custom plan</Button>}
+      trigger={
+        <Button variant={variant} size="sm" disabled={!plansQuery.data}>
+          {label ? <Check /> : <Plus />} {label ?? "Create custom plan"}
+        </Button>
+      }
     />
   );
   const planItems = plans.map((p) => ({ value: p.id, label: p.name }));
 
   const save = useMutation({
-    mutationFn: async () => {
-      const end = isFree || !periodEnd ? null : new Date(`${periodEnd}T23:59:59.999Z`).toISOString();
-      if (planId !== org.planId || end?.slice(0, 10) !== org.planPeriodEnd?.slice(0, 10)) {
-        await orgPlansAdminApi.assign(org.id, { planId, periodEnd: end });
+    mutationFn: async (allowOverLimit: boolean) => {
+      const end = isFree || !periodEnd ? null : planDayEnd(periodEnd).toISOString();
+      if (planId !== org.planId || (isFree ? "" : periodEnd) !== savedDay) {
+        await orgPlansAdminApi.assign(org.id, { planId, periodEnd: end, ...(allowOverLimit ? { allowOverLimit } : {}) });
       }
       const wanted = requestedSeats.trim() ? Math.max(1, Math.floor(Number(requestedSeats))) : null;
-      await orgApi.update(org.id, {
-        status,
-        ...(wanted !== org.requestedSeats && (wanted === null || Number.isFinite(wanted)) ? { requestedSeats: wanted } : {}),
-        ...(status === "SUSPENDED"
-          ? {
-              suspensionMode,
-              ...(suspensionMode === "GRACE_PERIOD"
-                ? { graceDays: Math.max(1, parseInt(graceDays) || 14) }
-                : {}),
-            }
-          : {}),
-      });
+      if (wanted !== org.requestedSeats && (wanted === null || Number.isFinite(wanted)))
+        await orgApi.update(org.id, { requestedSeats: wanted });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-organizations"] });
       qc.invalidateQueries({ queryKey: ["admin", "org-plans"] });
       qc.invalidateQueries({ queryKey: billingKey });
       toast.success(`${org.name} updated`);
+      setOverLimit(null);
       setOpen(false);
     },
-    onError: (err) => toast.error(getApiErrorMessage(err)),
+    onError: (err) => {
+      const over = overLimitMessage(err);
+      if (over) setOverLimit(over);
+      else toast.error(getApiErrorMessage(err));
+    },
   });
 
   const refund = useMutation({
@@ -113,9 +113,9 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
       onOpenChange={(next) => {
         if (next) {
           setPlanId(org.planId);
-          setPeriodEnd(org.planPeriodEnd?.slice(0, 10) ?? "");
-          setStatus(org.status);
+          setPeriodEnd(savedDay);
           setRequestedSeats(org.requestedSeats?.toString() ?? "");
+          setOverLimit(null);
         }
         setOpen(next);
       }}
@@ -131,7 +131,15 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs">Plan</Label>
-              <Select items={planItems} value={planId} onValueChange={(v) => v && setPlanId(v)}>
+              <Select
+                items={planItems}
+                value={planId}
+                onValueChange={(v) => {
+                  if (!v) return;
+                  setPlanId(v);
+                  setOverLimit(null);
+                }}
+              >
                 <SelectTrigger className="w-full"><SelectValue placeholder={org.planName} /></SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
                   {plans.map((p) => (
@@ -155,21 +163,43 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           <p className="-mt-2 text-xs text-muted-foreground">
             {isFree
               ? "Free never expires."
-              : "Leave the date empty for no expiry (e.g. an invoiced deal). After it passes the org keeps the plan for a short grace period, then moves to Free. Unused paid value is kept when you change the plan or date, but not with Free or no expiry."}{" "}
-            {org.usedSeats} of {org.seatCount} seats in use.
+              : "Ends at the end of this day, Sydney time. Leave the date empty for no expiry (e.g. an invoiced deal). After it passes the org keeps the plan for a short grace period, then moves to Free. Unused paid value is kept when you change the plan or date, but not with Free or no expiry."}
+          </p>
+          <p className="text-sm">
+            <span className="font-medium">{org.usedSeats}</span> of {org.seatCount} seats in use
           </p>
           {org.customPlanRequestedAt && (
             <div className="space-y-1 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
               <p className="font-medium">
                 Custom plan requested on {new Date(org.customPlanRequestedAt).toLocaleDateString()}
               </p>
+              {org.customPlanRequestDetails && (
+                <p className="[overflow-wrap:anywhere]">
+                  {describeCustomPlanRequest(org.customPlanRequestDetails)}
+                  <span className="text-muted-foreground">
+                    {" "}· estimated {formatAud(org.customPlanRequestDetails.monthlyPriceCents / 100)} / month
+                    {org.customPlanRequestDetails.yearlyPriceCents != null &&
+                      ` or ${formatAud(org.customPlanRequestDetails.yearlyPriceCents / 100)} / year`}
+                  </span>
+                </p>
+              )}
               {org.customPlanRequestNote && (
                 <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">&ldquo;{org.customPlanRequestNote}&rdquo;</p>
               )}
+              {!org.customPlanRequestDetails && !org.customPlanRequestNote && (
+                <p className="text-muted-foreground">
+                  {org.requestedSeats ? `Requested seats: ${org.requestedSeats.toLocaleString()}. No other details given.` : "No details given."}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
-                Set the seats, courses, storage and price. Saving closes the request and tells the owner to subscribe in Billing.
+                {org.customPlanRequestDetails
+                  ? "Approve opens the plan form filled in with these picks; adjust anything, then save. The owner is emailed and subscribes in Billing."
+                  : "Set the seats, courses, storage and price. Saving closes the request and tells the owner to subscribe in Billing."}
               </p>
-              <div className="pt-2">{createCustom("default")}</div>
+              <div className="flex flex-wrap gap-2 pt-2">
+                {createCustom("default", org.customPlanRequestDetails ? "Approve" : undefined)}
+                <DeclineRequestButton orgId={org.id} orgName={org.name} />
+              </div>
             </div>
           )}
           {(customPlans.length > 0 || !org.customPlanRequestedAt) && (
@@ -190,8 +220,8 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
               {!org.customPlanRequestedAt && createCustom("outline")}
             </div>
           )}
-          <div className="space-y-1.5">
-            <Label className="text-xs" htmlFor={`requested-seats-${org.id}`}>Requested seats</Label>
+          <div className="space-y-1.5 border-t pt-4">
+            <Label className="text-xs" htmlFor={`requested-seats-${org.id}`}>Upgrade prompt · requested seats</Label>
             <Input
               id={`requested-seats-${org.id}`}
               type="number"
@@ -206,68 +236,24 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
               From the application. The owner sees an upgrade prompt while their plan has fewer seats. Leave empty to hide it.
             </p>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Status</Label>
-            <Select value={status} onValueChange={(v) => v && setStatus(v as OrganizationDto["status"])}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {["TRIAL", "ACTIVE", "SUSPENDED"].map((s) => (
-                  <SelectItem key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {status === "SUSPENDED" && (
-            <div className="space-y-2 rounded-lg border border-dashed p-3">
-              <Label className="text-xs">When access locks</Label>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={suspensionMode === "LOCK_NOW" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setSuspensionMode("LOCK_NOW")}
-                >
-                  Lock immediately
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={suspensionMode === "GRACE_PERIOD" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setSuspensionMode("GRACE_PERIOD")}
-                >
-                  Grace period
-                </Button>
-              </div>
-              {suspensionMode === "LOCK_NOW" ? (
-                <p className="text-xs text-muted-foreground">
-                  Members and the org admin lose access to courses and the portal right away. Certificates already earned stay valid.
-                </p>
-              ) : (
-                <div className="space-y-1.5 pt-1">
-                  <Label className="text-xs">Days before access locks</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={90}
-                    value={graceDays}
-                    onChange={(e) => setGraceDays(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Existing access continues until then; new enrollments are blocked right away. Certificates already earned stay valid.
-                  </p>
-                </div>
-              )}
+          {overLimit ? (
+            <OverLimitWarning
+              message={overLimit}
+              saving={save.isPending}
+              onConfirm={() => save.mutate(true)}
+              onCancel={() => setOverLimit(null)}
+            />
+          ) : (
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button onClick={() => save.mutate(false)} disabled={save.isPending || !plansQuery.data}>
+                {save.isPending && <Loader2 className="animate-spin" />}
+                {save.isPending ? "Saving…" : "Save"}
+              </Button>
             </div>
           )}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending || !plansQuery.data}>
-              {save.isPending && <Loader2 className="animate-spin" />}
-              {save.isPending ? "Saving…" : "Save"}
-            </Button>
-          </div>
+
+          <AccessSection org={org} planIsFree={plans.find((p) => p.id === org.planId)?.isFree ?? false} />
 
           <div className="space-y-2 border-t pt-4">
             <Label className="text-xs">Plan payments</Label>
@@ -314,5 +300,117 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Turns down an open custom plan request; the owner is emailed the reason. */
+const STATUS_LABEL: Record<OrganizationDto["status"], string> = { TRIAL: "Trial", ACTIVE: "Active", SUSPENDED: "Suspended" };
+
+/** Suspend (now or after a grace period) or reactivate. Trial/Active itself
+ *  follows the plan, so it's shown, not chosen. Acts straight away. */
+function AccessSection({ org, planIsFree }: { org: OrganizationDto; planIsFree: boolean }) {
+  const qc = useQueryClient();
+  const [suspending, setSuspending] = useState(false);
+  const [mode, setMode] = useState<SuspensionMode>("LOCK_NOW");
+  const [graceDays, setGraceDays] = useState("14");
+  const suspended = org.status === "SUSPENDED";
+  const days = Math.min(90, Math.max(1, parseInt(graceDays) || 14));
+
+  const change = useMutation({
+    mutationFn: () =>
+      suspended
+        ? orgApi.update(org.id, { status: planIsFree ? "TRIAL" : "ACTIVE" })
+        : orgApi.update(org.id, { status: "SUSPENDED", suspensionMode: mode, ...(mode === "GRACE_PERIOD" ? { graceDays: days } : {}) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-organizations"] });
+      toast.success(suspended ? `${org.name} reactivated` : `${org.name} suspended`);
+      setSuspending(false);
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+
+  return (
+    <div className="space-y-3 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Label className="text-xs">Access</Label>
+          <Badge variant={suspended ? "destructive" : "secondary"}>{STATUS_LABEL[org.status]}</Badge>
+        </div>
+        {suspended ? (
+          <Button size="sm" variant="outline" onClick={() => change.mutate()} disabled={change.isPending}>
+            {change.isPending && <Loader2 className="animate-spin" />} Reactivate
+          </Button>
+        ) : (
+          !suspending && (
+            <Button size="sm" variant="outline" className="text-destructive" onClick={() => setSuspending(true)}>
+              Suspend organization
+            </Button>
+          )
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {suspended
+          ? org.accessLocksAt && new Date(org.accessLocksAt) > new Date()
+            ? `Access locks on ${new Date(org.accessLocksAt).toLocaleDateString()}. Reactivating returns it to ${planIsFree ? "Trial" : "Active"}.`
+            : `Access is locked. Reactivating returns it to ${planIsFree ? "Trial" : "Active"}.`
+          : "Trial or Active is set automatically from the plan: Free is Trial, any paid plan is Active."}
+      </p>
+      {suspending && (
+        <div className="space-y-2 rounded-lg border border-dashed p-3">
+          <Label className="text-xs">When access locks</Label>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant={mode === "LOCK_NOW" ? "default" : "outline"} className="flex-1" onClick={() => setMode("LOCK_NOW")}>
+              Lock immediately
+            </Button>
+            <Button type="button" size="sm" variant={mode === "GRACE_PERIOD" ? "default" : "outline"} className="flex-1" onClick={() => setMode("GRACE_PERIOD")}>
+              Grace period
+            </Button>
+          </div>
+          {mode === "LOCK_NOW" ? (
+            <p className="text-xs text-muted-foreground">
+              Members and the org admin lose access to courses and the portal right away. Certificates already earned stay valid.
+            </p>
+          ) : (
+            <div className="space-y-1.5 pt-1">
+              <Label className="text-xs" htmlFor={`grace-days-${org.id}`}>Days before access locks</Label>
+              <Input id={`grace-days-${org.id}`} type="number" min={1} max={90} value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
+              <p className="text-xs text-muted-foreground">
+                Existing access continues until then; new enrollments are blocked right away. Certificates already earned stay valid.
+              </p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button size="sm" variant="outline" onClick={() => setSuspending(false)} disabled={change.isPending}>Cancel</Button>
+            <Button size="sm" variant="destructive" onClick={() => change.mutate()} disabled={change.isPending}>
+              {change.isPending && <Loader2 className="animate-spin" />} Suspend
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeclineRequestButton({ orgId, orgName }: { orgId: string; orgName: string }) {
+  const qc = useQueryClient();
+  const decline = useMutation({
+    mutationFn: (reason: string) => orgPlansAdminApi.declineCustomPlanRequest(orgId, reason),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-organizations"] });
+      toast.success("Request declined — the owner has been told");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  });
+  return (
+    <ReasonConfirmDialog
+      trigger={<Button variant="outline" size="sm"><X /> Decline</Button>}
+      title={`Decline ${orgName}'s custom plan request?`}
+      description="The owner is emailed your reason and can choose a plan or send a new request."
+      reasonLabel="Reason"
+      reasonPlaceholder="e.g. For more than 500 seats, please book a call with our team."
+      confirmLabel="Decline request"
+      pending={decline.isPending}
+      onConfirm={async (reason) => { await decline.mutateAsync(reason).catch(() => undefined); }}
+    />
   );
 }

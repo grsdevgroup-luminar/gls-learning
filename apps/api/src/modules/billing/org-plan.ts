@@ -1,5 +1,5 @@
 import { Prisma, type BillingInterval, type OrgPlan, type Organization } from "@prisma/client";
-import { ORG_PLAN_GRACE_DAYS } from "@grslearning/shared";
+import { ORG_PLAN_GRACE_DAYS, addInterval } from "@grslearning/shared";
 import type { Db } from "../../common/types";
 
 const DAY_MS = 86_400_000;
@@ -23,18 +23,7 @@ export function planLimitsData(plan: OrgPlan) {
   } satisfies Prisma.OrganizationUncheckedUpdateInput;
 }
 
-/** `from` + 1 or 12 calendar months (UTC), clamped to the month's last day
- *  (31 Jan + 1 month = 28/29 Feb). */
-export function addInterval(from: Date, interval: BillingInterval): Date {
-  const months = interval === "YEARLY" ? 12 : 1;
-  const d = new Date(from);
-  const day = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(day, lastDay));
-  return d;
-}
+export { addInterval } from "@grslearning/shared";
 
 export interface CurrentSubscription {
   planId: string | null;
@@ -162,6 +151,12 @@ export async function applyPlan(db: Db, orgId: string, plan: OrgPlan, period: Pl
       where: { id: orgId, OR: [{ streamingGbMonthly: null }, { streamingGbMonthly: { gt: plan.streamingGbMonthly } }] },
       data: { streamingBytesMonth: 0 },
     });
+  // The status label follows the plan: Free is the trial, any other plan is
+  // Active. A suspension is an admin decision and is never changed here.
+  await db.organization.updateMany({
+    where: { id: orgId, status: { not: "SUSPENDED" } },
+    data: { status: plan.isFree ? "TRIAL" : "ACTIVE" },
+  });
   return db.organization.update({
     where: { id: orgId },
     data: {
@@ -194,6 +189,15 @@ export async function applyPlanKeepingValue(db: Db, org: Organization, plan: Org
   return updated;
 }
 
+/** A plan's name for messages: "Standard plan", but a name that already
+ *  ends in "plan" (most custom plans) is left alone, so it never reads
+ *  "Custom Plan plan". */
+export function planLabel(name: string | null | undefined): string {
+  const n = (name ?? "").trim();
+  if (!n) return "plan";
+  return /\bplan$/i.test(n) ? n : `${n} plan`;
+}
+
 /** Free (or open-ended, unpaid) period. */
 export const NO_PERIOD: PlanPeriod = { interval: null, start: null, end: null, paidCents: 0, orderId: null };
 
@@ -213,5 +217,5 @@ export async function lockOrg(db: Db, orgId: string): Promise<boolean> {
 export function streamingNote(plan: Pick<OrgPlan, "name" | "streamingGbMonthly">): string {
   return plan.streamingGbMonthly === null
     ? ""
-    : ` On the ${plan.name} plan your own course videos can stream ${plan.streamingGbMonthly} GB a month; once that's used they pause until the next month.`;
+    : ` On the ${planLabel(plan.name)} your own course videos can stream ${plan.streamingGbMonthly} GB a month; once that's used they pause until the next month.`;
 }

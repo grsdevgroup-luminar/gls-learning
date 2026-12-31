@@ -3,6 +3,7 @@ import { NotificationsProcessor } from "../notifications.processor";
 import type { NotificationsRepository } from "../notifications.repository";
 import type { EmailService } from "../../email/email.service";
 import type { NotificationPreferencesService } from "../../notifications/notification-preferences.service";
+import type { NotificationsService } from "../../notifications/notifications.service";
 
 describe("student email reminders", () => {
   function setup(wantsEmail: boolean) {
@@ -16,7 +17,8 @@ describe("student email reminders", () => {
     const prefs = {
       wantsChannel: vi.fn().mockResolvedValue(wantsEmail),
     } as unknown as NotificationPreferencesService;
-    return { processor: new NotificationsProcessor(repo, email, prefs), repo, email, prefs };
+    const notifications = { notifyAdmins: vi.fn().mockResolvedValue([]) } as unknown as NotificationsService;
+    return { processor: new NotificationsProcessor(repo, email, prefs, notifications), repo, email, prefs, notifications };
   }
 
   const emailJob = {

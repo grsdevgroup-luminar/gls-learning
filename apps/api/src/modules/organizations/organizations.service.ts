@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
+import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
 import { findFreePlan, lockOrg, planLimitsData } from "../billing/org-plan";
 import type {
   AdminMembershipEntryDto,
@@ -23,6 +23,7 @@ import type {
   OrganizationApplicationDto,
   OrganizationApplicationStatusDto,
   UpdateOrganizationInput,
+  CustomPlanRequestDetailsDto,
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -68,6 +69,12 @@ export class OrganizationsService {
   ) {}
 
   private toDto(o: OrgRow): OrganizationDto {
+    // Learners keep their seat in joining order; anyone past the plan's seat
+    // count is paused (same rule as EnrollmentRepository.findSeatPausedOrgIds).
+    let learnerIndex = 0;
+    const seatPaused = new Map(
+      o.members.map((m) => [m.id, m.role === "MEMBER" && learnerIndex++ >= o.seatCount]),
+    );
     return {
       id: o.id,
       slug: o.slug,
@@ -95,6 +102,7 @@ export class OrganizationsService {
         role: m.role,
         title: m.title,
         joinedAt: m.joinedAt.toISOString(),
+        seatPaused: seatPaused.get(m.id) ?? false,
       })),
       assignedCourseCount: o._count.courseAssignments,
       courseUploadEnabled: o.courseUploadEnabled,
@@ -111,6 +119,7 @@ export class OrganizationsService {
       requestedSeats: o.requestedSeats,
       customPlanRequestedAt: o.customPlanRequestedAt?.toISOString() ?? null,
       customPlanRequestNote: o.customPlanRequestNote,
+      customPlanRequestDetails: (o.customPlanRequestDetails as CustomPlanRequestDetailsDto | null) ?? null,
     };
   }
 
@@ -368,7 +377,7 @@ export class OrganizationsService {
       if (!member) throw new ForbiddenException("Not an admin of this organization");
       // Billing is the owner's: team users don't see its dates or requests.
       if (member.role === "STAFF")
-        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
+        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: null });
     }
     return (await this.withCourseUsage([dto]))[0];
   }
@@ -437,6 +446,9 @@ export class OrganizationsService {
   async invite(user: RequestUser, idOrSlug: string, input: InviteOrgMemberInput) {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
     const org = await this.getRow(orgId);
+    // Suspended (grace period): no growth until a platform admin reactivates.
+    if (user.role !== "ADMIN" && org.status === "SUSPENDED")
+      throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
     // Org admins invite members or STAFF — additional org admins are
     // provisioned at org creation, not via the self-service invite flow.
     if (user.role !== "ADMIN" && input.role === "ADMIN")
@@ -552,6 +564,8 @@ export class OrganizationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const org = await this.repo.findOrgByIdOrThrow(invite.orgId, tx);
+      if (org.status === "SUSPENDED")
+        throw new BadRequestException("This organization is suspended, so it can't take new members right now. Please try again later.");
       // Both are conditional writes, so two concurrent claims can't both
       // take the last seat or reuse one token.
       if (!(await this.repo.markInvitationClaimed(token, tx)))
