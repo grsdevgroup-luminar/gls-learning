@@ -341,11 +341,12 @@ export const OrganizationSignupSchema = z.object({
   code: otpCodeSchema,
   country: countryCodeSchema,
   seatCount: z.number({ invalid_type_error: "Enter how many learners" }).int().min(1).max(10000),
-  businessNumber: z.string().trim().min(1, "Business registration number is required").max(50),
+  /** Optional; an Australian one must be a valid ABN (below). */
+  businessNumber: z.string().trim().max(50),
   /** Applicant-defined extra details, e.g. "Industry" → "Mining". */
   customFields: z.array(partnerCustomFieldSchema).max(PARTNER_MAX_CUSTOM_FIELDS).default([]),
 }).superRefine((v, ctx) => {
-  if (v.country === "AU" && !isValidAbn(v.businessNumber)) {
+  if (v.country === "AU" && v.businessNumber && !isValidAbn(v.businessNumber)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["businessNumber"], message: "Enter a valid 11-digit ABN" });
   }
 });

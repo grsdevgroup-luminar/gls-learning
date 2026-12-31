@@ -70,7 +70,7 @@ describe("requestOtp with the organization intent", () => {
     const { service, otp, email } = setup();
     await expect(service.requestOtp({ email: "Ann@Acme.co", intent: "organization" })).resolves.toMatchObject({ ok: true });
     expect(otp.issue).toHaveBeenCalledWith("ann@acme.co");
-    expect(email.sendLoginCode).toHaveBeenCalled();
+    expect(email.sendLoginCode).toHaveBeenCalledWith("ann@acme.co", null, "123456", "otp_1", 10, "organization");
   });
 
   it("names the other role when an instructor or partner application is pending", async () => {
@@ -127,10 +127,11 @@ describe("one open application per email across roles", () => {
 });
 
 describe("OrganizationSignupSchema business number", () => {
-  it("checks the ABN checksum only for Australia", () => {
+  it("is optional, but checks the ABN when Australia gives one", () => {
     expect(OrganizationSignupSchema.safeParse(input).success).toBe(true);
     expect(OrganizationSignupSchema.safeParse({ ...input, businessNumber: "51 824 753 557" }).success).toBe(false);
     expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "SC123456" }).success).toBe(true);
-    expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "" }).success).toBe(false);
+    expect(OrganizationSignupSchema.safeParse({ ...input, businessNumber: "" }).success).toBe(true);
+    expect(OrganizationSignupSchema.safeParse({ ...input, country: "DK", businessNumber: "" }).success).toBe(true);
   });
 });

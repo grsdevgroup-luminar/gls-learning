@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { ContactMessageInput } from "@grslearning/shared";
+import type { ContactMessageInput, RequestOtpInput } from "@grslearning/shared";
 import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
 import { certificateVerifyUrl } from "../../common/utils/urls";
@@ -32,6 +32,13 @@ const MAIL_JOB_OPTS = {
 function safeJobId(...parts: string[]): string {
   return parts.map((p) => p.replace(/:/g, "_")).join("|");
 }
+
+/** The code email says what the code is for. */
+const CODE_TEMPLATES: Record<RequestOtpInput["intent"], string> = {
+  login: "login_code",
+  signup: "signup_code",
+  organization: "org_signup_code",
+};
 
 @Injectable()
 export class EmailService {
@@ -99,9 +106,11 @@ export class EmailService {
     code: string,
     otpId: string,
     expiresMinutes: number,
+    intent: RequestOtpInput["intent"],
   ): Promise<void> {
-    await this.enqueue(safeJobId("login_code", otpId), {
-      key: "login_code",
+    const key = CODE_TEMPLATES[intent];
+    await this.enqueue(safeJobId(key, otpId), {
+      key,
       to,
       vars: {
         first_name: name ? firstName(name) : "there",

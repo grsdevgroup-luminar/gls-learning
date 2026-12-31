@@ -6,8 +6,6 @@ import {
   CUSTOM_PLAN_NOTE_MAX,
   describeCustomPlanRequest,
   ORG_PLAN_OPTION_KINDS,
-  planBuildPrice,
-  type CustomPlanRequestDetailsDto,
   type OrgPlanBuilderDto,
   type OrgPlanLimitsDto,
   type OrgPlanOptionKind,
@@ -17,7 +15,7 @@ import { Check, Clock3, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { orgApi } from "@/lib/api/endpoints";
 import { ApiError, getApiErrorMessage } from "@/lib/api/errors";
-import { formatAud, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -48,7 +46,7 @@ interface Props {
   request: {
     requestedAt: string;
     note: string | null;
-    details: CustomPlanRequestDetailsDto | null;
+    details: OrgPlanLimitsDto | null;
   } | null;
 }
 
@@ -83,10 +81,10 @@ const longDate = (iso: string) =>
     day: "numeric",
     year: "numeric",
   });
-const money = (cents: number) => formatAud(cents / 100);
 
 /** "Need a different size?": the owner picks what they need and sends it to
- *  GRS Learning, who sets up the plan; they pay for it later on Billing. */
+ *  GRS Learning, who sets up the plan and its price; they see the price and pay
+ *  on Billing. No prices here: the API doesn't send any. */
 export function CustomPlanRequestCard({
   orgId,
   builder,
@@ -123,16 +121,12 @@ export function CustomPlanRequestCard({
               <div className="min-w-0 space-y-1">
                 <p className="font-semibold">Custom plan requested</p>
                 <p className="text-sm text-muted-foreground">
-                  Sent on {longDate(request.requestedAt)}. We&apos;ll set up
-                  your plan and email you when it&apos;s ready to buy here.
+                  Sent on {longDate(request.requestedAt)}. We&apos;ll email you
+                  when your plan and its price are ready here.
                 </p>
                 {request.details && (
                   <p className="text-sm [overflow-wrap:anywhere]">
-                    {describeCustomPlanRequest(request.details)}{" "}
-                    <span className="text-muted-foreground">
-                      · estimated {money(request.details.monthlyPriceCents)} /
-                      month
-                    </span>
+                    {describeCustomPlanRequest(request.details)}
                   </p>
                 )}
                 {request.note && (
@@ -247,18 +241,12 @@ function RequestForm({
     ) as PlanBuildSelection;
   });
 
-  const chosen =
-    byKind && selection
-      ? ORG_PLAN_OPTION_KINDS.map((k) =>
-          byKind[k].find((o) => o.id === selection[k]),
-        )
-      : [];
-  const priced =
-    chosen.length > 0 && chosen.every(Boolean)
-      ? (chosen as NonNullable<(typeof chosen)[number]>[])
-      : null;
-  const monthly = priced ? planBuildPrice(priced, "MONTHLY")! : null;
-  const yearly = priced ? planBuildPrice(priced, "YEARLY") : null;
+  // False when a picked option was switched off and the choices reloaded.
+  const complete =
+    !byKind ||
+    ORG_PLAN_OPTION_KINDS.every((k) =>
+      byKind[k].some((o) => o.id === selection?.[k]),
+    );
 
   async function submit() {
     if (sending || tooLong) return;
@@ -289,7 +277,7 @@ function RequestForm({
         <DialogTitle>Build a custom plan</DialogTitle>
         <DialogDescription>
           {byKind
-            ? "Choose what your organization needs. We'll review it and add the plan to your Billing page. You only pay when you subscribe."
+            ? "Choose what your organization needs. We'll review it and add your plan, with its price, to your Billing page. You only pay when you subscribe."
             : "Tell us what your organization needs. We'll create a plan for you and email you when it's ready."}
         </DialogDescription>
       </DialogHeader>
@@ -346,27 +334,6 @@ function RequestForm({
               </li>
             ))}
           </ul>
-
-          {monthly != null && (
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-muted p-3">
-              <span className="text-sm text-muted-foreground">
-                Estimated price
-              </span>
-              <span>
-                <span className="text-lg font-bold">{money(monthly)}</span>
-                <span className="text-sm text-muted-foreground"> / month</span>
-                {yearly != null && (
-                  <span className="text-sm text-muted-foreground">
-                    {" "}
-                    or {money(yearly)} / year
-                  </span>
-                )}
-              </span>
-              <p className="w-full text-xs text-muted-foreground">
-                GRS Learning confirms the final price.
-              </p>
-            </div>
-          )}
         </div>
       )}
 
@@ -402,7 +369,7 @@ function RequestForm({
           Cancel
         </Button>
         <Button
-          disabled={sending || tooLong || (!!byKind && !priced)}
+          disabled={sending || tooLong || !complete}
           onClick={submit}
         >
           {sending && <Loader2 className="size-4 animate-spin" />} Send request
