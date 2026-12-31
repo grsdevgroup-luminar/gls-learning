@@ -182,11 +182,47 @@ export interface WatchTimeResultDto {
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
+/** One in-person learner. No student account needed; whoever has none is
+ *  identified by the typed name, with an optional email. */
+export const inPersonLearnerSchema = z
+  .object({
+    name: z.string().trim().max(120).default(""),
+    email: z.string().trim().toLowerCase().email().nullish(),
+  })
+  .refine((l) => l.name || l.email, { message: "Give a name or an email" });
+/** "Does this email have a student account?", asked while the form is filled in. */
+export const inPersonAccountQuerySchema = z.object({ email: z.string().trim().toLowerCase().email() });
+export type InPersonAccountQuery = z.infer<typeof inPersonAccountQuerySchema>;
+export interface InPersonAccountDto {
+  hasAccount: boolean;
+}
+
+export type InPersonLearner = { name: string; email: string | null };
+
+/** Reads a pasted list of "Name, email" lines (or two spreadsheet columns): the email is optional, "Name <email>" works too,
+ *  and so does a line of nothing but emails. */
+export function parseInPersonLearners(text: string): { learners: InPersonLearner[]; errors: string[] } {
+  const learners: InPersonLearner[] = [];
+  const errors: string[] = [];
+  for (const line of text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const emails = line.match(/[^\s,;<>()]*@[^\s,;<>()]*/g) ?? [];
+    const name = emails
+      .reduce((rest, email) => rest.replace(email, " "), line)
+      .replace(/[<>()]/g, " ").replace(/\s+/g, " ").replace(/^[\s,;]+|[\s,;]+$/g, "");
+    if (emails.some((email) => !z.string().email().safeParse(email).success)) errors.push(`"${line}" has an invalid email.`);
+    else if (name.length > 120) errors.push(`"${line.slice(0, 40)}…" has a name over 120 characters.`);
+    else if (!/[^\s,;]/.test(name)) learners.push(...emails.map((email) => ({ name: "", email: email.toLowerCase() })));
+    else if (emails.length > 1) errors.push(`"${line}" has more than one email. Put each learner on their own line.`);
+    else learners.push({ name, email: emails[0]?.toLowerCase() ?? null });
+  }
+  return { learners, errors };
+}
+
 /** In-person class (instructor or admin): issues certificates only, never online access. */
 export const issueInPersonCertificatesSchema = z
   .object({
     courseId: z.string().min(1),
-    emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(100),
+    learners: z.array(inPersonLearnerSchema).min(1).max(100),
     courseStartDate: isoDay,
     courseEndDate: isoDay,
     /** Per learner, AUD cents. Required for in-person sales statistics. */
@@ -199,6 +235,14 @@ export const issueInPersonCertificatesSchema = z
 export type IssueInPersonCertificatesInput = z.infer<typeof issueInPersonCertificatesSchema>;
 
 export interface IssueInPersonCertificatesResultDto {
-  issued: { email: string; serial: string }[];
-  skipped: { email: string; reason: string }[];
+  issued: (InPersonLearner & { serial: string })[];
+  skipped: (InPersonLearner & { reason: string })[];
 }
+
+/** What issuing would do for each learner, in the order given. */
+export type InPersonPreviewDto = (InPersonLearner & {
+  /** account: linked to a student account. guest: certificate without one. */
+  outcome: "account" | "guest" | "skip";
+  /** Set when skipped. */
+  reason?: string;
+})[];

@@ -1254,7 +1254,7 @@ export class AuthoringService {
         `"${courseTitle}" has ${impact.orders} order item${impact.orders === 1 ? "" : "s"}. Ask an admin to archive it and keep its order history.`,
       );
     if (Object.values(impact).some((count) => count > 0))
-      throw new BadRequestException(`"${courseTitle}" has reviews or assignments. Ask an admin to archive it instead.`);
+      throw new BadRequestException(`"${courseTitle}" has certificates, reviews or assignments. Ask an admin to archive it instead.`);
   }
 
   async requestDeletion(

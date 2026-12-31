@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
+import { EmailService } from "../email/email.service";
 import { NotificationsService, type NotifyInput } from "../notifications/notifications.service";
+import { certificateCourse } from "./certificate-issuer";
 import {
   dateValue,
   identifierClash,
@@ -34,9 +36,14 @@ const SELECT = {
       course: { select: { title: true, isoStandard: true } },
     },
   },
+  // Issued without an account: these stand in for the enrollment.
+  learnerEmail: true,
+  course: { select: { title: true, isoStandard: true } },
 } as const satisfies Prisma.CertificateSelect;
 
 type Row = Prisma.CertificateGetPayload<{ select: typeof SELECT }>;
+
+type Notice = Pick<NotifyInput, "event" | "title" | "body">;
 
 const EDIT_FIELDS = ["learnerName", "serial", "uniqueId", "courseNumber", "courseStartDate", "courseEndDate", "issuedAt"] as const;
 type EditFields = Record<(typeof EDIT_FIELDS)[number], string>;
@@ -44,22 +51,25 @@ type EditFields = Record<(typeof EDIT_FIELDS)[number], string>;
 /** Dates as printed: the admin's correction if any, else the enrollment's. */
 function printedDates(row: Row) {
   return {
-    courseStartDate: isoDay(row.courseStartDate ?? row.enrollment.enrolledAt)!,
-    courseEndDate: isoDay(row.courseEndDate ?? row.enrollment.completedAt ?? row.issuedAt)!,
+    courseStartDate: isoDay(row.courseStartDate ?? row.enrollment?.enrolledAt ?? row.issuedAt)!,
+    courseEndDate: isoDay(row.courseEndDate ?? row.enrollment?.completedAt ?? row.issuedAt)!,
     issuedAt: isoDay(row.issuedAt)!,
   };
 }
 
 function toDto(row: Row) {
+  const course = certificateCourse(row);
   return {
     id: row.id,
     serial: row.serial,
     uniqueId: row.uniqueId,
     learnerName: row.learnerName,
-    learnerEmail: row.enrollment.user.email,
-    courseTitle: row.enrollment.course.title,
+    /** Null = issued without an account and no email was given. */
+    learnerEmail: row.enrollment?.user.email ?? row.learnerEmail,
+    hasAccount: !!row.enrollment,
+    courseTitle: course.title,
     /** The course's ISO standard — same meaning as a legacy certificate's `standard`. */
-    standard: row.enrollment.course.isoStandard,
+    standard: course.isoStandard,
     courseNumber: row.courseNumber,
     ...printedDates(row),
     revokedAt: row.revokedAt?.toISOString() ?? null,
@@ -71,7 +81,7 @@ function toDto(row: Row) {
 
 /** JSON-friendly copy of the printed fields for the audit log. */
 function snapshot(row: Row) {
-  const { learnerEmail: _email, courseTitle: _title, standard: _standard, issuedBy: _issuedBy, ...rest } = toDto(row);
+  const { learnerEmail: _email, courseTitle: _title, standard: _standard, issuedBy: _issuedBy, hasAccount: _hasAccount, ...rest } = toDto(row);
   return rest;
 }
 
@@ -86,16 +96,23 @@ export class IssuedCertificatesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly email: EmailService,
   ) {}
 
   /** In-app notice written with the change; the email goes out after commit
-   *  so a rolled-back change never emails the learner. */
-  private async notifyLearner(input: NotifyInput, tx: Prisma.TransactionClient) {
-    await this.notifications.notify(input, tx);
+   *  so a rolled-back change never emails the learner. No account → no in-app. */
+  private async notifyLearner(row: Row, notice: Notice, tx: Prisma.TransactionClient) {
+    if (row.enrollment)
+      await this.notifications.notify({ ...notice, userId: row.enrollment.userId, href: "/dashboard/certificates" }, tx);
   }
 
-  private emailLearner(input: NotifyInput) {
-    void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
+  private emailLearner(row: Row, notice: Notice, guestHref: string) {
+    const sent = row.enrollment
+      ? this.notifications.notifyEmailAfterCommit({ ...notice, userId: row.enrollment.userId, href: "/dashboard/certificates" })
+      : row.learnerEmail
+        ? this.email.sendGuestNotice(notice.event, row.learnerEmail, row.learnerName, notice.title, notice.body, guestHref, `${row.id}|${Date.now()}`)
+        : undefined;
+    void sent?.catch(() => undefined);
   }
 
   async list(query: { page?: string; pageSize?: string; q?: string; status?: string }) {
@@ -114,6 +131,9 @@ export class IssuedCertificatesService {
               { enrollment: { course: { title: contains } } },
               { enrollment: { course: { isoStandard: contains } } },
               { enrollment: { user: { email: contains } } },
+              { course: { title: contains } },
+              { course: { isoStandard: contains } },
+              { learnerEmail: contains },
             ],
           }
         : {}),
@@ -149,8 +169,9 @@ export class IssuedCertificatesService {
 
     // Only store a date correction when it differs from what the enrollment
     // would print anyway, so untouched dates keep following the enrollment.
-    const enrollmentStart = isoDay(existing.enrollment.enrolledAt);
-    const enrollmentEnd = isoDay(existing.enrollment.completedAt ?? existing.issuedAt);
+    // Without an enrollment the dates live on the certificate alone.
+    const enrollmentStart = existing.enrollment && isoDay(existing.enrollment.enrolledAt);
+    const enrollmentEnd = existing.enrollment && isoDay(existing.enrollment.completedAt ?? existing.issuedAt);
     const data: Prisma.CertificateUpdateInput = {
       learnerName: input.learnerName,
       serial: input.serial,
@@ -193,12 +214,10 @@ export class IssuedCertificatesService {
     if (existing.revokedAt) throw new BadRequestException("This certificate is already revoked.");
     // The admin's reason stays internal (audit log + admin list); the
     // learner gets a neutral notice and a way to follow up.
-    const notice: NotifyInput = {
-      userId: existing.enrollment.userId,
+    const notice: Notice = {
       event: "CERTIFICATE_REVOKED",
       title: "Certificate revoked",
-      body: `Your certificate ${existing.serial} for ${existing.enrollment.course.title} has been revoked and can no longer be verified. If you think this is a mistake, please contact GRS Learning.`,
-      href: "/dashboard/certificates",
+      body: `Your certificate ${existing.serial} for ${certificateCourse(existing).title} has been revoked and can no longer be verified. If you think this is a mistake, please contact GRS Learning.`,
     };
     const saved = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.certificate.update({
@@ -213,10 +232,10 @@ export class IssuedCertificatesService {
         entityId: id,
         metadata: { reason, certificate: snapshot(existing) },
       });
-      await this.notifyLearner(notice, tx);
+      await this.notifyLearner(existing, notice, tx);
       return updated;
     });
-    this.emailLearner(notice);
+    this.emailLearner(existing, notice, "/contact");
     return toDto(saved);
   }
 
@@ -225,12 +244,10 @@ export class IssuedCertificatesService {
     const reason = requireReason(body);
     const existing = await this.find(id);
     if (!existing.revokedAt) throw new BadRequestException("This certificate is not revoked.");
-    const notice: NotifyInput = {
-      userId: existing.enrollment.userId,
+    const notice: Notice = {
       event: "CERTIFICATE_RESTORED",
       title: "Certificate restored",
-      body: `Your certificate ${existing.serial} for ${existing.enrollment.course.title} has been restored. It can be verified again and is back on your dashboard.`,
-      href: "/dashboard/certificates",
+      body: `Your certificate ${existing.serial} for ${certificateCourse(existing).title} has been restored. It can be verified again${existing.enrollment ? " and is back on your dashboard" : ""}.`,
     };
     const saved = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.certificate.update({
@@ -245,10 +262,10 @@ export class IssuedCertificatesService {
         entityId: id,
         metadata: { reason, previousRevocation: { at: existing.revokedAt?.toISOString(), reason: existing.revokedReason } },
       });
-      await this.notifyLearner(notice, tx);
+      await this.notifyLearner(existing, notice, tx);
       return updated;
     });
-    this.emailLearner(notice);
+    this.emailLearner(existing, notice, `/verify/${encodeURIComponent(existing.serial)}`);
     return toDto(saved);
   }
 

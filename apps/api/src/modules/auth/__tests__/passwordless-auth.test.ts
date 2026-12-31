@@ -146,6 +146,7 @@ describe("AuthService passwordless flows", () => {
   let repo: Record<string, ReturnType<typeof vi.fn>>;
   let email: Record<string, ReturnType<typeof vi.fn>>;
   let instructor: Record<string, ReturnType<typeof vi.fn>>;
+  let enrollment: { claimCertificates: ReturnType<typeof vi.fn> };
   let service: AuthService;
   const meta = {};
 
@@ -163,6 +164,7 @@ describe("AuthService passwordless flows", () => {
       sendInstructorApplicationSubmitted: vi.fn().mockResolvedValue(undefined),
     };
     instructor = { createSignupApplication: vi.fn().mockResolvedValue({ id: "app_1" }) };
+    enrollment = { claimCertificates: vi.fn().mockResolvedValue(undefined) };
     const tokens = { signAccessToken: () => "access", issueRefreshToken: async () => "refresh", accessTtlSeconds: 900 };
     service = new AuthService(
       users as never,
@@ -173,6 +175,9 @@ describe("AuthService passwordless flows", () => {
       instructor as never,
       {} as never,
       {} as never,
+      {} as never,
+      {} as never,
+      enrollment as never,
     );
   });
 
@@ -205,6 +210,22 @@ describe("AuthService passwordless flows", () => {
       expect(repo.markEmailVerified).toHaveBeenCalledWith("u1");
     });
 
+    it("adds earlier in-person certificates, and still signs in when that fails", async () => {
+      users.findByEmail!.mockResolvedValue(student);
+      enrollment.claimCertificates.mockRejectedValue(new Error("db down"));
+      await expect(service.login({ email: "a@b.co", code: "123456" }, meta)).resolves.toMatchObject({ accessToken: "access" });
+      expect(enrollment.claimCertificates).toHaveBeenCalledWith("u1", "a@b.co");
+    });
+
+    it("doesn't add certificates for other roles or while a role application is pending", async () => {
+      users.findByEmail!.mockResolvedValue({ ...student, role: "INSTRUCTOR" });
+      await service.login({ email: "a@b.co", code: "123456" }, meta);
+      users.findByEmail!.mockResolvedValue(student);
+      users.hasPendingRoleApplication!.mockResolvedValue(true);
+      await service.login({ email: "a@b.co", code: "123456" }, meta);
+      expect(enrollment.claimCertificates).not.toHaveBeenCalled();
+    });
+
     it("rejects a bad code, and an unknown email without spending a code", async () => {
       users.findByEmail!.mockResolvedValue(student);
       otp.verify.mockResolvedValue(false);
@@ -229,6 +250,7 @@ describe("AuthService passwordless flows", () => {
       const data = users.create!.mock.calls[0]![0];
       expect(data).toMatchObject({ email: "a@b.co", role: "STUDENT", emailVerified: true });
       expect(data).not.toHaveProperty("passwordHash");
+      expect(enrollment.claimCertificates).toHaveBeenCalledWith("new", "a@b.co");
     });
 
     it("refuses a taken email before spending the code", async () => {

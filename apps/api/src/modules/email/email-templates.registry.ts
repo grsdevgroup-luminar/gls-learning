@@ -152,6 +152,22 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     ctaLabel: "Browse courses",
     variables: [v("first_name", "The new student's first name", "Priya")],
   },
+  guest_certificate_issued: {
+    key: "guest_certificate_issued",
+    label: "Certificate issued (no account)",
+    category: "learning",
+    description: "Sent after an in-person class to a learner who has no student account.",
+    defaultSubject: "Your certificate for {{course_title}}",
+    defaultBody:
+      "Hi {{first_name}}, you completed \"{{course_title}}\" and your certificate is ready.\n\nCertificate Number: {{certificate_number}}\n\nDownload the PDF: {{pdf_link}}\n\nAnyone can check the certificate with its number or the button below. You don't need an account. If you'd like to keep it on a dashboard, sign up with this email address and it will be added automatically.",
+    ctaLabel: "View and verify certificate",
+    variables: [
+      v("first_name", "The learner's first name", "Priya"),
+      v("course_title", "The course title", "Intro to React"),
+      v("certificate_number", "The Certificate Number", "CERT-A8CFDE3AA464"),
+      v("pdf_link", "Link to download the certificate PDF", "https://grslearning.com/api/certificates/CERT-A8CFDE3AA464/pdf"),
+    ],
+  },
   login_code: {
     key: "login_code",
     label: "Sign-in code",

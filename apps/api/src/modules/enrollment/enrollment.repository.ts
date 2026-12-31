@@ -272,7 +272,7 @@ export class EnrollmentRepository {
     return this.prisma.course.findFirst({
       // Org-owned courses print the org's own certificate; only the org issues those.
       where: { id: courseId, status: "PUBLISHED", archivedAt: null, revisionOfId: null, visibility: "PUBLIC", ownerOrgId: null },
-      select: { id: true },
+      select: { id: true, title: true, courseNumber: true, instructorId: true },
     });
   }
 
@@ -283,9 +283,49 @@ export class EnrollmentRepository {
     });
   }
 
+  /** A certificate already issued without an account for this course: by email,
+   *  or by name and class dates when no email was given. Revoked ones count,
+   *  so a removed certificate is restored rather than re-issued. */
+  findGuestCertificate(courseId: string, guest: { name: string; email: string | null }, start: Date, end: Date) {
+    return this.prisma.certificate.findFirst({
+      where: guest.email
+        ? { courseId, learnerEmail: guest.email }
+        : {
+            courseId, learnerEmail: null, courseStartDate: start, courseEndDate: end,
+            learnerName: { equals: guest.name, mode: "insensitive" },
+          },
+      select: { id: true },
+    });
+  }
+
+  createGuestCertificate(data: {
+    courseId: string; courseNumber: string; serial: string; uniqueId: string; learnerName: string;
+    learnerEmail: string | null; courseStartDate: Date; courseEndDate: Date; soldPriceCents: number; issuedById: string;
+  }) {
+    return this.prisma.certificate.create({ data, select: { serial: true } });
+  }
+
+  findUnclaimedCertificates(learnerEmail: string) {
+    return this.prisma.certificate.findMany({
+      where: { learnerEmail, enrollmentId: null },
+      select: {
+        id: true, courseId: true, courseStartDate: true, courseEndDate: true, issuedAt: true,
+        soldPriceCents: true, revokedAt: true, course: { select: { title: true } },
+      },
+    });
+  }
+
+  /** Moves a guest certificate onto an enrollment. Count 0 = already moved. */
+  attachCertificate(id: string, enrollmentId: string, tx: Db) {
+    return tx.certificate.updateMany({
+      where: { id, enrollmentId: null },
+      data: { enrollmentId, courseId: null, learnerEmail: null, soldPriceCents: null },
+    });
+  }
+
   /** Class dates live on the enrollment, so the certificate prints them. */
-  createInPersonEnrollment(userId: string, courseId: string, start: Date, end: Date, soldPriceCents: number) {
-    return this.prisma.enrollment.create({
+  createInPersonEnrollment(userId: string, courseId: string, start: Date, end: Date, soldPriceCents: number | null, tx?: Db) {
+    return this.db(tx).enrollment.create({
       data: { userId, courseId, type: "IN_PERSON", status: "COMPLETED", enrolledAt: start, completedAt: end, soldPriceCents },
       select: { id: true },
     });

@@ -5,6 +5,7 @@ import { ConfigService } from "@nestjs/config";
 import type { ContactMessageInput } from "@grslearning/shared";
 import type { Queue } from "bullmq";
 import { firstName } from "../../common/utils/text";
+import { certificateVerifyUrl } from "../../common/utils/urls";
 import type { Env } from "../../config/env";
 import { EMAIL_JOB_RETRY, MAIL_QUEUE } from "../jobs/jobs.constants";
 import { escapeHtml, otpCodeBoxHtml, renderEmailLayout } from "./email-layout";
@@ -58,6 +59,34 @@ export class EmailService {
       to,
       vars: { first_name: firstName(name) },
       ctaHref: `${this.frontendUrl}/courses`,
+    });
+  }
+
+  /** In-person certificate for someone without an account. The PDF link goes
+   *  through the web app's /api proxy, which is always publicly reachable. */
+  async sendGuestCertificateIssued(to: string, name: string, courseTitle: string, serial: string): Promise<void> {
+    const web = this.frontendUrl.replace(/\/+$/, "");
+    await this.enqueue(safeJobId("guest_certificate_issued", serial), {
+      key: "guest_certificate_issued",
+      to,
+      vars: {
+        first_name: firstName(name),
+        course_title: courseTitle,
+        certificate_number: serial,
+        pdf_link: `${web}/api/certificates/${encodeURIComponent(serial)}/pdf`,
+      },
+      ctaHref: certificateVerifyUrl(web, serial),
+    });
+  }
+
+  /** A notification-event email for someone without an account, so there is
+   *  no user to notify in-app. `jobKey` is unique per occurrence. */
+  async sendGuestNotice(key: string, to: string, name: string, title: string, body: string, href: string, jobKey: string): Promise<void> {
+    await this.enqueue(safeJobId(key, jobKey), {
+      key,
+      to,
+      vars: { first_name: firstName(name), title, body },
+      ctaHref: `${this.frontendUrl.replace(/\/+$/, "")}${href}`,
     });
   }
 

@@ -642,6 +642,8 @@ model Course {
   revisions                  Course[]                          @relation("CourseRevisions")
   editRequest                CourseRevisionRequest?            @relation("RevisionEditRequest")
   courseResources            CourseResource[]
+  /// In-person certificates issued without a student account.
+  guestCertificates          Certificate[]
 
   @@index([revisionOfId])
   @@index([ownerOrgId])
@@ -946,10 +948,21 @@ model WrittenAnswerSubmission {
 
 model Certificate {
   id              String                  @id @default(cuid())
-  enrollmentId    String                  @unique
+  /// Null = issued for an in-person class to someone without a student
+  /// account; `courseId` and the course dates below are set instead (a CHECK
+  /// constraint requires one of the two). Signing up with `learnerEmail`
+  /// moves the certificate onto an enrollment (EnrollmentService.claimCertificates).
+  enrollmentId    String?                 @unique
   /// Cascades with the enrollment. AuthoringService blocks course deletion
   /// whenever a certificate or enrollment exists; archive preserves both.
-  enrollment      Enrollment              @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollment      Enrollment?             @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  courseId        String?
+  course          Course?                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// Lowercase; null when none was given. Only set without an enrollment.
+  learnerEmail    String?
+  /// What this learner paid, in AUD cents. Only set without an enrollment
+  /// (otherwise see Enrollment.soldPriceCents).
+  soldPriceCents  Int?
   serial          String                  @unique
   uniqueId        String                  @unique
   learnerName     String
@@ -974,6 +987,8 @@ model Certificate {
   issuedById      String?
   issuedBy        User?                   @relation("CertificateIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
 
+  @@unique([learnerEmail, courseId])
+  @@index([courseId])
   @@index([brandingId])
   @@index([issuedById])
 }

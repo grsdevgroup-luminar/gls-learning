@@ -5,7 +5,7 @@ import { CertificatesRepository } from "./certificates.repository";
 import { apiBaseUrl, certificateVerifyUrl } from "../../common/utils/urls";
 import type { Env } from "../../config/env";
 import { CertificatePdfService } from "./certificate-pdf.service";
-import { toIssuer } from "./certificate-issuer";
+import { certificateCourse, toIssuer } from "./certificate-issuer";
 
 @Injectable()
 export class CertificatesService {
@@ -64,20 +64,21 @@ export class CertificatesService {
       this.config.get("FRONTEND_URL", { infer: true }),
       cert.serial,
     );
+    const course = certificateCourse(cert);
     return {
       valid: true,
       serial: cert.serial,
       learnerName: cert.learnerName,
-      courseTitle: cert.enrollment.course.title,
-      courseSlug: cert.enrollment.course.slug,
+      courseTitle: course.title,
+      courseSlug: course.slug,
       uniqueId: cert.uniqueId,
       courseNumber: cert.courseNumber,
-      courseStartDate: (cert.courseStartDate ?? cert.enrollment.enrolledAt).toISOString(),
-      courseEndDate: (cert.courseEndDate ?? cert.enrollment.completedAt ?? cert.issuedAt).toISOString(),
+      courseStartDate: (cert.courseStartDate ?? cert.enrollment?.enrolledAt ?? cert.issuedAt).toISOString(),
+      courseEndDate: (cert.courseEndDate ?? cert.enrollment?.completedAt ?? cert.issuedAt).toISOString(),
       verificationUrl,
-      isoStandard: cert.enrollment.course.isoStandard,
-      certifiedBy: cert.enrollment.course.certifiedBy,
-      certifiedFor: cert.enrollment.course.certifiedFor,
+      isoStandard: course.isoStandard,
+      certifiedBy: course.certifiedBy,
+      certifiedFor: course.certifiedFor,
       issuer: toIssuer(cert.branding),
       issuedAt: cert.issuedAt.toISOString(),
     };
