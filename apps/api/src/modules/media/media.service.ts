@@ -17,20 +17,22 @@ import type {
   LessonVideoState,
   LessonVideoStatusDto,
   PlaybackDto,
+  OrgUploadAllowanceDto,
   TusUploadDto,
   UploadCompleteDto,
   UploadStatusDto,
 } from "@grslearning/shared";
-import { MAX_VIDEO_BYTES, ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked } from "@grslearning/shared";
+import { MAX_VIDEO_BYTES, ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked, orgUploadRefusal } from "@grslearning/shared";
 import { lockOrg, monthStart } from "../billing/org-plan";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   GB,
+  UPLOAD_RESERVATION_MS,
   courseOwnerOrgId,
-  orgInFlightUploads,
   orgStorageBytes,
   orgStreamingBytes,
-  orgUploadMinutesThisMonth,
+  orgUnfinishedUploads,
+  orgUploadSecondsSince,
   overGbLimit,
 } from "../billing/org-usage";
 import type { RequestUser } from "../../common/decorators/decorators";
@@ -75,6 +77,9 @@ const PREVIEW_TTL_SECONDS = 30 * 60;
 /** Background status sync: uploads checked per run, and how long an
  *  UPLOADING row must be quiet before the sync asks Bunny about it. */
 const SYNC_BATCH = 50;
+/** The browser and Bunny can disagree on a length by a few frames; without
+ *  this a video that exactly fits could be refused after processing. */
+const LENGTH_ROUNDING_SEC = 5;
 const SYNC_UPLOADING_QUIET_MS = 2 * 60 * 1000;
 
 /** Upload statuses whose encoding outcome is already settled. */
@@ -165,7 +170,12 @@ export class MediaService {
     const maxOutstanding = this.config.get("STREAM_MAX_OUTSTANDING_UPLOADS", {
       infer: true,
     });
-    const outstanding = await this.uploads.countOutstandingByOwner(user.id);
+    // An organization's interrupted uploads stop counting after an hour, so
+    // they can't lock the owner out of uploading.
+    const outstanding = await this.uploads.countOutstandingByOwner(
+      user.id,
+      user.role === "ORG_ADMIN" ? new Date(Date.now() - UPLOAD_RESERVATION_MS) : undefined,
+    );
     if (outstanding >= maxOutstanding) {
       throw new HttpException(
         "Too many in-progress uploads — finish or discard one before starting another",
@@ -184,7 +194,7 @@ export class MediaService {
     const upload = await this.prisma.$transaction(async (tx) => {
       const orgId =
         user.role === "ORG_ADMIN"
-          ? await this.assertOrgUploadAllowed(user, input.courseId, input.bytes, tx)
+          ? await this.assertOrgUploadAllowed(user, input, tx)
           : input.courseId
             ? await courseOwnerOrgId(tx, input.courseId)
             : null;
@@ -196,6 +206,8 @@ export class MediaService {
         bytes: BigInt(input.bytes),
         status: UploadStatus.CREATED,
         expiresAt,
+        // Holds the org's minutes until Bunny reports the real length.
+        ...(user.role === "ORG_ADMIN" && input.durationSec ? { durationSec: input.durationSec } : {}),
       }, tx);
     });
 
@@ -353,6 +365,21 @@ export class MediaService {
     return result;
   }
 
+  /** This month's upload minutes and unfinished uploads, for the owner. */
+  async orgUploadAllowance(user: RequestUser): Promise<OrgUploadAllowanceDto> {
+    const member = await this.prisma.orgMember.findFirst({
+      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
+      select: { org: { select: { id: true, uploadMinutesMonthly: true } } },
+    });
+    if (!member) throw new ForbiddenException("Your organization's plan doesn't include course videos");
+    return this.uploadAllowance(this.prisma, member.org, user.id);
+  }
+
+  /** The browser reports it's still sending, which keeps its reservation. */
+  async heartbeat(user: RequestUser, uploadId: string): Promise<void> {
+    await this.uploads.touchUploading(uploadId, user.id);
+  }
+
   /** Permanently abandons an in-progress upload and queues the video delete. */
   async discardUpload(user: RequestUser, uploadId: string): Promise<void> {
     const upload = await this.requireOwnedUpload(uploadId, user.id);
@@ -360,13 +387,23 @@ export class MediaService {
 
     assertDiscardableUpload(upload);
 
-    // Bunny may already have encoded it (and billed for it): keep its length
-    // so it still counts toward the org's monthly upload minutes.
-    if (upload.orgId && upload.cloudflareUid && upload.durationSec === null) {
-      const video = await this.bunny.getVideo(upload.cloudflareUid).catch(() => null);
-      if (video && video.length > 0) await this.uploads.recordVideoFacts(upload.id, null, Math.round(video.length));
+    // Bunny may already have encoded it (and billed for it): keep its real
+    // length so it still counts toward the org's monthly upload minutes. If
+    // the bytes never arrived, drop the declared length to free the minutes.
+    let durationSec = upload.durationSec;
+    const settled = SETTLED_STATUSES.includes(upload.status);
+    if (upload.orgId && (!settled || durationSec === null)) {
+      const video = upload.cloudflareUid
+        ? await this.bunny.getVideo(upload.cloudflareUid).catch(() => null)
+        : null;
+      const arrived =
+        settled ||
+        upload.status === UploadStatus.PROCESSING ||
+        (!!video && resolveBunnyVideoState(video).kind !== "awaiting-upload");
+      if (!arrived) durationSec = null;
+      else if (video && video.length > 0) durationSec = Math.round(video.length);
     }
-    await this.uploads.markAbandoned(upload.id);
+    await this.uploads.markAbandoned(upload.id, durationSec);
     if (upload.cloudflareUid) {
       await this.streamCleanup.enqueueCloudflareDelete(upload.cloudflareUid);
     }
@@ -549,10 +586,13 @@ export class MediaService {
 
   /** An org owner (not a team user) may upload only for their org's own
    *  courses, while the plan allows course authoring, within the plan's video
-   *  storage and monthly upload minutes. Bunny charges for encoding as soon as
-   *  a video arrives, so in-flight uploads (length unknown) reserve the
-   *  maximum length. Returns the org id the video counts against. */
-  private async assertOrgUploadAllowed(user: RequestUser, courseId: string | undefined, bytes: number, db: Db): Promise<string> {
+   *  storage and monthly upload minutes (unfinished uploads hold theirs).
+   *  Returns the org id the video counts against. */
+  private async assertOrgUploadAllowed(
+    user: RequestUser,
+    { courseId, bytes, durationSec }: CreateTusUploadInput,
+    db: Db,
+  ): Promise<string> {
     if (!courseId) throw new BadRequestException("Choose the course this video is for");
     const member = await db.orgMember.findFirst({
       where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
@@ -573,20 +613,20 @@ export class MediaService {
           `Not enough video storage: ${(used / GB).toFixed(1)} of ${org.storageGbLimit} GB used. Remove unused videos or upgrade your plan.`,
         );
     }
-    if (org.uploadMinutesMonthly !== null) {
-      const reserveMin = Math.ceil(this.config.get("STREAM_MAX_DURATION_SECONDS", { infer: true }) / 60);
-      const [done, inFlight] = await Promise.all([
-        orgUploadMinutesThisMonth(db, org.id),
-        orgInFlightUploads(db, org.id),
-      ]);
-      if (done + inFlight * reserveMin >= org.uploadMinutesMonthly)
-        throw new BadRequestException(
-          inFlight
-            ? "Wait for your current video uploads to finish processing before starting another."
-            : `This month's video upload allowance (${org.uploadMinutesMonthly} minutes) is used. It resets next month, or upgrade your plan.`,
-        );
-    }
+    const refusal = orgUploadRefusal(await this.uploadAllowance(db, org, user.id), durationSec ?? null);
+    if (refusal) throw new BadRequestException(refusal);
     return org.id;
+  }
+
+  private async uploadAllowance(
+    db: Db,
+    org: { id: string; uploadMinutesMonthly: number | null },
+    userId: string,
+  ): Promise<OrgUploadAllowanceDto> {
+    const maxVideoSec = this.config.get("STREAM_MAX_DURATION_SECONDS", { infer: true });
+    const usedSec = await orgUploadSecondsSince(db, org.id, monthStart());
+    const unfinished = await orgUnfinishedUploads(db, org.id, userId, maxVideoSec);
+    return { limitMinutes: org.uploadMinutesMonthly, usedSec, maxVideoSec, unfinished };
   }
 
   /** The TUS signature doesn't bind the file size, so the size declared at
@@ -608,8 +648,8 @@ export class MediaService {
 
   /** For an organization's video that just finished processing: if its
    *  real length takes the month over the plan's upload minutes, mark it
-   *  failed and remove it from Bunny. Its length isn't recorded, so a
-   *  refused video doesn't use up the month's allowance. Runs under the org
+   *  failed and remove it from Bunny. Its real length is still recorded:
+   *  Bunny has already charged for encoding it, so it counts. Runs under the org
    *  row lock and records the length of an accepted video in the same
    *  transaction, so two videos finishing together can't both squeeze in. */
   private async rejectIfOverUploadMinutes(
@@ -632,19 +672,16 @@ export class MediaService {
       await lockOrg(tx, orgId);
       // Same count as orgUploadMinutesThisMonth, for the month the upload
       // started in, without this video.
-      const used = await tx.upload.aggregate({
-        _sum: { durationSec: true },
-        where: { orgId, id: { not: upload.id }, createdAt: { gte: monthStart(row.createdAt) } },
-      });
-      const minutes = Math.ceil(((used._sum.durationSec ?? 0) + durationSec) / 60);
-      if (minutes <= limit) {
+      const usedSec = await orgUploadSecondsSince(tx, orgId, monthStart(row.createdAt), upload.id);
+      if (usedSec + durationSec <= limit * 60 + LENGTH_ROUNDING_SEC) {
         await this.uploads.recordVideoFacts(upload.id, null, durationSec, tx);
         return false;
       }
       return this.uploads.markFailedFromEncoding(
         upload.id,
-        `This video (${Math.ceil(durationSec / 60)} min) would take your organization over its plan's ${limit} video upload minutes this month. Upload a shorter video, wait for next month, or upgrade your plan.`,
+        `This video (${Math.ceil(durationSec / 60)} min) would take your organization over its plan's ${limit} video upload minutes this month. It was processed, so its minutes still count. Upload a shorter video, wait for next month, or upgrade your plan.`,
         tx,
+        durationSec,
       );
     });
     if (rejected) {
@@ -792,7 +829,7 @@ export class MediaService {
         return;
 
       case "failed": {
-        const marked = await this.uploads.markFailedFromEncoding(upload.id, state.reason);
+        const marked = await this.uploads.markFailedFromEncoding(upload.id, state.reason, undefined, null);
         if (marked) {
           this.logger.warn(`Upload ${upload.id} FAILED on Bunny: ${state.reason}`);
         }

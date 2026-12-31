@@ -57,6 +57,7 @@ import type {
   InstructorMonthlyEarningsDto,
   MyOrderStatsDto,
   OrderDto,
+  OrgUploadAllowanceDto,
   TusUploadDto,
   UploadCompleteDto,
   UploadStatusDto,
@@ -1152,6 +1153,13 @@ export const authoringApi = {
     apiFetch<AuthoringQuizDto>(`/quizzes/${quizId}/groups`, { method: "DELETE" }),
   createTusUpload: (body: CreateTusUploadInput) =>
     apiFetch<TusUploadDto>("/media/tus", { method: "POST", body }),
+
+  /** Organization owners: upload minutes left and unfinished uploads. */
+  orgUploadAllowance: () => apiFetch<OrgUploadAllowanceDto>("/media/org-upload-allowance"),
+
+  /** Keeps an upload's reserved minutes while the browser is still sending. */
+  uploadHeartbeat: (uploadId: string) =>
+    apiFetch<void>(`/media/uploads/${uploadId}/heartbeat`, { method: "POST" }),
 
   completeUpload: (uploadId: string) =>
     apiFetch<UploadCompleteDto>(`/media/uploads/${uploadId}/complete`, {

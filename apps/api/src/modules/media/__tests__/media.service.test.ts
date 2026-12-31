@@ -223,7 +223,7 @@ describe("MediaService.handleStreamWebhook", () => {
       video: bunnyVideo({ status: 5, transcodingMessages: [{ message: "Corrupt file" }] }),
     });
     await service.handleStreamWebhook(raw, headers);
-    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", "Corrupt file");
+    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", "Corrupt file", undefined, null);
   });
 
   it("fails over-length videos and queues their deletion", async () => {
@@ -614,7 +614,7 @@ describe("organization monthly upload minutes", () => {
     };
   }
 
-  it("refuses a video that would take the month over the plan's minutes, without counting it", async () => {
+  it("refuses a video that would take the month over the plan's minutes, and still counts it", async () => {
     const { raw, headers } = signWebhook(event);
     const { prisma } = orgPrisma(55 * 60);
     const { service, uploads, streamCleanup } = makeService({
@@ -622,8 +622,7 @@ describe("organization monthly upload minutes", () => {
       uploads: { findByCloudflareUid: vi.fn().mockResolvedValue(makeUpload({ lessonId: "lesson_1" })) },
     });
     await service.handleStreamWebhook(raw, headers);
-    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", expect.stringMatching(/over its plan's 60 video upload minutes/), expect.anything());
-    expect(uploads.recordVideoFacts).not.toHaveBeenCalledWith("upload_1", null, 599, expect.anything());
+    expect(uploads.markFailedFromEncoding).toHaveBeenCalledWith("upload_1", expect.stringMatching(/over its plan's 60 video upload minutes/), expect.anything(), 599);
     expect(uploads.markReadyFromEncoding).not.toHaveBeenCalled();
     expect(streamCleanup.maybeEnqueueCloudflareDeleteIfUnreferenced).toHaveBeenCalled();
   });
@@ -638,5 +637,82 @@ describe("organization monthly upload minutes", () => {
     await service.handleStreamWebhook(raw, headers);
     expect(uploads.markFailedFromEncoding).not.toHaveBeenCalled();
     expect(uploads.markReadyFromEncoding).toHaveBeenCalledWith("upload_1");
+  });
+});
+
+describe("organization upload reservations", () => {
+  const owner = { id: "owner_1", role: "ORG_ADMIN" } as never;
+  const minute = 60;
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: "u_other", filename: "Section 2.mp4", status: "UPLOADING", durationSec: 5 * minute,
+    updatedAt: new Date(), ownerUserId: "owner_1", lessonId: null, ...over,
+  });
+  /** Free plan: 60 min a month. */
+  function setup(usedSec: number, rows: ReturnType<typeof row>[]) {
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1", bytes: 0n }]),
+      orgMember: { findFirst: vi.fn().mockResolvedValue({ org: { id: "org_1", status: "TRIAL", accessLocksAt: null, storageGbLimit: null, uploadMinutesMonthly: 60 } }) },
+      course: { findUnique: vi.fn().mockResolvedValue({ ownerOrgId: "org_1", revisionOf: null }) },
+      upload: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { durationSec: usedSec } }),
+        findMany: vi.fn().mockResolvedValue(rows),
+      },
+    };
+    const create = vi.fn().mockResolvedValue({ id: "upload_1" });
+    const made = makeService({
+      prisma: { ...tx, $transaction: vi.fn((fn: (t: unknown) => unknown) => fn(tx)) },
+      repo: { findCourseInstructor: vi.fn().mockResolvedValue({ instructorId: "owner_1" }) },
+      uploads: { create },
+    });
+    const start = (durationSec?: number) =>
+      made.service.createTusUpload(owner, { filename: "new.mp4", bytes: 1000, courseId: "course_1", durationSec });
+    return { ...made, create, start };
+  }
+
+  it("holds the declared length, so several short videos upload together", async () => {
+    const { start, create } = setup(0, [row()]);
+    await start(5 * minute);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 300 }), expect.anything());
+  });
+
+  it("refuses a video longer than what's left before anything is uploaded", async () => {
+    const { start, create } = setup(25 * minute, []);
+    await expect(start(48 * minute)).rejects.toThrow("This video is 48 min, but you have 35 min left this month.");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("names the upload that is holding the minutes", async () => {
+    await expect(setup(0, [row({ durationSec: null })]).start(5 * minute)).rejects.toThrow(/"Section 2.mp4" is still uploading and is holding 120 min.*discard it/);
+  });
+
+  it("releases an interrupted upload's minutes after an hour", async () => {
+    const quiet = row({ durationSec: 60 * minute, updatedAt: new Date(Date.now() - 61 * 60_000) });
+    const { start, create } = setup(0, [quiet]);
+    await start(60 * minute);
+    expect(create).toHaveBeenCalled();
+  });
+
+  it("allows an unknown length only while minutes are left", async () => {
+    const open = setup(59 * minute, []);
+    await open.start(undefined);
+    expect(open.create.mock.calls[0][0]).not.toHaveProperty("durationSec");
+    await expect(setup(60 * minute, []).start(undefined)).rejects.toThrow(/are used/);
+  });
+
+  it.each([
+    ["never arrived", UploadStatus.UPLOADING, { status: 0, length: 0 }, null],
+    ["was processed", UploadStatus.PROCESSING, { length: 599 }, 599],
+  ])("discarding a video that %s keeps the right length", async (_n, status, video, expected) => {
+    const markAbandoned = vi.fn().mockResolvedValue({});
+    const { service, getVideo } = makeService({
+      uploads: {
+        findByIdAndOwner: vi.fn().mockResolvedValue(makeUpload({ status, orgId: "org_1", durationSec: 300 })),
+        markAbandoned,
+      },
+    });
+    getVideo.mockResolvedValue(bunnyVideo(video));
+    await service.discardUpload(owner, "upload_1");
+    expect(markAbandoned).toHaveBeenCalledWith("upload_1", expected);
   });
 });

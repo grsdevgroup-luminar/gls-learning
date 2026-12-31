@@ -32,6 +32,22 @@ export class MediaController {
     return this.media.createTusUpload(user, body);
   }
 
+  @Roles("ORG_ADMIN")
+  @Get("media/org-upload-allowance")
+  orgUploadAllowance(@CurrentUser() user: RequestUser) {
+    return this.media.orgUploadAllowance(user);
+  }
+
+  @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
+  @Post("media/uploads/:uploadId/heartbeat")
+  @HttpCode(204)
+  async heartbeat(
+    @CurrentUser() user: RequestUser,
+    @Param("uploadId") uploadId: string,
+  ): Promise<void> {
+    await this.media.heartbeat(user, uploadId);
+  }
+
   @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
   @Post("media/uploads/:uploadId/complete")
   @HttpCode(200)
