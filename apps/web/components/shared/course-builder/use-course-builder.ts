@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { COURSE_BULLET_LIMITS, COURSE_PAGE_LIMITS, coursePageContentSchema, formatStandardName, ISO_STANDARD_OPTIONS, MAX_COURSE_DESCRIPTION_LENGTH, type CoursePageContent, type CourseResourceDto } from "@grslearning/shared";
 import { authoringApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
+import { handOffVideoFile } from "@/lib/pending-video-file";
 import { emptyQuiz, flattenQuizQuestions, MAX_QUIZ_GROUP_LABEL_LENGTH, MAX_QUIZ_OPTION_LENGTH } from "@/components/shared/quiz-editor";
 import { toast } from "sonner";
 import {
@@ -349,7 +350,11 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
   }
 
   /** Persist everything through the authoring API, then apply the status action. */
-  async function save(action: "draft" | "publish" | "review") {
+  async function save(
+    action: "draft" | "publish" | "review",
+    /** A new course was saved; runs just before moving to its edit page. */
+    onCreated?: (courseId: string, lessonServerIds: Map<string, string>) => void,
+  ) {
     if (!title.trim()) {
       toast.error("Title is required.");
       return;
@@ -841,6 +846,7 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
       if (orgPublished) {
         router.push(backHref);
       } else if (!courseId && action !== "review") {
+        onCreated?.(id, lessonServerIds);
         router.replace(`${backHref}/${id}/edit`);
       } else if (action === "review") {
         router.push(backHref);
@@ -866,7 +872,23 @@ export function useCourseBuilder({ courseId, mode, revisionMode = false, basePat
     }
   }
 
+  /** Organization videos need a saved course: saves the draft, then leaves the
+   *  file for the lesson's uploader on the edit page. `save` shows what's
+   *  missing when it can't. */
+  async function saveDraftForVideo(lessonId: string, file: File): Promise<boolean> {
+    if (saving) return false;
+    let handedOff = false;
+    await save("draft", (id, lessonServerIds) => {
+      const serverId = lessonServerIds.get(lessonId);
+      if (!serverId || isTemp(serverId)) return;
+      handOffVideoFile(id, serverId, file);
+      handedOff = true;
+    });
+    return handedOff;
+  }
+
   return {
+    saveDraftForVideo,
     detail, isLoading, title, setTitle, subtitle, setSubtitle, category, setCategory,
     isoStandard, setIsoStandard, customIsoStandard, setCustomIsoStandard,
     certifiedBy, setCertifiedBy, certifiedFor, setCertifiedFor, level, setLevel,

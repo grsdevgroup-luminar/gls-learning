@@ -454,7 +454,9 @@ export class OrgBillingService {
       const { items, totalItems } = await this.bunny.listVideos(page, BUNNY_PAGE);
       if (!items.length) break;
       const uploads = await this.prisma.upload.findMany({
-        where: { orgId: { not: null }, cloudflareUid: { in: items.map((v) => v.guid) } },
+        // Unsent uploads have nothing to watch, and writing to them would make
+        // an interrupted upload look active (updatedAt is its last activity).
+        where: { orgId: { not: null }, status: { notIn: ["CREATED", "UPLOADING"] }, cloudflareUid: { in: items.map((v) => v.guid) } },
         select: { id: true, orgId: true, cloudflareUid: true, watchTimeSec: true },
       });
       const byGuid = new Map(items.map((v) => [v.guid, v]));

@@ -1,4 +1,5 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type UploadStatus } from "@prisma/client";
+import type { OrgUnfinishedUploadDto } from "@grslearning/shared";
 import type { Db } from "../../common/types";
 import { monthStart, usageMonth } from "./org-plan";
 
@@ -25,10 +26,36 @@ export async function orgStorageBytes(db: Db, orgId: string): Promise<number> {
   return Number(row?.bytes ?? 0);
 }
 
-/** Uploads still on their way to Bunny — their length isn't known yet. */
-export function orgInFlightUploads(db: Db, orgId: string): Promise<number> {
-  return db.upload.count({
-    where: { orgId, durationSec: null, status: { in: ["CREATED", "UPLOADING", "PROCESSING"] } },
+/** Statuses whose bytes haven't all reached Bunny. Their `durationSec` is only
+ *  what the browser declared: a reservation, not usage. */
+const UNSENT_STATUSES: UploadStatus[] = ["CREATED", "UPLOADING"];
+
+/** No heartbeat for this long: shown as interrupted. */
+const INTERRUPTED_AFTER_MS = 10 * 60_000;
+/** No heartbeat for this long: its reserved minutes are released. The upload
+ *  can still be resumed; its real length is checked after processing. */
+export const UPLOAD_RESERVATION_MS = 60 * 60_000;
+
+/** The org's uploads that haven't settled, with the length each one holds.
+ *  Unknown lengths hold the maximum, since Bunny charges on arrival. */
+export async function orgUnfinishedUploads(
+  db: Db, orgId: string, userId: string, maxVideoSec: number, now = new Date(),
+): Promise<OrgUnfinishedUploadDto[]> {
+  const rows = await db.upload.findMany({
+    where: { orgId, OR: [{ status: { in: UNSENT_STATUSES } }, { status: "PROCESSING", durationSec: null }] },
+    select: { id: true, filename: true, status: true, durationSec: true, updatedAt: true, ownerUserId: true, lessonId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return rows.map((row) => {
+    const quietMs = now.getTime() - row.updatedAt.getTime();
+    const processing = row.status === "PROCESSING";
+    return {
+      uploadId: row.id,
+      filename: row.filename,
+      state: processing ? "processing" : quietMs > INTERRUPTED_AFTER_MS ? "interrupted" : "uploading",
+      reservedSec: !processing && quietMs > UPLOAD_RESERVATION_MS ? 0 : row.durationSec ?? maxVideoSec,
+      canDiscard: !processing && row.ownerUserId === userId && !row.lessonId,
+    };
   });
 }
 
@@ -42,14 +69,23 @@ export async function courseOwnerOrgId(db: Db, courseId: string): Promise<string
   return course?.ownerOrgId ?? course?.revisionOf?.ownerOrgId ?? null;
 }
 
-/** Minutes of video the org uploaded (and Bunny encoded) this calendar month,
- *  including ones since deleted — encoding was already paid for. */
-export async function orgUploadMinutesThisMonth(db: Db, orgId: string, now = new Date()): Promise<number> {
+/** Seconds of video the org sent to Bunny this calendar month, including ones
+ *  since deleted or refused — encoding was already paid for. */
+export async function orgUploadSecondsSince(db: Db, orgId: string, since: Date, excludeUploadId?: string): Promise<number> {
   const agg = await db.upload.aggregate({
     _sum: { durationSec: true },
-    where: { orgId, createdAt: { gte: monthStart(now) } },
+    where: {
+      orgId,
+      createdAt: { gte: since },
+      status: { notIn: UNSENT_STATUSES },
+      ...(excludeUploadId ? { id: { not: excludeUploadId } } : {}),
+    },
   });
-  return Math.ceil((agg._sum.durationSec ?? 0) / 60);
+  return agg._sum.durationSec ?? 0;
+}
+
+export async function orgUploadMinutesThisMonth(db: Db, orgId: string, now = new Date()): Promise<number> {
+  return Math.ceil((await orgUploadSecondsSince(db, orgId, monthStart(now))) / 60);
 }
 
 /** Estimated streaming this month (the hourly sync writes it). */

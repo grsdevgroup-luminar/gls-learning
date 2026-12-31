@@ -20,6 +20,9 @@ export const createTusUploadSchema = z.object({
   /** Accepted for older clients; the server enforces its own duration cap. */
   maxDurationSeconds: z.number().int().positive().optional(),
   courseId: z.string().min(1).optional(),
+  /** Length the browser read from the file; omitted when it couldn't. Used to
+   *  reserve an organization's upload minutes, never trusted as final. */
+  durationSec: z.number().int().positive().max(7 * 86_400).optional(),
 });
 export type CreateTusUploadInput = z.infer<typeof createTusUploadSchema>;
 
@@ -37,6 +40,63 @@ export interface TusUploadDto {
   uid: string;
   expiresAt: string;
   tus: TusUploadTarget;
+}
+
+/** An organization upload that hasn't settled yet. */
+export interface OrgUnfinishedUploadDto {
+  uploadId: string;
+  filename: string;
+  /** "interrupted": the browser stopped reporting progress. */
+  state: "uploading" | "interrupted" | "processing";
+  /** Length held from this month's upload minutes until it settles. */
+  reservedSec: number;
+  /** Only the uploader can discard it, and only before processing starts. */
+  canDiscard: boolean;
+}
+
+/** What an organization can still upload this month. */
+export interface OrgUploadAllowanceDto {
+  /** Plan's upload minutes per month; null = unlimited. */
+  limitMinutes: number | null;
+  /** Length already uploaded this month, reservations excluded. */
+  usedSec: number;
+  maxVideoSec: number;
+  unfinished: OrgUnfinishedUploadDto[];
+}
+
+/** Whole minutes still free this month (reservations count as taken). */
+export function orgUploadMinutesLeft(a: OrgUploadAllowanceDto): number | null {
+  if (a.limitMinutes === null) return null;
+  const reserved = a.unfinished.reduce((sum, u) => sum + u.reservedSec, 0);
+  return Math.max(0, a.limitMinutes - Math.ceil((a.usedSec + reserved) / 60));
+}
+
+/** Why a new organization video can't start uploading, or null if it can.
+ *  `durationSec` null = unknown length: allowed while any minutes are left,
+ *  then checked against its real length after processing. Shared so the page
+ *  can explain before uploading what the API enforces. */
+export function orgUploadRefusal(a: OrgUploadAllowanceDto, durationSec: number | null): string | null {
+  const minutes = durationSec === null ? null : Math.ceil(durationSec / 60);
+  if (durationSec !== null && durationSec > a.maxVideoSec)
+    return `This video is ${minutes} min long. A video can be up to ${Math.round(a.maxVideoSec / 60)} min.`;
+  if (a.limitMinutes === null) return null;
+
+  const limitSec = a.limitMinutes * 60;
+  const fits = (takenSec: number) =>
+    durationSec === null ? takenSec < limitSec : takenSec + durationSec <= limitSec;
+  const reserved = a.unfinished.reduce((sum, u) => sum + u.reservedSec, 0);
+  if (fits(a.usedSec + reserved)) return null;
+
+  const blocker = a.unfinished.find((u) => u.reservedSec > 0);
+  if (blocker && fits(a.usedSec)) {
+    const doing = blocker.state === "processing" ? "is still processing" : blocker.state === "interrupted" ? "was interrupted" : "is still uploading";
+    const fix = blocker.canDiscard ? "Wait for it to finish, or discard it" : "Wait for it to finish";
+    return `"${blocker.filename}" ${doing} and is holding ${Math.ceil(blocker.reservedSec / 60)} min of this month's upload minutes. ${fix}, then try again.`;
+  }
+  const left = orgUploadMinutesLeft(a) ?? 0;
+  if (minutes === null || left === 0)
+    return `This month's ${a.limitMinutes} video upload minutes are used. They reset next month, or upgrade your plan.`;
+  return `This video is ${minutes} min, but you have ${left} min left this month. Choose a shorter video or upgrade your plan.`;
 }
 
 /** Owner-visible upload status for encoding progress UI. */

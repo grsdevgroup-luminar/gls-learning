@@ -58,6 +58,15 @@ export function writeVideoUploadDraft(
   localStorage.setItem(draftKey(courseId, lessonId), JSON.stringify(draft));
 }
 
+/** Forgets a draft when only its upload is known (discarded from a list). */
+export function clearVideoUploadDraftById(uploadId: string): void {
+  if (typeof window === "undefined") return;
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith("grslearning:upload-draft:")) continue;
+    if (localStorage.getItem(key)?.includes(`"uploadId":"${uploadId}"`)) localStorage.removeItem(key);
+  }
+}
+
 export function clearVideoUploadDraft(
   courseId: string | undefined,
   lessonId: string,
