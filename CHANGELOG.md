@@ -2,6 +2,14 @@
 
 Record project changes by date (Asia/Dhaka time), newest first. Keep completed code changes separate from investigations and unresolved issues. Add a commit reference when available; do not include credentials, tokens, or personal data.
 
+## 2026-12-31
+
+### Changed
+
+- Admins can now issue certificates for in-person classes from a new **In-person training** page in the admin panel. It is the same form instructors use (`components/shared/in-person-training.tsx`), and `POST /instructor/in-person-certificates` now accepts admins as well as instructors. The course picker lists public courses only, because the API refuses private and organization courses for in-person certificates.
+- In-person certificates now record who issued them (`Certificate.issuedById`). The admin **Certificates** list shows "In person, by {name} (Admin/Instructor)" under the issue date. Certificates earned by completing a course online, and those issued before this change, show no issuer. If the issuer's account is deleted, the certificate stays and the issuer is cleared. Migration `20261231130000_certificate_issued_by` must be applied before deploying the API.
+- Both changes were tested in a browser against a local throwaway database: issuing as admin and as instructor, the learner's dashboard, notification and PDF, public verification, removing and restoring.
+
 ## 2026-12-09
 
 ### Changed

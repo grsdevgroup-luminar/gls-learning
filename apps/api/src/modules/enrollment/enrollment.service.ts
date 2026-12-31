@@ -690,10 +690,10 @@ export class EnrollmentService {
     }
   }
 
-  /** Instructor-run in-person class: a completed IN_PERSON enrollment plus the
+  /** In-person class, issued by an instructor or an admin: a completed IN_PERSON enrollment plus the
    *  normal certificate (same notification, email and verification). It never
    *  opens the online course — every access lookup filters to ONLINE. */
-  async issueInPerson(input: IssueInPersonCertificatesInput): Promise<IssueInPersonCertificatesResultDto> {
+  async issueInPerson(input: IssueInPersonCertificatesInput, issuedById: string): Promise<IssueInPersonCertificatesResultDto> {
     if (!(await this.repo.findInPersonCourse(input.courseId)))
       throw new BadRequestException("Course is not published");
     const start = new Date(`${input.courseStartDate}T00:00:00.000Z`);
@@ -715,7 +715,7 @@ export class EnrollmentService {
           skip("Already enrolled"); continue;
         }
       }
-      const cert = await this.manageCertificate(user.id, enrollmentId, input.courseId, true);
+      const cert = await this.manageCertificate(user.id, enrollmentId, input.courseId, true, issuedById);
       if (cert) result.issued.push({ email, serial: cert.serial });
       else skip("Certificate could not be issued");
     }
@@ -836,6 +836,7 @@ export class EnrollmentService {
     enrollmentId: string,
     courseId: string,
     done: boolean,
+    issuedById: string | null = null,
   ): Promise<CertificateDto | null> {
     const existing = await this.repo.findCertificateByEnrollment(enrollmentId);
     if (existing) return mapCertificate(existing, this.apiBase);
@@ -879,6 +880,7 @@ export class EnrollmentService {
             course.courseNumber,
             tx,
             brandingId,
+            issuedById,
           );
           await this.notifications.notify(notifyInput, tx);
           return created;

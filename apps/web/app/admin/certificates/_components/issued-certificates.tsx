@@ -39,6 +39,8 @@ type IssuedCertificate = {
   issuedAt: string;
   revokedAt: string | null;
   revokedReason: string | null;
+  /** Who issued it for an in-person class; null = automatic on completion. */
+  issuedBy: { name: string; role: string } | null;
 };
 type IssuedPage = { items: IssuedCertificate[]; total: number; page: number; pageSize: number; totalPages: number };
 type Status = "active" | "revoked" | "all";
@@ -151,7 +153,14 @@ export function IssuedCertificates() {
                     <div className="truncate" title={certificate.standard}>{certificate.standard || "—"}</div>
                     <div className="truncate text-xs text-muted-foreground" title={certificate.courseTitle}>{certificate.courseTitle}</div>
                   </td>
-                  <td className="whitespace-nowrap p-2">{certificate.issuedAt}</td>
+                  <td className="whitespace-nowrap p-2">
+                    <div>{certificate.issuedAt}</div>
+                    {certificate.issuedBy && (
+                      <div className="text-xs text-muted-foreground">
+                        In person, by {certificate.issuedBy.name} ({certificate.issuedBy.role === "ADMIN" ? "Admin" : "Instructor"})
+                      </div>
+                    )}
+                  </td>
                   <td className="p-2 text-right">
                     <CertificateRowActions
                       serial={certificate.serial}

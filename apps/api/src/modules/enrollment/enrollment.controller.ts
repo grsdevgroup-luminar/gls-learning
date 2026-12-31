@@ -45,9 +45,12 @@ export class EnrollmentController {
   }
 
   @Post("instructor/in-person-certificates")
-  @Roles(UserRole.INSTRUCTOR)
-  issueInPerson(@ZodBody(issueInPersonCertificatesSchema) body: IssueInPersonCertificatesInput) {
-    return this.enrollment.issueInPerson(body);
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  issueInPerson(
+    @CurrentUser() user: RequestUser,
+    @ZodBody(issueInPersonCertificatesSchema) body: IssueInPersonCertificatesInput,
+  ) {
+    return this.enrollment.issueInPerson(body, user.id);
   }
 
   @Post("courses/:courseId/enroll")

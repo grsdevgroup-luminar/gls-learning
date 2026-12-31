@@ -381,6 +381,7 @@ model User {
   courseDeletionRequests     CourseDeletionRequest[]
 
   submittedCourseRevisions CourseRevisionRequest[] @relation("RevisionSubmitter")
+  issuedCertificates       Certificate[]           @relation("CertificateIssuer")
 
   @@index([role])
 }
@@ -968,8 +969,13 @@ model Certificate {
   /// certificates: the exact branding version printed. Null = GRS template.
   brandingId      String?
   branding        OrgCertificateBranding? @relation(fields: [brandingId], references: [id], onDelete: Restrict)
+  /// The instructor or admin who issued this for an in-person class.
+  /// Null = issued automatically on course completion (or before this existed).
+  issuedById      String?
+  issuedBy        User?                   @relation("CertificateIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
 
   @@index([brandingId])
+  @@index([issuedById])
 }
 
 /// Certificates issued by the previous site have no enrollment on this platform.

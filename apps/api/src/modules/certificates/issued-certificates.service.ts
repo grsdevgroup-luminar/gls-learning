@@ -24,6 +24,7 @@ const SELECT = {
   courseEndDate: true,
   revokedAt: true,
   revokedReason: true,
+  issuedBy: { select: { name: true, role: true } },
   enrollment: {
     select: {
       userId: true,
@@ -63,12 +64,14 @@ function toDto(row: Row) {
     ...printedDates(row),
     revokedAt: row.revokedAt?.toISOString() ?? null,
     revokedReason: row.revokedReason,
+    /** Who issued it for an in-person class; null = automatic on completion. */
+    issuedBy: row.issuedBy,
   };
 }
 
 /** JSON-friendly copy of the printed fields for the audit log. */
 function snapshot(row: Row) {
-  const { learnerEmail: _email, courseTitle: _title, standard: _standard, ...rest } = toDto(row);
+  const { learnerEmail: _email, courseTitle: _title, standard: _standard, issuedBy: _issuedBy, ...rest } = toDto(row);
   return rest;
 }
 

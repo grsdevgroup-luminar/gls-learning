@@ -525,9 +525,10 @@ export class EnrollmentRepository {
     courseNumber: string,
     tx?: Db,
     brandingId: string | null = null,
+    issuedById: string | null = null,
   ) {
     return this.db(tx).certificate.create({
-      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber, brandingId },
+      data: { enrollmentId, serial, uniqueId, learnerName, courseNumber, brandingId, issuedById },
     });
   }
 
