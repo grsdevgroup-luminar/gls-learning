@@ -186,7 +186,7 @@ describe("AuthService passwordless flows", () => {
       users.findByEmail!.mockResolvedValue(student);
       await expect(service.requestOtp({ email: "A@B.co", intent: "login" })).resolves.toEqual({ ok: true, resendAfter: 60 });
       expect(otp.issue).toHaveBeenCalledWith("a@b.co");
-      expect(email.sendLoginCode).toHaveBeenCalledWith("a@b.co", "Ann Lee", "123456", "otp_1", 10);
+      expect(email.sendLoginCode).toHaveBeenCalledWith("a@b.co", "Ann Lee", "123456", "otp_1", 10, "login");
     });
 
     it("refuses login codes for unknown or suspended accounts without issuing one", async () => {
@@ -198,7 +198,7 @@ describe("AuthService passwordless flows", () => {
 
     it("sends signup codes to new addresses", async () => {
       await service.requestOtp({ email: "new@b.co", intent: "signup" });
-      expect(email.sendLoginCode).toHaveBeenCalledWith("new@b.co", null, "123456", "otp_1", 10);
+      expect(email.sendLoginCode).toHaveBeenCalledWith("new@b.co", null, "123456", "otp_1", 10, "signup");
     });
   });
 
@@ -296,21 +296,22 @@ describe("AuthService passwordless flows", () => {
   });
 });
 
-describe("login_code email", () => {
+describe.each(["login_code", "signup_code", "org_signup_code"])("%s email", (key) => {
   it("keeps the code out of the subject and editable copy, but in both html and text bodies", async () => {
     const { EmailTemplatesService } = await import("../../email/email-templates.service");
     const { EMAIL_TEMPLATES } = await import("../../email/email-templates.registry");
     const { otpCodeBoxHtml } = await import("../../email/email-layout");
-    const def = EMAIL_TEMPLATES.login_code!;
+    const def = EMAIL_TEMPLATES[key]!;
     expect(def.variables.map((v) => v.name)).not.toContain("code");
 
     const templates = new EmailTemplatesService({ emailTemplate: { findUnique: async () => null } } as never);
     const out = await templates.render(
-      "login_code",
+      key,
       { first_name: "Ann", expires_minutes: "10" },
       { protectedHtml: otpCodeBoxHtml("482913"), protectedText: "Your code: 482913" },
     );
     expect(out.subject).not.toContain("482913");
+    expect(/\bsign[- ]in\b/i.test(out.subject + out.text)).toBe(key === "login_code");
     expect(out.html).toContain("482913");
     expect(out.text).toContain("Your code: 482913");
   });

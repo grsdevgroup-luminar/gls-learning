@@ -175,12 +175,40 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     // The code itself is never a template variable: it can't be placed in the
     // subject (persisted to ReminderLog, shown in inbox previews/provider
     // logs) or dropped by an edit — it only ever travels in the protected box.
-    description: "Sent when someone signs in or signs up — carries the one-time 6-digit code (in a fixed box admins can't edit).",
+    description: "Sent when someone signs in — carries the one-time 6-digit code (in a fixed box admins can't edit).",
     defaultSubject: "Your GRS Learning sign-in code",
     defaultBody:
       "Hi {{first_name}}, use the code below to continue to GRS Learning. It expires in {{expires_minutes}} minutes and can only be used once. If you didn't request it, you can safely ignore this email — nobody can sign in without it.",
     variables: [
       v("first_name", "The recipient's first name (\"there\" before signup)", "Priya"),
+      v("expires_minutes", "Minutes until the code expires", "10"),
+    ],
+    sampleProtectedHtml: otpCodeBoxHtml("482913"),
+  },
+  signup_code: {
+    key: "signup_code",
+    label: "Signup code",
+    category: "auth",
+    description: "Sent when someone verifies their email to sign up or apply as an instructor or partner. The 6-digit code sits in a fixed box admins can't edit.",
+    defaultSubject: "Your GRS Learning signup code",
+    defaultBody:
+      "Hi {{first_name}}, use the code below to verify your email and finish signing up to GRS Learning. It expires in {{expires_minutes}} minutes and can only be used once. If you didn't request it, you can safely ignore this email.",
+    variables: [
+      v("first_name", "The recipient's first name (\"there\" before signup)", "there"),
+      v("expires_minutes", "Minutes until the code expires", "10"),
+    ],
+    sampleProtectedHtml: otpCodeBoxHtml("482913"),
+  },
+  org_signup_code: {
+    key: "org_signup_code",
+    label: "Organization signup code",
+    category: "organizations",
+    description: "Sent when someone verifies their email on the organization signup form. The 6-digit code sits in a fixed box admins can't edit.",
+    defaultSubject: "Your organization signup code for GRS Learning",
+    defaultBody:
+      "Hi {{first_name}}, use the code below to verify your email and submit your organization's application to GRS Learning. It expires in {{expires_minutes}} minutes and can only be used once. If you didn't request it, you can safely ignore this email.",
+    variables: [
+      v("first_name", "The recipient's first name (\"there\" before signup)", "there"),
       v("expires_minutes", "Minutes until the code expires", "10"),
     ],
     sampleProtectedHtml: otpCodeBoxHtml("482913"),
