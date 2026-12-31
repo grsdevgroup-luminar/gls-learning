@@ -38,7 +38,7 @@ import { MediaService } from "../media/media.service";
 import { CategoriesService } from "../categories/categories.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { randomUUID } from "node:crypto";
-import { isOrgAccessLocked } from "@grslearning/shared";
+import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked } from "@grslearning/shared";
 import { courseSeconds, orgCourseUsage } from "../organizations/org-course-usage";
 import { lockOrg } from "../billing/org-plan";
 
@@ -915,6 +915,8 @@ export class AuthoringService {
   }
   async create(user: RequestUser, input: CreateCourseInput) {
     const org = user.role === "ORG_ADMIN" ? await this.authoringOrg(user) : null;
+    // Suspended (grace period): existing courses can be edited, no new ones.
+    if (org?.status === "SUSPENDED") throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
     const ownerOrgId = org?.id;
     await this.assertUniqueCourseTitle(user.id, input.title);
     const category = await this.categories.ensureForAuthor(input.category, user);

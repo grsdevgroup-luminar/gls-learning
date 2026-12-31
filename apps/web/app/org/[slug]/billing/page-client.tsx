@@ -321,7 +321,7 @@ export default function OrgBilling() {
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
             Your plan ended on {longDate(billing.periodEnd)}. Renew by {longDate(billing.graceEndsAt)} to keep
-            your limits, after that you move to the Free plan.
+            your limits. Everything keeps working until then; after that you move to the Free plan.
           </span>
         </div>
       )}

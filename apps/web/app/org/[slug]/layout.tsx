@@ -4,6 +4,7 @@ import { serverApiOptional } from "@/lib/api/server";
 import { initials } from "@/lib/format";
 import type { AuthUserDto, OrganizationDto } from "@grslearning/shared";
 import { OrgAccessGate } from "./org-access-gate";
+import { OrgPortalBanners } from "./_components/org-portal-banners";
 
 export const metadata: Metadata = {
   title: "Organization Portal",
@@ -54,6 +55,7 @@ export default async function OrgLayout({
       initialOrganization={org}
     >
       <PortalShell items={items} badge={staff ? me.title ?? "Team" : "Company Admin"} user={{ name, email, initials: initials(name), avatar: user?.avatar ?? null }}>
+        <OrgPortalBanners slug={slug} enabled={user?.role === "ORG_ADMIN"} initialOrganization={org} />
         {children}
       </PortalShell>
     </OrgAccessGate>

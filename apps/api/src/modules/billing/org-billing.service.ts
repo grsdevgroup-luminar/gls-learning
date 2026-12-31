@@ -421,7 +421,7 @@ export class OrgBillingService {
       return this.notifyOwners(tx, org, {
         event: "ORG_PLAN_EXPIRING",
         title: "Your plan has ended",
-        body: `The ${planLabel(org.plan.name)} for ${org.name} has ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits — after that you move to the Free plan.${streamingNote(free)}`,
+        body: `The ${planLabel(org.plan.name)} for ${org.name} has ended. Renew by ${fmtDate(graceEndsAt(org.planPeriodEnd)!)} to keep your limits. Everything keeps working until then; after that you move to the Free plan.${streamingNote(free)}`,
       });
     });
     await each(lapsed, async (tx, org) => {

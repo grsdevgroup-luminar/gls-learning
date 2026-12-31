@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
+import { ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked, parsePartnerCustomFields } from "@grslearning/shared";
 import { findFreePlan, lockOrg, planLimitsData } from "../billing/org-plan";
 import type {
   AdminMembershipEntryDto,
@@ -446,6 +446,9 @@ export class OrganizationsService {
   async invite(user: RequestUser, idOrSlug: string, input: InviteOrgMemberInput) {
     const orgId = await this.assertOrgAdmin(user, idOrSlug);
     const org = await this.getRow(orgId);
+    // Suspended (grace period): no growth until a platform admin reactivates.
+    if (user.role !== "ADMIN" && org.status === "SUSPENDED")
+      throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
     // Org admins invite members or STAFF — additional org admins are
     // provisioned at org creation, not via the self-service invite flow.
     if (user.role !== "ADMIN" && input.role === "ADMIN")
@@ -561,6 +564,8 @@ export class OrganizationsService {
 
     await this.prisma.$transaction(async (tx) => {
       const org = await this.repo.findOrgByIdOrThrow(invite.orgId, tx);
+      if (org.status === "SUSPENDED")
+        throw new BadRequestException("This organization is suspended, so it can't take new members right now. Please try again later.");
       // Both are conditional writes, so two concurrent claims can't both
       // take the last seat or reuse one token.
       if (!(await this.repo.markInvitationClaimed(token, tx)))

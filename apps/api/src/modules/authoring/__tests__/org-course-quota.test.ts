@@ -13,7 +13,7 @@ const orgAdmin: RequestUser = { id: "oa_1", email: "o@x.com", role: "ORG_ADMIN" 
 const org = { id: "org_1", status: "ACTIVE", accessLocksAt: null, courseLimit: 2, courseMinutesLimit: 60 };
 const input = { title: "Safety 101", category: "Dev" } as never;
 
-function makeService({ enabled = true, courses = 0, seconds = 0 } = {}) {
+function makeService({ enabled = true, courses = 0, seconds = 0, orgRow = org as object } = {}) {
   const repo = {
     findCourseByInstructorAndTitle: vi.fn().mockResolvedValue(null),
     findCourseBySlug: vi.fn().mockResolvedValue(null),
@@ -23,7 +23,7 @@ function makeService({ enabled = true, courses = 0, seconds = 0 } = {}) {
     findCourseInstructor: vi.fn().mockResolvedValue({ instructorId: "oa_1", category: "Dev", status: "DRAFT", revisionOfId: null }),
   } as unknown as AuthoringRepository;
   const prisma = {
-    orgMember: { findFirst: vi.fn().mockResolvedValue(enabled ? { org } : null) },
+    orgMember: { findFirst: vi.fn().mockResolvedValue(enabled ? { org: orgRow } : null) },
     course: { findUnique: vi.fn().mockResolvedValue({ revisionOfId: null }) },
     $queryRaw: vi.fn().mockResolvedValue([{ orgId: "org_1", courses, publishedCourses: 0, seconds }]),
   } as unknown as PrismaService;
@@ -63,5 +63,12 @@ describe("org course authoring quota", () => {
     await expect(service.addLesson(orgAdmin, "s_1", lesson("VIDEO"))).rejects.toThrow(/video minutes/);
     // …but a 5-minute article never hits the minutes check.
     await expect(service.addLesson(orgAdmin, "s_1", lesson("ARTICLE"))).rejects.not.toThrow(/video minutes/);
+  });
+
+  it("blocks new courses while the organization is suspended (grace period)", async () => {
+    const suspended = { ...org, status: "SUSPENDED", accessLocksAt: new Date(Date.now() + 86_400_000) };
+    const { service, repo } = makeService({ orgRow: suspended });
+    await expect(service.create(orgAdmin, input)).rejects.toThrow(/suspended/);
+    expect(repo.createCourse).not.toHaveBeenCalled();
   });
 });
