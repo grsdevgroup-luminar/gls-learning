@@ -127,10 +127,11 @@ describe("one open application per email across roles", () => {
 });
 
 describe("OrganizationSignupSchema business number", () => {
-  it("checks the ABN checksum only for Australia", () => {
+  it("is optional, but checks the ABN when Australia gives one", () => {
     expect(OrganizationSignupSchema.safeParse(input).success).toBe(true);
     expect(OrganizationSignupSchema.safeParse({ ...input, businessNumber: "51 824 753 557" }).success).toBe(false);
     expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "SC123456" }).success).toBe(true);
-    expect(OrganizationSignupSchema.safeParse({ ...input, country: "GB", businessNumber: "" }).success).toBe(false);
+    expect(OrganizationSignupSchema.safeParse({ ...input, businessNumber: "" }).success).toBe(true);
+    expect(OrganizationSignupSchema.safeParse({ ...input, country: "DK", businessNumber: "" }).success).toBe(true);
   });
 });
