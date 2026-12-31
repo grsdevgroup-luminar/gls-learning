@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -26,6 +27,10 @@ import { StudentProfileDialog } from "@/components/shared/student-profile-dialog
 import { UserPlus, Trash2, Search, Users, MailPlus, X, Eye, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDebouncedSearch } from "@/lib/use-debounced-value";
+
+const STAFF_TITLES = ["Manager", "Admin", "Coordinator"];
+/** Lets the owner type a role that isn't in the list. */
+const OTHER_TITLE = "Other";
 
 const roleLabel = (m: Pick<OrgMemberDto, "role" | "title">) =>
   m.role === "ADMIN" ? "super admin" : m.title ?? m.role.toLowerCase();
@@ -40,6 +45,7 @@ export default function OrgMembers() {
   // Team mode invites a STAFF user labelled with `staffTitle`.
   const [teamMode, setTeamMode] = useState(false);
   const [staffTitle, setStaffTitle] = useState("");
+  const [customTitle, setCustomTitle] = useState(false);
   const { user } = useSession();
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
@@ -74,6 +80,7 @@ export default function OrgMembers() {
       toast.success(`Invited ${email}`, { description: "They'll get access when they claim the invite." });
       setEmail("");
       setStaffTitle("");
+      setCustomTitle(false);
       setInviteOpen(false);
       refresh();
     },
@@ -140,19 +147,33 @@ export default function OrgMembers() {
               {teamMode && (
                 <div className="flex flex-col gap-2.5">
                   <Label htmlFor="org-staff-title">Role name</Label>
-                  <Input
-                    id="org-staff-title"
-                    list="org-staff-titles"
-                    maxLength={40}
-                    placeholder="e.g. Manager"
-                    value={staffTitle}
-                    onChange={(e) => setStaffTitle(e.target.value)}
-                  />
-                  <datalist id="org-staff-titles">
-                    <option value="Manager" />
-                    <option value="Admin" />
-                    <option value="Coordinator" />
-                  </datalist>
+                  <Select
+                    value={customTitle ? OTHER_TITLE : staffTitle || null}
+                    onValueChange={(value) => {
+                      setCustomTitle(value === OTHER_TITLE);
+                      setStaffTitle(value && value !== OTHER_TITLE ? value : "");
+                    }}
+                  >
+                    <SelectTrigger id="org-staff-title" className="w-full">
+                      <SelectValue placeholder="Choose a role" />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {STAFF_TITLES.map((title) => (
+                        <SelectItem key={title} value={title}>{title}</SelectItem>
+                      ))}
+                      <SelectItem value={OTHER_TITLE}>{OTHER_TITLE}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {customTitle && (
+                    <Input
+                      autoFocus
+                      aria-label="Custom role name"
+                      maxLength={40}
+                      placeholder="Type the role name"
+                      value={staffTitle}
+                      onChange={(e) => setStaffTitle(e.target.value)}
+                    />
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Team users can view the portal but can&apos;t invite, edit or remove people.
                   </p>
