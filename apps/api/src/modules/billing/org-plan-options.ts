@@ -5,6 +5,7 @@ import {
   planBuildPrice,
   type CustomPlanRequestDetailsDto,
   type OrgPlanBuilderDto,
+  type OrgPlanLimitsDto,
   type OrgPlanOptionDto,
   type OrgPlanOptionKind,
   type PlanBuildSelection,
@@ -24,11 +25,25 @@ export function toOptionDto(o: OrgPlanOption): OrgPlanOptionDto {
   };
 }
 
-/** What Billing builds from, or null until every limit has an active option. */
+/** What Billing builds from, or null until every limit has an active option.
+ *  Goes to the organization, so it carries no prices. */
 export async function loadPlanBuilder(db: Db): Promise<OrgPlanBuilderDto | null> {
   const options = await db.orgPlanOption.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { value: "asc" }] });
   if (!ORG_PLAN_OPTION_KINDS.every((k) => options.some((o) => o.kind === k))) return null;
-  return { options: options.map(toOptionDto) };
+  return { options: options.map(({ id, kind, value }) => ({ id, kind, value })) };
+}
+
+/** A saved request as its organization sees it: the limits, not our estimate. */
+export function requestedLimits(d: CustomPlanRequestDetailsDto): OrgPlanLimitsDto {
+  return {
+    seatLimit: d.seatLimit,
+    courseLimit: d.courseLimit,
+    courseMinutesLimit: d.courseMinutesLimit,
+    staffLimit: d.staffLimit,
+    storageGbLimit: d.storageGbLimit,
+    streamingGbMonthly: d.streamingGbMonthly,
+    uploadMinutesMonthly: d.uploadMinutesMonthly,
+  };
 }
 
 /** The owner's picks as limits and an estimated price, read from the database

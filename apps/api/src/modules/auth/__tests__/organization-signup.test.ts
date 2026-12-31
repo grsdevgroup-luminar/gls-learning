@@ -70,7 +70,7 @@ describe("requestOtp with the organization intent", () => {
     const { service, otp, email } = setup();
     await expect(service.requestOtp({ email: "Ann@Acme.co", intent: "organization" })).resolves.toMatchObject({ ok: true });
     expect(otp.issue).toHaveBeenCalledWith("ann@acme.co");
-    expect(email.sendLoginCode).toHaveBeenCalled();
+    expect(email.sendLoginCode).toHaveBeenCalledWith("ann@acme.co", null, "123456", "otp_1", 10, "organization");
   });
 
   it("names the other role when an instructor or partner application is pending", async () => {

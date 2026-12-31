@@ -190,7 +190,8 @@ export type RequestCustomPlanInput = z.infer<typeof RequestCustomPlanSchema>;
 export type PlanBuildSelection = NonNullable<RequestCustomPlanInput["selection"]>;
 
 /** What the owner picked, as limits and an estimated price (copied when sent,
- *  so later option changes don't alter it). The admin sets the final plan. */
+ *  so later option changes don't alter it). The estimate is for platform admins
+ *  only: the organization sees a price once an admin creates its plan. */
 export interface CustomPlanRequestDetailsDto extends OrgPlanLimitsDto {
   monthlyPriceCents: number;
   /** null = some pick has no yearly price. */
@@ -198,7 +199,7 @@ export interface CustomPlanRequestDetailsDto extends OrgPlanLimitsDto {
 }
 
 /** One line for a custom plan request: "50 seats · 10 courses · 600 min video · 5 team users · 50 GB storage · 300 GB streaming/month · 300 min uploads/month". */
-export function describeCustomPlanRequest(d: CustomPlanRequestDetailsDto): string {
+export function describeCustomPlanRequest(d: OrgPlanLimitsDto): string {
   const n = (v: number) => v.toLocaleString("en-US");
   const parts = [
     `${n(d.seatLimit)} seats`,
@@ -261,8 +262,8 @@ export interface OrgBillingDto {
   orders: OrgBillingOrderDto[];
   /** Seats the org asked for when it applied; null when unknown. */
   requestedSeats: number | null;
-  /** The owner's open custom plan request, if any. */
-  customPlanRequest: { requestedAt: string; note: string | null; details: CustomPlanRequestDetailsDto | null } | null;
+  /** The owner's open custom plan request, if any (limits only, no estimate). */
+  customPlanRequest: { requestedAt: string; note: string | null; details: OrgPlanLimitsDto | null } | null;
   /** Build a custom plan: null until an admin has set up options for every limit. */
   builder: OrgPlanBuilderDto | null;
 }
@@ -317,14 +318,14 @@ export interface OrgPlanOptionsAdminDto {
   options: OrgPlanOptionDto[];
 }
 
-/** What the owner picks from on Billing: active options only. */
+/** What the owner picks from on Billing: active options only, never priced. */
 export interface OrgPlanBuilderDto {
-  options: OrgPlanOptionDto[];
+  options: Pick<OrgPlanOptionDto, "id" | "kind" | "value">[];
 }
 
 /** Estimated price of a set of picks: the sum of their prices. Yearly only
- *  when every pick has a yearly price. Used by the API (stored with the
- *  request) and by Billing (shown live), so both agree. */
+ *  when every pick has a yearly price. Stored with the request
+ *  for platform admins. */
 export function planBuildPrice(
   options: Pick<OrgPlanOptionDto, "monthlyPriceCents" | "yearlyPriceCents">[],
   interval: BillingInterval,
