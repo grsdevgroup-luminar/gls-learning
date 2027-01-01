@@ -45,6 +45,7 @@ describe("OrgBillingService.requestCustomPlan", () => {
     expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({
       event: "ORG_CUSTOM_PLAN_REQUESTED",
       body: 'Acme requested a custom plan: "We need 40 seats". Requested seats: 40.',
+      href: "/admin/organizations?plan=org_1",
     }));
   });
 
@@ -119,7 +120,7 @@ describe("OrgBillingService.cancelCustomPlanRequest", () => {
       where: { id: "org_1", customPlanRequestedAt: { not: null } },
       data: { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null },
     });
-    expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: "Custom plan request withdrawn" }));
+    expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: "Custom plan request withdrawn", href: "/admin/organizations?plan=org_1" }));
   });
 
   it("refuses when there's no open request", async () => {
@@ -151,6 +152,7 @@ describe("OrgBillingService.remindOpenCustomPlanRequests", () => {
     expect(notifications.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({
       title: "Custom plan request waiting",
       body: expect.stringContaining("waiting 5 days"),
+      href: "/admin/organizations?plan=org_1",
     }));
   });
 

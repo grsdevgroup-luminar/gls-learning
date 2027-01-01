@@ -66,16 +66,11 @@ export default async function VerifyCertificatePage({
                 {cert.courseType && <Row label="Course type" value={cert.courseType} />}
                 <Row label="Course" value={cert.courseTitle} />
                 {cert.issuer && <Row label="Issued by" value={cert.issuer.name} />}
-                {cert.legacy && (
-                  <>
-                    {cert.courseNumber && <Row label="Course number" value={cert.courseNumber} />}
-                    <Row
-                      label={cert.courseStartDate.slice(0, 10) === cert.courseEndDate.slice(0, 10) ? "Training date" : "Course dates"}
-                      value={cert.courseStartDate.slice(0, 10) === cert.courseEndDate.slice(0, 10)
-                        ? formatDay(cert.courseStartDate)
-                        : `${formatDay(cert.courseStartDate)} to ${formatDay(cert.courseEndDate)}`}
-                    />
-                  </>
+                {cert.legacy && cert.courseNumber && <Row label="Course number" value={cert.courseNumber} />}
+                {cert.courseStartDate.slice(0, 10) === cert.courseEndDate.slice(0, 10) ? (
+                  <Row label={cert.legacy ? "Training date" : "Course date"} value={formatDay(cert.courseStartDate)} />
+                ) : (
+                  <Row label="Course dates" value={`${formatDay(cert.courseStartDate)} to ${formatDay(cert.courseEndDate)}`} />
                 )}
                 <Row label="Issued" value={formatDay(cert.issuedAt)} />
                 {cert.expiresAt && (

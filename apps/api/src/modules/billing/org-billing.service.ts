@@ -66,6 +66,8 @@ const MAX_SYNC_PAGES = 500;
 const DEFAULT_BYTES_PER_SEC = 625_000;
 
 /** Clears an open custom plan request, with the owner's picks. */
+/** Admin → Organizations with this organization's Plan window open. */
+const adminPlanHref = (orgId: string) => `/admin/organizations?plan=${orgId}`;
 const CLOSE_REQUEST = { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null };
 /** Platform admins are reminded about an unanswered custom plan request this
  *  often (days), until someone approves or declines it. */
@@ -695,7 +697,7 @@ export class OrgBillingService {
         event: "ORG_CUSTOM_PLAN_REQUESTED",
         title: "Custom plan requested",
         body: `${org.name} requested a custom plan${note ? `: "${note}".` : "."}${picked}`,
-        href: "/admin/organizations",
+        href: adminPlanHref(org.id),
       })
       .catch(() => undefined);
     return { ok: true };
@@ -717,7 +719,7 @@ export class OrgBillingService {
         event: "ORG_CUSTOM_PLAN_REQUESTED",
         title: "Custom plan request withdrawn",
         body: `${org.name} withdrew its custom plan request. No action needed.`,
-        href: "/admin/organizations",
+        href: adminPlanHref(org.id),
       })
       .catch(() => undefined);
     return { ok: true };
@@ -748,7 +750,7 @@ export class OrgBillingService {
           event: "ORG_CUSTOM_PLAN_REQUESTED",
           title: "Custom plan request waiting",
           body: `${org.name}'s custom plan request has been waiting ${days} days. Approve or decline it in Organizations → Plan.`,
-          href: "/admin/organizations",
+          href: adminPlanHref(org.id),
         })
         .catch((err) => this.logger.error(`Custom plan reminder failed for ${org.id}: ${(err as Error).message}`));
       reminded++;

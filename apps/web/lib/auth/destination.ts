@@ -4,7 +4,8 @@ import type { AuthUserDto } from "@grslearning/shared";
  *  stale/previous return path — otherwise e.g. an admin could land in
  *  /dashboard instead of /admin. */
 export function destinationFor(me: AuthUserDto, next?: string | null): string {
-  if (me.role === "ADMIN") return "/admin";
+  // Back to the admin page they opened (e.g. from an email), never elsewhere.
+  if (me.role === "ADMIN") return next && /^\/admin(?:[/?#]|$)/.test(next) ? next : "/admin";
   // The instructor portal is internally rendered at the root path so instructors never see
   // the storefront or a visible /instructor redirect after login.
   if (me.role === "INSTRUCTOR") return "/";
