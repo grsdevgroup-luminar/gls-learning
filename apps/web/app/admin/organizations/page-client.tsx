@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { orgApi } from "@/lib/api/endpoints";
 import { formatPlanDate, type OrganizationDto, type CreateOrganizationResultDto } from "@grslearning/shared";
@@ -50,6 +51,25 @@ export default function AdminOrganizations() {
     queryKey: ["admin-organizations"],
     queryFn: orgApi.list,
   });
+
+  // Custom plan notifications link here with ?plan=<org id>, which opens that
+  // organization's Plan window. The list may be out of date, so it opens only
+  // after a reload.
+  const router = useRouter();
+  const linkedOrgId = useSearchParams().get("plan");
+  const [reloadedFor, setReloadedFor] = useState<string | null>(null);
+  const linkedOrg = linkedOrgId && reloadedFor === linkedOrgId ? orgs.find((o) => o.id === linkedOrgId) : undefined;
+  useEffect(() => {
+    if (!linkedOrgId) return;
+    let current = true;
+    void qc.invalidateQueries({ queryKey: ["admin-organizations"] }).then(() => {
+      if (current) setReloadedFor(linkedOrgId);
+    });
+    return () => {
+      current = false;
+      setReloadedFor(null);
+    };
+  }, [linkedOrgId, qc]);
 
   const createMutation = useMutation({
     mutationFn: orgApi.create,
@@ -302,6 +322,14 @@ export default function AdminOrganizations() {
           if (deleting) await deleteMutation.mutateAsync(deleting).catch(() => undefined);
         }}
       />
+
+      {linkedOrg && (
+        <PlanDialog
+          key={linkedOrg.id}
+          org={linkedOrg}
+          onLinkedClose={() => router.replace("/admin/organizations", { scroll: false })}
+        />
+      )}
 
       <CredentialsPanel result={credentials} onClose={() => setCredentials(null)} />
     </div>
