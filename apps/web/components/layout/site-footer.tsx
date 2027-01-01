@@ -17,6 +17,7 @@ const cols = [
     links: [
       ['Browse courses', '/courses'],
       ['Teach on GRS Learning', '/teach'],
+      ['Register your organization', '/signup?type=organization'],
       ['Become a delivery partner', '/partner'],
       ['Student dashboard', '/dashboard']
     ],

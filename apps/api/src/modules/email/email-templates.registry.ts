@@ -224,7 +224,7 @@ export const EMAIL_TEMPLATES: Record<string, EmailTemplateDefinition> = {
     ctaLabel: "Accept invitation",
     variables: [
       v("org_name", "The inviting organization's name", "Acme Corp"),
-      v("role_label", "\"an admin\" or \"a member\"", "a member"),
+      v("role_label", "\"an admin\", \"a learner\" or a team user's role name", "a learner"),
       v("invite_link", "The one-time invitation link", "https://grslearning.dev/join/…"),
     ],
   },

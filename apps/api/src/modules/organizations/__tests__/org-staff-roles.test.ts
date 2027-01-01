@@ -56,21 +56,37 @@ const staffMembership = vi.fn(async (_o: string, _u: string, allowStaff?: boolea
 const ownerMembership = vi.fn().mockResolvedValue({ id: "m_owner", role: "ADMIN" });
 
 describe("org STAFF roles", () => {
-  it("staff can open the portal but can't invite, remove or revoke", async () => {
+  it("staff can open the portal but can't invite, remove, revoke or edit the organization", async () => {
     const { service } = makeService({ findAdminMembership: staffMembership as never });
     await expect(service.get(staffUser, "org_1")).resolves.toMatchObject({ id: "org_1" });
     await expect(service.invite(staffUser, "org_1", { email: "a@b.io", role: "MEMBER" })).rejects.toThrow(ForbiddenException);
     await expect(service.removeMember(staffUser, "org_1", "m_1", "x")).rejects.toThrow(ForbiddenException);
     await expect(service.revokeInvitation(staffUser, "org_1", "inv_1")).rejects.toThrow(ForbiddenException);
+    await expect(service.update(staffUser, "org_1", { name: "New name" })).rejects.toThrow(ForbiddenException);
   });
 
-  it("hides billing details from STAFF but not from the owner", async () => {
+  it("shows billing details to STAFF as well as the owner", async () => {
     const row = { ...org, planPeriodEnd: new Date(), customPlanRequestedAt: new Date(), customPlanRequestNote: "secret" };
     const findOrgBySlugOrId = vi.fn().mockResolvedValue(row);
     const asStaff = makeService({ findOrgBySlugOrId, findAdminMembership: vi.fn().mockResolvedValue({ role: "STAFF" }) });
-    await expect(asStaff.service.get(staffUser, "org_1")).resolves.toMatchObject({ planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
+    await expect(asStaff.service.get(staffUser, "org_1")).resolves.toMatchObject({ planPeriodEnd: row.planPeriodEnd.toISOString(), customPlanRequestNote: "secret" });
     const asOwner = makeService({ findOrgBySlugOrId, findAdminMembership: vi.fn().mockResolvedValue({ role: "ADMIN" }) });
     await expect(asOwner.service.get(owner, "org_1")).resolves.toMatchObject({ customPlanRequestNote: "secret" });
+  });
+
+  it("shows a member's current name, or the one from joining once their account is gone", async () => {
+    const member = { orgId: "org_1", email: "x@techcorp.io", role: "MEMBER", title: null, joinedAt: new Date() };
+    const { service } = makeService({
+      findAdminMembership: ownerMembership,
+      findOrgBySlugOrId: vi.fn().mockResolvedValue({
+        ...org,
+        members: [
+          { ...member, id: "m_1", userId: "u_1", name: "Old Name", user: { name: "New Name" } },
+          { ...member, id: "m_2", userId: null, name: "Kept Name", user: null },
+        ],
+      }),
+    });
+    expect((await service.get(owner, "org_1")).members.map((m) => m.name)).toEqual(["New Name", "Kept Name"]);
   });
 
   it("sends the custom plan estimate to platform admins only", async () => {

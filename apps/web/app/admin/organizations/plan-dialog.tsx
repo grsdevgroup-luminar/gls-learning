@@ -28,10 +28,12 @@ type SuspensionMode = NonNullable<OrganizationDto["suspensionMode"]>;
  *  an optional paid-until date for offline/custom deals, and the requested
  *  seats behind the upgrade prompt. Trial/Active follows the plan on the
  *  server; suspending and reactivating are separate actions (AccessSection).
- *  Also lists the org's plan payments with a gateway refund. */
-export function PlanDialog({ org }: { org: OrganizationDto }) {
+ *  Also lists the org's plan payments with a gateway refund.
+ *  With `onLinkedClose` it was opened by a link: it starts open, has no button
+ *  of its own, and reports when it closes. */
+export function PlanDialog({ org, onLinkedClose }: { org: OrganizationDto; onLinkedClose?: () => void }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onLinkedClose);
   const [planId, setPlanId] = useState(org.planId);
   // The date input works in calendar days of the plan time zone.
   const savedDay = org.planPeriodEnd ? planDay(org.planPeriodEnd) : "";
@@ -86,6 +88,7 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
       toast.success(`${org.name} updated`);
       setOverLimit(null);
       setOpen(false);
+      onLinkedClose?.();
     },
     onError: (err) => {
       const over = overLimitMessage(err);
@@ -118,11 +121,14 @@ export function PlanDialog({ org }: { org: OrganizationDto }) {
           setOverLimit(null);
         }
         setOpen(next);
+        if (!next) onLinkedClose?.();
       }}
     >
-      <DialogTrigger render={<Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" />}>
-        <Settings2 className="h-3 w-3" /> Plan
-      </DialogTrigger>
+      {!onLinkedClose && (
+        <DialogTrigger render={<Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" />}>
+          <Settings2 className="h-3 w-3" /> Plan
+        </DialogTrigger>
+      )}
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{org.name} — plan &amp; status</DialogTitle>

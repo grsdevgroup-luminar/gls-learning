@@ -12,6 +12,7 @@ import {
 } from "@grslearning/shared";
 import type { RequestUser } from "../../common/decorators/decorators";
 import { PrismaService } from "../../prisma/prisma.service";
+import { findOrgTeamMember } from "./org-team";
 
 const BRANDING_SELECT = {
   id: true,
@@ -70,7 +71,7 @@ export class OrgCertificateBrandingService {
   constructor(private readonly prisma: PrismaService) {}
 
   async get(user: RequestUser, idOrSlug: string): Promise<OrgCertificateBrandingStateDto> {
-    const org = await this.assertOrgAdmin(user, idOrSlug);
+    const org = await this.assertOrgTeam(user, idOrSlug);
     const current = await this.current(org.id);
     return {
       current: current ? toCurrent(current) : null,
@@ -79,7 +80,7 @@ export class OrgCertificateBrandingService {
 
   /** Goes live immediately for newly issued certificates; audited. */
   async save(user: RequestUser, idOrSlug: string, input: OrgCertificateBrandingInput): Promise<OrgCertificateBrandingStateDto> {
-    const org = await this.assertOrgAdmin(user, idOrSlug);
+    const org = await this.assertOrgTeam(user, idOrSlug);
     const saved = await this.prisma.$transaction(async (tx) => {
       const row = await tx.orgCertificateBranding.create({
         data: { ...input, orgId: org.id, createdById: user.id },
@@ -131,20 +132,16 @@ export class OrgCertificateBrandingService {
     });
   }
 
-  /** Same rule as OrganizationsService.assertOrgAdmin: platform admins, or an
-   *  active admin of this org whose access isn't locked. */
-  private async assertOrgAdmin(user: RequestUser, idOrSlug: string) {
+  /** Same rule as OrganizationsService.assertOrgAdmin: platform admins, or the
+   *  org's owner and team users while its access isn't locked. */
+  private async assertOrgTeam(user: RequestUser, idOrSlug: string) {
     const org = await this.prisma.organization.findFirst({
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
       select: { id: true, status: true, accessLocksAt: true },
     });
     if (!org) throw new NotFoundException("Organization not found");
     if (user.role === "ADMIN") return org;
-    const member = await this.prisma.orgMember.findFirst({
-      where: { orgId: org.id, userId: user.id, role: "ADMIN", removedAt: null },
-      select: { id: true },
-    });
-    if (!member) throw new ForbiddenException("Not an admin of this organization");
+    if (!(await findOrgTeamMember(this.prisma, user.id, org.id))) throw new ForbiddenException("Not an admin of this organization");
     if (isOrgAccessLocked(org)) {
       throw new ForbiddenException("This organization's access is currently suspended");
     }

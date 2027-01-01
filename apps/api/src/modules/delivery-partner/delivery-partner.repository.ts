@@ -621,6 +621,8 @@ export class DeliveryPartnerRepository {
     return this.prisma.deliveryPartnerMember.findMany({
       where: { courseAssignmentId, removedAt: null },
       orderBy: { joinedAt: "desc" },
+      // The account's current name; the member's own is a copy from joining.
+      include: { user: { select: { name: true } } },
     });
   }
 
@@ -631,7 +633,7 @@ export class DeliveryPartnerRepository {
     return this.prisma.deliveryPartnerMember.findMany({
       where: { courseAssignment: { partnerId }, removedAt: null },
       orderBy: { joinedAt: "desc" },
-      include: { courseAssignment: { include: { course: { select: { title: true } } } } },
+      include: { user: { select: { name: true } }, courseAssignment: { include: { course: { select: { title: true } } } } },
     });
   }
 

@@ -99,7 +99,7 @@ export class OrganizationsService {
         id: m.id,
         orgId: m.orgId,
         userId: m.userId,
-        name: m.name,
+        name: m.user?.name ?? m.name,
         email: m.email,
         role: m.role,
         title: m.title,
@@ -186,7 +186,8 @@ export class OrganizationsService {
   /** Platform ADMIN can manage any org; an org's own ADMIN member can manage
    *  it — unless the org's access is currently locked by suspension, which
    *  even its own admin cannot lift (only the platform can reactivate).
-   *  `allowStaff` opens read-only endpoints to the org's STAFF users. */
+   *  `allowStaff` also lets the org's team (STAFF) users in. People, invites
+   *  and organization details leave it off: those are the owner's alone. */
   private async assertOrgAdmin(user: RequestUser, idOrSlug: string, allowStaff = false): Promise<string> {
     const org = await this.getRow(idOrSlug);
     if (user.role === "ADMIN") return org.id;
@@ -377,9 +378,6 @@ export class OrganizationsService {
     if (user.role !== "ADMIN") {
       const member = await this.repo.findAdminMembership(row.id, user.id, true);
       if (!member) throw new ForbiddenException("Not an admin of this organization");
-      // Billing is the owner's: team users don't see its dates or requests.
-      if (member.role === "STAFF")
-        Object.assign(dto, { planPeriodEnd: null, customPlanRequestedAt: null, customPlanRequestNote: null });
     }
     return (await this.withCourseUsage([dto]))[0];
   }
@@ -454,11 +452,11 @@ export class OrganizationsService {
     // Org admins invite members or STAFF — additional org admins are
     // provisioned at org creation, not via the self-service invite flow.
     if (user.role !== "ADMIN" && input.role === "ADMIN")
-      throw new BadRequestException("Org admins can only invite members or team users");
+      throw new BadRequestException("Org admins can only invite learners or team users");
     const title = input.role === "STAFF" ? input.title! : null;
     // Pending invites hold a seat too, so a plan's seats can't be over-invited.
     if (input.role === "MEMBER" && org.usedSeats + (await this.repo.countPendingInvites(orgId, "MEMBER")) >= org.seatCount)
-      throw new BadRequestException("No seats remaining — remove a member, cancel a pending invite, or upgrade your plan");
+      throw new BadRequestException("No seats remaining — remove a learner, cancel a pending invite, or upgrade your plan");
     if (input.role === "STAFF" && (await this.repo.countStaff(orgId)) >= org.staffLimit)
       throw new BadRequestException(`Your plan allows up to ${org.staffLimit} team users`);
     const email = input.email.toLowerCase();
@@ -504,7 +502,7 @@ export class OrganizationsService {
           userId: existingUser.id,
           event: "ORG_INVITE_RECEIVED",
           title: "Organization invitation",
-          body: `You've been invited to join ${org.name} as ${title ?? (input.role === "ADMIN" ? "an admin" : "a member")}.`,
+          body: `You've been invited to join ${org.name} as ${title ?? (input.role === "ADMIN" ? "an admin" : "a learner")}.`,
           href: `/join/${token}`,
           skipEmail: true, // the invite email above already covers delivery
         })

@@ -12,11 +12,10 @@ import { authoringApi } from "@/lib/api/endpoints";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { clearVideoUploadDraftById } from "@/lib/video-upload-draft";
 
-const ALLOWANCE_KEY = ["org-upload-allowance"];
-
-/** Present only while an organization owner edits their own course: those
- *  uploads count against the plan. Admins and instructors have no provider. */
+/** Present only while an organization's owner or team user edits its course:
+ *  those uploads count against the plan. Admins and instructors have no provider. */
 export interface OrgUploadContextValue {
+  orgSlug: string;
   billingHref: string;
   /** Set for a course that isn't saved yet: saves the draft and passes the
    *  file on to the saved lesson. False when the draft couldn't be saved. */
@@ -27,20 +26,23 @@ const OrgUploadContext = createContext<OrgUploadContextValue | null>(null);
 export const OrgUploadProvider = OrgUploadContext.Provider;
 export const useOrgUpload = () => useContext(OrgUploadContext);
 
-export function useOrgUploadAllowance(enabled: boolean) {
+export function useOrgUploadAllowance(orgSlug: string | undefined) {
   const qc = useQueryClient();
+  const query = {
+    queryKey: ["org-upload-allowance", orgSlug],
+    queryFn: () => authoringApi.orgUploadAllowance(orgSlug!),
+  };
   const { data } = useQuery({
-    queryKey: ALLOWANCE_KEY,
-    queryFn: authoringApi.orgUploadAllowance,
-    enabled,
+    ...query,
+    enabled: !!orgSlug,
     // Minutes come back as uploads finish processing.
-    refetchInterval: (query) => (query.state.data?.unfinished.length ? 30_000 : false),
+    refetchInterval: (q) => (q.state.data?.unfinished.length ? 30_000 : false),
   });
   return {
     allowance: data,
     fetchAllowance: () =>
-      qc.fetchQuery({ queryKey: ALLOWANCE_KEY, queryFn: authoringApi.orgUploadAllowance, staleTime: 0 }),
-    refreshAllowance: () => void qc.invalidateQueries({ queryKey: ALLOWANCE_KEY }),
+      qc.fetchQuery({ ...query, staleTime: 0 }),
+    refreshAllowance: () => void qc.invalidateQueries({ queryKey: query.queryKey }),
   };
 }
 

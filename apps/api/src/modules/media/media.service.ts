@@ -24,6 +24,7 @@ import type {
 } from "@grslearning/shared";
 import { MAX_VIDEO_BYTES, ORG_SUSPENDED_GROWTH_MESSAGE, isOrgAccessLocked, orgUploadRefusal } from "@grslearning/shared";
 import { lockOrg, monthStart } from "../billing/org-plan";
+import { canAuthorCourse, findAuthoringOrg } from "../organizations/org-team";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   GB,
@@ -365,14 +366,12 @@ export class MediaService {
     return result;
   }
 
-  /** This month's upload minutes and unfinished uploads, for the owner. */
-  async orgUploadAllowance(user: RequestUser): Promise<OrgUploadAllowanceDto> {
-    const member = await this.prisma.orgMember.findFirst({
-      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
-      select: { org: { select: { id: true, uploadMinutesMonthly: true } } },
-    });
-    if (!member) throw new ForbiddenException("Your organization's plan doesn't include course videos");
-    return this.uploadAllowance(this.prisma, member.org, user.id);
+  /** This month's upload minutes and unfinished uploads, for the
+   *  organization's owner and team users. */
+  async orgUploadAllowance(user: RequestUser, orgSlug?: string): Promise<OrgUploadAllowanceDto> {
+    const org = await findAuthoringOrg(this.prisma, user.id, orgSlug);
+    if (!org) throw new ForbiddenException("Your organization's plan doesn't include course videos");
+    return this.uploadAllowance(this.prisma, org, user.id);
   }
 
   /** The browser reports it's still sending, which keeps its reservation. */
@@ -556,11 +555,10 @@ export class MediaService {
     if (!isVideoPlaybackReady(upload)) {
       const state = playbackStateOf(upload);
       // Only the people who can fix it see why it failed.
+      const course =
+        state === "failed" && userId ? await this.repo.findCourseInstructor(lesson.section.courseId) : null;
       const canManage =
-        state === "failed" &&
-        !!userId &&
-        (userRole === "ADMIN" ||
-          (await this.repo.findCourseInstructor(lesson.section.courseId))?.instructorId === userId);
+        !!userId && !!course && (await canAuthorCourse(this.prisma, { id: userId, role: userRole }, course));
       return {
         ...notPlayable(lessonId, lesson.type, state),
         failureReason: canManage ? upload?.failureReason ?? null : null,
@@ -594,16 +592,14 @@ export class MediaService {
     db: Db,
   ): Promise<string> {
     if (!courseId) throw new BadRequestException("Choose the course this video is for");
-    const member = await db.orgMember.findFirst({
-      where: { userId: user.id, role: "ADMIN", removedAt: null, org: { courseUploadEnabled: true } },
-      select: { org: { select: { id: true, status: true, accessLocksAt: true, storageGbLimit: true, uploadMinutesMonthly: true } } },
-    });
-    if (!member) throw new ForbiddenException("Your organization's plan doesn't include course videos");
-    const { org } = member;
+    const ownerOrgId = await courseOwnerOrgId(db, courseId);
+    if (!ownerOrgId) throw new ForbiddenException("Not your organization's course");
+    const org = await findAuthoringOrg(db, user.id, ownerOrgId);
+    if (!org) throw new ForbiddenException("Your organization's plan doesn't include course videos");
     if (isOrgAccessLocked(org)) throw new ForbiddenException("This organization's access is currently suspended");
     // Suspended (grace period): no new video uploads until reactivated.
     if (org.status === "SUSPENDED") throw new ForbiddenException(ORG_SUSPENDED_GROWTH_MESSAGE);
-    if ((await courseOwnerOrgId(db, courseId)) !== org.id) throw new ForbiddenException("Not your organization's course");
+    if (ownerOrgId !== org.id) throw new ForbiddenException("Not your organization's course");
     await lockOrg(db, org.id);
 
     if (org.storageGbLimit !== null) {
@@ -706,12 +702,12 @@ export class MediaService {
   private async assertCourseAccess(courseId: string, user: RequestUser) {
     const course = await this.repo.findCourseInstructor(courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (user.role !== "ADMIN" && course.instructorId !== user.id) {
+    if (!(await canAuthorCourse(this.prisma, user, course))) {
       throw new ForbiddenException("Not your course");
     }
   }
 
-  /** The uploader, an admin, or the instructor of the course the video is
+  /** The uploader, an admin, or an author of the course the video is
    *  attached to. Anyone else gets a 404, as if it didn't exist. */
   private async requireViewableUpload(uploadId: string, user: RequestUser) {
     const upload = await this.uploads.findById(uploadId);
@@ -719,7 +715,7 @@ export class MediaService {
     if (upload.ownerUserId === user.id || user.role === "ADMIN") return upload;
     if (upload.lessonId) {
       const lesson = await this.repo.findLessonCourse(upload.lessonId);
-      if (lesson?.section.course.instructorId === user.id) return upload;
+      if (lesson && (await canAuthorCourse(this.prisma, user, lesson.section.course))) return upload;
     }
     throw new NotFoundException("Upload not found");
   }

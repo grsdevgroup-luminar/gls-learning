@@ -38,6 +38,7 @@ import { PaymentsService } from "../payment/payments.service";
 import { OrdersService } from "../commerce/orders.service";
 import { BunnyStreamClient } from "../media/bunny-stream";
 import { orgCourseUsage } from "../organizations/org-course-usage";
+import { findOrgTeamMember } from "../organizations/org-team";
 import {
   NO_PERIOD,
   applyPlan,
@@ -65,6 +66,8 @@ const MAX_SYNC_PAGES = 500;
 const DEFAULT_BYTES_PER_SEC = 625_000;
 
 /** Clears an open custom plan request, with the owner's picks. */
+/** Admin → Organizations with this organization's Plan window open. */
+const adminPlanHref = (orgId: string) => `/admin/organizations?plan=${orgId}`;
 const CLOSE_REQUEST = { customPlanRequestedAt: null, customPlanRequestNote: null, customPlanRequestDetails: Prisma.DbNull, customPlanRequestRemindedAt: null };
 /** Platform admins are reminded about an unanswered custom plan request this
  *  often (days), until someone approves or declines it. */
@@ -223,7 +226,7 @@ export class OrgBillingService {
   // ── org billing page ────────────────────────────────────────────────────
   async billing(user: RequestUser, idOrSlug: string): Promise<OrgBillingDto> {
     const org = await this.findOrg(idOrSlug);
-    if (user.role !== "ADMIN") await this.assertOwner(user, org.id);
+    if (user.role !== "ADMIN") await this.assertTeam(user, org.id);
 
     const [usage, plans, orders] = await Promise.all([
       this.usage(org),
@@ -299,7 +302,7 @@ export class OrgBillingService {
     const org = await this.findOrg(idOrSlug);
     if (user.role === "ADMIN")
       throw new ForbiddenException("Platform admins assign plans from Admin → Organizations");
-    await this.assertOwner(user, org.id);
+    await this.assertTeam(user, org.id);
     if (isOrgAccessLocked(org)) throw new ForbiddenException("This organization's access is currently suspended");
 
     const plan = await this.prisma.orgPlan.findUnique({ where: { id: input.planId } });
@@ -671,7 +674,7 @@ export class OrgBillingService {
    *  time; it closes when an admin creates or assigns a custom plan, or declines. */
   async requestCustomPlan(user: RequestUser, idOrSlug: string, input: RequestCustomPlanInput): Promise<{ ok: true }> {
     const org = await this.findOrg(idOrSlug);
-    await this.assertOwner(user, org.id);
+    await this.assertTeam(user, org.id);
     const note = input.note?.trim() || null;
     const details = input.selection ? await customPlanRequestDetails(this.prisma, input.selection) : null;
     // Conditional update so two clicks can't both succeed.
@@ -694,7 +697,7 @@ export class OrgBillingService {
         event: "ORG_CUSTOM_PLAN_REQUESTED",
         title: "Custom plan requested",
         body: `${org.name} requested a custom plan${note ? `: "${note}".` : "."}${picked}`,
-        href: "/admin/organizations",
+        href: adminPlanHref(org.id),
       })
       .catch(() => undefined);
     return { ok: true };
@@ -704,7 +707,7 @@ export class OrgBillingService {
    *  plan instead). Admins are told so nobody builds a plan for it. */
   async cancelCustomPlanRequest(user: RequestUser, idOrSlug: string): Promise<{ ok: true }> {
     const org = await this.findOrg(idOrSlug);
-    await this.assertOwner(user, org.id);
+    await this.assertTeam(user, org.id);
     const { count } = await this.prisma.organization.updateMany({
       where: { id: org.id, customPlanRequestedAt: { not: null } },
       data: CLOSE_REQUEST,
@@ -716,7 +719,7 @@ export class OrgBillingService {
         event: "ORG_CUSTOM_PLAN_REQUESTED",
         title: "Custom plan request withdrawn",
         body: `${org.name} withdrew its custom plan request. No action needed.`,
-        href: "/admin/organizations",
+        href: adminPlanHref(org.id),
       })
       .catch(() => undefined);
     return { ok: true };
@@ -747,7 +750,7 @@ export class OrgBillingService {
           event: "ORG_CUSTOM_PLAN_REQUESTED",
           title: "Custom plan request waiting",
           body: `${org.name}'s custom plan request has been waiting ${days} days. Approve or decline it in Organizations → Plan.`,
-          href: "/admin/organizations",
+          href: adminPlanHref(org.id),
         })
         .catch((err) => this.logger.error(`Custom plan reminder failed for ${org.id}: ${(err as Error).message}`));
       reminded++;
@@ -790,13 +793,10 @@ export class OrgBillingService {
     this.sendEmails(emails);
   }
 
-  /** Billing is for the org's owner(s) — role ADMIN members — not team users. */
-  private async assertOwner(user: RequestUser, orgId: string) {
-    const member = await this.prisma.orgMember.findFirst({
-      where: { orgId, userId: user.id, role: "ADMIN", removedAt: null },
-      select: { id: true },
-    });
-    if (!member) throw new ForbiddenException("Only the organization's owner can manage billing");
+  /** Billing is for the org's owner and team users, not learners. */
+  private async assertTeam(user: RequestUser, orgId: string) {
+    if (!(await findOrgTeamMember(this.prisma, user.id, orgId)))
+      throw new ForbiddenException("Only the organization's owner and team users can manage billing");
   }
 
   private async notifyOwners(

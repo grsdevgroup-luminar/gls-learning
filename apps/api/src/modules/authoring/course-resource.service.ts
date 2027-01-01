@@ -25,7 +25,7 @@ export class CourseResourceService {
   private async assertCourseAccess(courseId: string, user: RequestUser) {
     const course = await this.repo.findCourseInstructor(courseId);
     if (!course) throw new NotFoundException("Course not found");
-    if (user.role !== "ADMIN" && course.instructorId !== user.id) {
+    if (!(await this.repo.canAuthorCourse(user, course))) {
       throw new ForbiddenException("Not your course");
     }
     if (user.role !== "ADMIN" && course.status === "PUBLISHED" && !course.revisionOfId) {

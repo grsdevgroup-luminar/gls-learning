@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
+  OrgScopeQuerySchema,
   courseDeletionRequestQuerySchema,
   courseRevisionRequestQuerySchema,
   courseStatusSchema,
@@ -31,6 +32,7 @@ import {
   type CreateQuizQuestionInput,
   type DeleteCourseInput,
   type LessonInput,
+  type OrgScopeQuery,
   type RejectApplicationInput,
   type ReorderInput,
   type RequestCourseDeletionInput,
@@ -51,8 +53,8 @@ export class AuthoringController {
   constructor(private readonly authoring: AuthoringService) {}
 
   @Get("me/instructor/courses")
-  myCourses(@CurrentUser() user: RequestUser) {
-    return this.authoring.myCourses(user);
+  myCourses(@CurrentUser() user: RequestUser, @ZodQuery(OrgScopeQuerySchema) query: OrgScopeQuery) {
+    return this.authoring.myCourses(user, query.org);
   }
 
   /** Owner/admin course detail — includes drafts, which the public catalog hides. */
@@ -74,8 +76,9 @@ export class AuthoringController {
   create(
     @CurrentUser() user: RequestUser,
     @ZodBody(createCourseSchema) body: CreateCourseInput,
+    @ZodQuery(OrgScopeQuerySchema) query: OrgScopeQuery,
   ) {
-    return this.authoring.create(user, body);
+    return this.authoring.create(user, body, query.org);
   }
 
   @Patch("courses/:id")

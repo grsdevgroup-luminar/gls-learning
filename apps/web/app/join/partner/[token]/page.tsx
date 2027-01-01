@@ -54,6 +54,7 @@ export default function JoinPartnerPage() {
   return (
     <InviteClaimShell
       next={`/join/partner/${token}`}
+      askInterests
       isLoading={isLoading}
       sessionLoading={sessionLoading}
       isAuthenticated={isAuthenticated}

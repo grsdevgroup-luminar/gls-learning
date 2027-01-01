@@ -189,7 +189,7 @@ export function VideoUpload({
   const [interrupted, setInterrupted] = useState(false);
 
   const org = useOrgUpload();
-  const { allowance, fetchAllowance, refreshAllowance } = useOrgUploadAllowance(!!org);
+  const { allowance, fetchAllowance, refreshAllowance } = useOrgUploadAllowance(org?.orgSlug);
   const [notice, setNotice] = useState("");
   const [preparing, setPreparing] = useState("");
   const [lengthUnknown, setLengthUnknown] = useState(false);

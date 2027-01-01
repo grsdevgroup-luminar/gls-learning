@@ -9,11 +9,13 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import {
+  OrgScopeQuerySchema,
   createTusUploadSchema,
   type CreateTusUploadInput,
+  type OrgScopeQuery,
 } from "@grslearning/shared";
 import { CurrentUser, Public, Roles, type RequestUser } from "../../common/decorators/decorators";
-import { ZodBody } from "../../common/utils/swagger";
+import { ZodBody, ZodQuery } from "../../common/utils/swagger";
 import { MediaService } from "./media.service";
 
 @ApiTags("media")
@@ -34,8 +36,8 @@ export class MediaController {
 
   @Roles("ORG_ADMIN")
   @Get("media/org-upload-allowance")
-  orgUploadAllowance(@CurrentUser() user: RequestUser) {
-    return this.media.orgUploadAllowance(user);
+  orgUploadAllowance(@CurrentUser() user: RequestUser, @ZodQuery(OrgScopeQuerySchema) query: OrgScopeQuery) {
+    return this.media.orgUploadAllowance(user, query.org);
   }
 
   @Roles("INSTRUCTOR", "ADMIN", "ORG_ADMIN")
