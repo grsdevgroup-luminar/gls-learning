@@ -21,6 +21,7 @@ import { CurrentUser, Roles, type RequestUser } from "../../common/decorators/de
 import { JsonBodyGuard } from "../../common/guards/json-body.guard";
 import { ZodBody } from "../../common/utils/swagger";
 import { OrganizationsService } from "../organizations/organizations.service";
+import { OrgAutoRenewService } from "./org-auto-renew.service";
 import { OrgBillingService } from "./org-billing.service";
 import { OrgPlanOptionsService } from "./org-plan-options.service";
 
@@ -32,6 +33,7 @@ export class OrgBillingController {
     private readonly billing: OrgBillingService,
     private readonly orgs: OrganizationsService,
     private readonly options: OrgPlanOptionsService,
+    private readonly autoRenew: OrgAutoRenewService,
   ) {}
 
   // ── custom plan options (platform admin) ────────────────────────────────
@@ -169,4 +171,12 @@ export class OrgBillingController {
     return this.billing.checkout(user, id, body, idempotencyKey);
   }
 
+  /** Turning it on happens only at checkout, by paying with the box ticked. */
+  @Roles("ORG_ADMIN")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UseGuards(JsonBodyGuard)
+  @Post("organizations/:id/billing/auto-renew/off")
+  turnOffAutoRenew(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.autoRenew.turnOff(user, id);
+  }
 }

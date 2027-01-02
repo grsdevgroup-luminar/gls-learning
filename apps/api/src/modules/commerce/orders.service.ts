@@ -29,6 +29,7 @@ import { CreditsService } from "../credits/credits.service";
 import { OrdersRepository, type OrderRow } from "./orders.repository";
 import { CartService } from "./cart.service";
 import { OrgSubscriptionActivator, type SubscriptionReversal } from "../billing/org-subscription.activator";
+import type { SavedCard } from "../payment/interfaces/payment-gateway.interface";
 
 export interface CreateOrderInput {
   userId: string;
@@ -238,6 +239,12 @@ export class OrdersService {
   /** Org plan payments: take back what a refunded or disputed payment bought. */
   reverseSubscription(order: OrderRow, reversal: SubscriptionReversal): Promise<void> {
     return this.orgSubscriptions.reverse(order, reversal);
+  }
+
+  /** The buyer of a paid plan order saved this card for renewals. Returns the
+   *  cards that are no longer needed, to remove at the provider. */
+  startAutoRenew(order: OrderRow, card: SavedCard): Promise<string[]> {
+    return this.orgSubscriptions.startAutoRenew(order, card);
   }
 
   flagSubscriptionForReview(order: OrderRow, what: string): Promise<void> {

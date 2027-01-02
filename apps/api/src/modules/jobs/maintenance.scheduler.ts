@@ -82,6 +82,12 @@ export class MaintenanceScheduler implements OnModuleInit {
         {},
         { repeat: { every: 24 * 60 * 60 * 1000 }, jobId: "org-plan-sweep", removeOnComplete: 50, removeOnFail: 50 },
       );
+      // Hourly, so a plan renews within about an hour of its period ending.
+      await this.queue.add(
+        "org-auto-renew",
+        {},
+        { repeat: { every: 60 * 60 * 1000 }, jobId: "org-auto-renew", removeOnComplete: 50, removeOnFail: 50 },
+      );
       await this.queue.add(
         "org-usage-sync",
         {},

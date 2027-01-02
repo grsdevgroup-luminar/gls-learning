@@ -35,6 +35,7 @@ function setup(
     repo as never,
     orders as never,
     { getGateway: () => gateway } as never,
+    {} as never,
   );
   return { svc, repo, orders };
 }

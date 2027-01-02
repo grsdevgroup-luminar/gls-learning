@@ -5,6 +5,8 @@ import { AuditService } from "../../common/audit/audit.service";
 import { NotificationsService, type NotifyInput } from "../notifications/notifications.service";
 import type { OrderRow } from "../commerce/orders.repository";
 import type { Db } from "../../common/types";
+import type { SavedCard } from "../payment/interfaces/payment-gateway.interface";
+import { autoRenewStopReason, isAutoRenewEnabled, isCardholderActive } from "./org-auto-renew";
 import { NO_PERIOD, applyPlan, applyPlanKeepingValue, findFreePlan, graceEndsAt, lockOrg, nextPeriod, planLabel, planPrice, streamingNote, unusedPayments } from "./org-plan";
 
 /** A checkout older than this is stale even if nothing changed since — its
@@ -76,7 +78,9 @@ export class OrgSubscriptionActivator {
 
       const stale =
         (org.planChangedAt !== null && order.createdAt < org.planChangedAt) ||
-        now.getTime() - order.createdAt.getTime() > ORDER_FRESH_MS;
+        // An automatic renewal is retried for days at the price it was opened
+        // at, which the cardholder agreed to, so its age says nothing.
+        (!order.renewalFor && now.getTime() - order.createdAt.getTime() > ORDER_FRESH_MS);
 
       // An admin made this plan open-ended after the checkout opened. Applying
       // the payment would only give it an end date.
@@ -136,6 +140,80 @@ export class OrgSubscriptionActivator {
   }
 
   /**
+   * Turns on automatic renewal after a checkout with the box ticked: records
+   * what the cardholder agreed to. Only when this payment really is what the
+   * organization's plan runs on now. Returns the saved cards that are no longer
+   * needed (this one if refused, or the one it replaces) to remove at Stripe.
+   */
+  async startAutoRenew(order: OrderRow, card: SavedCard): Promise<string[]> {
+    const { orgId, orgPlanId, planInterval } = order;
+    if (!orgId || !orgPlanId || !planInterval) return [card.paymentMethodId];
+    const { unused, emails } = await this.prisma.$transaction(async (tx) => {
+      const none: NotifyInput[] = [];
+      await lockOrg(tx, orgId);
+      const { count } = await tx.order.updateMany({
+        where: { id: order.id, autoRenewRequested: true },
+        data: { autoRenewRequested: false },
+      });
+      // Already handled by the other confirmation path, which may be using
+      // this very card: leave it alone.
+      if (!count) return { unused: [], emails: none };
+
+      const org = await tx.organization.findUnique({ where: { id: orgId }, include: { plan: true } });
+      const paid = await tx.order.findUnique({ where: { id: order.id }, select: { status: true } });
+      const terms = { planId: orgPlanId, interval: planInterval, maxCents: order.totalCents, consentAt: new Date(), stopReason: null };
+      const ok =
+        org?.planOrderId === order.id &&
+        paid?.status === "PAID" &&
+        (await isAutoRenewEnabled(tx)) &&
+        !autoRenewStopReason(terms, org, await isCardholderActive(tx, order.userId, orgId));
+      if (!ok) return { unused: [card.paymentMethodId], emails: none };
+
+      const replaced = await tx.orgAutoRenewal.findUnique({ where: { orgId }, select: { stripePaymentMethodId: true } });
+      const data = {
+        ...terms,
+        userId: order.userId,
+        stripeCustomerId: card.customerId,
+        stripePaymentMethodId: card.paymentMethodId,
+        cardLabel: card.label,
+        remindedFor: null,
+        remindedAt: null,
+      };
+      await tx.orgAutoRenewal.upsert({ where: { orgId }, create: { orgId, ...data }, update: data });
+      await this.audit.record({
+        actorUserId: order.userId,
+        action: "ORG_AUTO_RENEW_ON",
+        entity: "Organization",
+        entityId: orgId,
+        affectedUserId: order.userId,
+        metadata: { orderId: order.id, planId: orgPlanId, interval: planInterval, maxCents: order.totalCents },
+      }, tx);
+      const emails = await this.notifyOwners(tx, org, {
+        event: "ORG_PLAN_CHANGED",
+        title: "Automatic renewal is on",
+        body: `The ${planLabel(org.plan.name)} for ${org.name} will renew automatically every ${planInterval === "YEARLY" ? "year" : "month"} with the card ${card.label}, for at most A$${(order.totalCents / 100).toFixed(2)}. The next payment is on ${fmtDate(org.planPeriodEnd!)}, and we'll email you before it. You can turn this off any time in Billing.`,
+      }, order.userId);
+      const old = replaced?.stripePaymentMethodId;
+      return { unused: old && old !== card.paymentMethodId ? [old] : [], emails };
+    });
+    for (const input of emails) void this.notifications.notifyEmailAfterCommit(input, "ORG_AUTO_RENEW").catch(() => undefined);
+    return unused;
+  }
+
+  /** Money going back is a sign something is wrong: stop charging the card.
+   *  The hourly run then removes it at Stripe. */
+  private async stopAutoRenew(tx: Db, orgId: string, slug: string, name: string): Promise<NotifyInput[]> {
+    const { count } = await tx.orgAutoRenewal.updateMany({ where: { orgId, stopReason: null }, data: { stopReason: "PAYMENT_REVERSED" } });
+    if (!count) return [];
+    await this.audit.record({ actorUserId: null, action: "ORG_AUTO_RENEW_OFF", entity: "Organization", entityId: orgId, metadata: { reason: "PAYMENT_REVERSED" } }, tx);
+    return this.notifyOwners(tx, { id: orgId, slug }, {
+      event: "ORG_PLAN_CHANGED",
+      title: "Automatic renewal is off",
+      body: `Automatic renewal for ${name} is off because a plan payment was refunded or disputed. You can turn it on again the next time you pay by card.`,
+    });
+  }
+
+  /**
    * The money of a paid order went back (admin refund, or a full refund / lost
    * dispute reported by the provider): takes back the time it bought. Its value
    * comes off the end of the current period (Free if nothing is left); after a
@@ -173,6 +251,7 @@ export class OrgSubscriptionActivator {
 
       const org = await tx.organization.findUniqueOrThrow({ where: { id: order.orgId }, include: { plan: true } });
       const now = new Date();
+      const stopped = await this.stopAutoRenew(tx, org.id, org.slug, org.name);
       const { planPeriodStart: start, planPeriodEnd: end, planPaidCents: paid } = org;
       const value = unusedPayments(org, payments, now).get(order.id)?.value;
       let outcome = "Its time was already used up, so the plan didn't change.";
@@ -211,7 +290,7 @@ export class OrgSubscriptionActivator {
           body: `${org.name}'s payment of A$${(order.totalCents / 100).toFixed(2)} was ${how} at ${order.gateway}. ${outcome}`,
           href: "/admin/organizations",
         }, tx)) ?? []);
-      return sent;
+      return [...sent, ...stopped];
     });
     for (const input of emails) void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
     this.emailAdmins(adminEmails);
@@ -220,8 +299,10 @@ export class OrgSubscriptionActivator {
   /** The provider reported something about a payment that needs a person: an
    *  open dispute, a partial refund, or an amount we couldn't read. */
   async flagForReview(order: OrderRow, what: string): Promise<void> {
+    let emails: NotifyInput[] = [];
     const adminEmails = await this.prisma.$transaction(async (tx) => {
-      const org = order.orgId ? await tx.organization.findUnique({ where: { id: order.orgId }, select: { name: true } }) : null;
+      const org = order.orgId ? await tx.organization.findUnique({ where: { id: order.orgId }, select: { id: true, slug: true, name: true } }) : null;
+      if (org) emails = await this.stopAutoRenew(tx, org.id, org.slug, org.name);
       await this.audit.record({
         actorUserId: null,
         action: "ORG_SUBSCRIPTION_NEEDS_REVIEW",
@@ -237,6 +318,7 @@ export class OrgSubscriptionActivator {
         href: "/admin/organizations",
       }, tx);
     });
+    for (const input of emails) void this.notifications.notifyEmailAfterCommit(input).catch(() => undefined);
     this.emailAdmins(adminEmails);
   }
 
@@ -247,14 +329,15 @@ export class OrgSubscriptionActivator {
       void this.notifications.notifyEmailAfterCommit(input, PAYMENT_ALERT_TEMPLATE).catch(() => undefined);
   }
 
-  private async notifyOwners(tx: Db, org: { id: string; slug: string }, input: Omit<NotifyInput, "userId" | "href">): Promise<NotifyInput[]> {
+  /** The organization's owners, plus one other person (`alsoUserId`) if given. */
+  private async notifyOwners(tx: Db, org: { id: string; slug: string }, input: Omit<NotifyInput, "userId" | "href">, alsoUserId?: string): Promise<NotifyInput[]> {
     const owners = await tx.orgMember.findMany({
       where: { orgId: org.id, role: "ADMIN", removedAt: null, userId: { not: null } },
       select: { userId: true },
     });
     const out: NotifyInput[] = [];
-    for (const { userId } of owners) {
-      const n: NotifyInput = { ...input, userId: userId!, href: `/org/${org.slug}/billing` };
+    for (const userId of new Set([...owners.map((o) => o.userId!), ...(alsoUserId ? [alsoUserId] : [])])) {
+      const n: NotifyInput = { ...input, userId, href: `/org/${org.slug}/billing` };
       await this.notifications.notify(n, tx);
       out.push(n);
     }

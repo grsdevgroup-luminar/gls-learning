@@ -271,6 +271,8 @@ export interface PlatformSettingsDto {
   stripeEnabled: boolean;
   paypalEnabled: boolean;
   sslcommerzEnabled: boolean;
+  /** Off = no organization plan renews automatically. */
+  orgAutoRenewEnabled: boolean;
   notifications: Record<string, boolean>;
   /** Courses admins picked for the home page, in display order. */
   homeCourses: { top: HomeCourseRefDto[]; popular: HomeCourseRefDto[] };
@@ -317,6 +319,7 @@ export const updatePlatformSettingsSchema = z
     stripeEnabled: z.boolean(),
     paypalEnabled: z.boolean(),
     sslcommerzEnabled: z.boolean(),
+    orgAutoRenewEnabled: z.boolean(),
     notifications: z.record(z.boolean()),
     homeCourses: homeCoursesSchema,
   })

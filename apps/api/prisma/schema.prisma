@@ -383,6 +383,7 @@ model User {
 
   submittedCourseRevisions CourseRevisionRequest[] @relation("RevisionSubmitter")
   issuedCertificates       Certificate[]           @relation("CertificateIssuer")
+  orgAutoRenewals          OrgAutoRenewal[]
 
   @@index([role])
 }
@@ -1119,6 +1120,14 @@ model Order {
   /// Part of this payment carried into the org's current plan when it switched
   /// plans. Null = never carried; 0 = used up or replaced since.
   planCarriedCents Int?
+  /// The buyer ticked "Renew automatically" at checkout. Cleared the one time
+  /// it is acted on, so a repeated payment message can't turn it on again.
+  autoRenewRequested Boolean          @default(false)
+  /// Automatic renewals only: the period end this payment renews. Unique per
+  /// org, so a period can never have two automatic payments.
+  renewalFor         DateTime?
+  /// Automatic renewals only: how many times the card was tried.
+  renewalAttempts    Int              @default(0)
 
   /// Set when the buyer checked out with a delivery-partner campaign code —
   /// the sole attribution path (there is no non-campaign referral). Denormalized
@@ -1135,6 +1144,7 @@ model Order {
   creditLedger    StudentCreditLedger[]
 
   @@unique([userId, idempotencyKey], name: "user_idempotency_key")
+  @@unique([orgId, renewalFor], name: "org_renewal_period")
   @@index([userId])
   @@index([status])
   @@index([partnerId])
@@ -1367,6 +1377,9 @@ model PlatformSettings {
   stripeEnabled     Boolean  @default(true)
   paypalEnabled     Boolean  @default(true)
   sslcommerzEnabled Boolean  @default(true)
+  /// Off = no organization plan is charged automatically, and nobody can turn
+  /// automatic renewal on.
+  orgAutoRenewEnabled Boolean  @default(true)
   /// Admin notification toggles, keyed by id. Enforced in AdminAlertsService:
   /// event alerts (newEnrollment/newReview) and the daily digest all check these.
   notifications     Json     @default("{}")
@@ -1692,9 +1705,39 @@ model Organization {
   courseAssignments    CourseOrgAssignment[]
   ownedCourses         Course[]                 @relation("OrgOwnedCourses")
   certificateBrandings OrgCertificateBranding[]
+  autoRenewal          OrgAutoRenewal?
 
   @@index([status])
   @@index([planId, planPeriodEnd])
+}
+
+/// What a cardholder agreed to when they turned on automatic renewal: this
+/// plan, this billing period, never more than this price. The card itself is
+/// saved at Stripe; only its reference is kept here. A row with `stopReason`
+/// is never charged and is deleted once the card is removed at Stripe.
+model OrgAutoRenewal {
+  id                    String          @id @default(cuid())
+  orgId                 String          @unique
+  org                   Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  /// The cardholder: who ticked the box and paid.
+  userId                String
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId                String
+  interval              BillingInterval
+  maxCents              Int
+  stripeCustomerId      String
+  stripePaymentMethodId String
+  /// For people, e.g. "Visa ending 4242".
+  cardLabel             String
+  consentAt             DateTime
+  /// The period end the "we'll charge your card" notice was sent for, and when.
+  remindedFor           DateTime?
+  remindedAt            DateTime?
+  stopReason            String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@index([userId])
 }
 
 /// A subscription plan. Its limits are copied onto Organization when applied

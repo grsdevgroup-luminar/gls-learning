@@ -113,7 +113,7 @@ describe("what the organization sees", () => {
       customPlanRequestedAt: new Date(), customPlanRequestNote: "Hi", customPlanRequestDetails: details,
     });
     const offer = { id: "plan_acme", name: "Acme Custom Plan", orgId: "org_1", active: true, isFree: false, monthlyPriceCents: 12345, yearlyPriceCents: null };
-    Object.assign(prisma, { orgPlan: { findMany: vi.fn().mockResolvedValue([offer]) }, order: { findMany: vi.fn().mockResolvedValue([]) } });
+    Object.assign(prisma, { orgPlan: { findMany: vi.fn().mockResolvedValue([offer]) }, order: { findMany: vi.fn().mockResolvedValue([]) }, orgAutoRenewal: { findUnique: vi.fn().mockResolvedValue(null) }, platformSettings: { findUnique: vi.fn().mockResolvedValue(null) } });
     vi.spyOn(service as never, "usage" as never).mockResolvedValue({} as never);
 
     const out = await service.billing(owner, "acme");

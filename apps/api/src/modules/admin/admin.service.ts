@@ -635,6 +635,7 @@ export class AdminService {
       stripeEnabled: s.stripeEnabled,
       paypalEnabled: s.paypalEnabled,
       sslcommerzEnabled: s.sslcommerzEnabled,
+      orgAutoRenewEnabled: s.orgAutoRenewEnabled,
       notifications: (s.notifications ?? {}) as Record<string, boolean>,
       homeCourses: { top: refs(picks.top), popular: refs(picks.popular) },
       updatedAt: s.updatedAt.toISOString(),
