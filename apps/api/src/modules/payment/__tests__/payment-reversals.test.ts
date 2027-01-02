@@ -18,7 +18,7 @@ function setup(reversal: Record<string, unknown>, order: Record<string, unknown>
     fulfill: vi.fn(),
   };
   const gateway = { verifyWebhook: async () => ({ eventId: "evt", reversal: { paymentIds: ["pi_1"], amountCents: 9900, currency: "aud", ...reversal } }) };
-  const svc = new PaymentsService({ get: () => "" } as never, repo as never, orders as never, { getGateway: () => gateway } as never);
+  const svc = new PaymentsService({ get: () => "" } as never, repo as never, orders as never, { getGateway: () => gateway } as never, {} as never);
   return { run: () => svc.handleStripeWebhook(Buffer.from(""), "sig"), repo, orders };
 }
 

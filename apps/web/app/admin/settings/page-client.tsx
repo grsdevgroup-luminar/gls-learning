@@ -173,6 +173,22 @@ export default function AdminSettings() {
               />
             </div>
           ))}
+          <div className="flex items-center gap-3 rounded-lg border p-3">
+            <div className="flex-1">
+              <div className="text-sm font-medium">Automatic renewal of organization plans</div>
+              <div className="text-xs text-muted-foreground">
+                Charges saved cards through Stripe when a plan ends. Switch off to stop every automatic payment; saved
+                cards are kept, so switching it back on resumes them. Also stops while Stripe is disabled.
+              </div>
+            </div>
+            <Switch
+              aria-label="Automatic renewal of organization plans"
+              checked={settings.orgAutoRenewEnabled}
+              onCheckedChange={(v) =>
+                save({ orgAutoRenewEnabled: v }, `Automatic renewal ${v ? 'enabled' : 'disabled'}`)
+              }
+            />
+          </div>
         </CardContent>
       </Card>
 

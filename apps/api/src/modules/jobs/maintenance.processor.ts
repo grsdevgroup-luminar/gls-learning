@@ -8,6 +8,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { OrganizationsService } from "../organizations/organizations.service";
 import { StreamCleanupService } from "../media/stream-cleanup.service";
 import { MediaService } from "../media/media.service";
+import { OrgAutoRenewService } from "../billing/org-auto-renew.service";
 import { OrgBillingService } from "../billing/org-billing.service";
 import { MAINTENANCE_QUEUE } from "./jobs.constants";
 import { MaintenanceRepository } from "./maintenance.repository";
@@ -33,6 +34,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly streamCleanup: StreamCleanupService,
     private readonly media: MediaService,
     private readonly orgBilling: OrgBillingService,
+    private readonly orgAutoRenew: OrgAutoRenewService,
   ) {
     super();
   }
@@ -51,6 +53,7 @@ export class MaintenanceProcessor extends WorkerHost {
       const { reminded } = await this.orgBilling.remindOpenCustomPlanRequests();
       return { ...result, customPlanRequestsReminded: reminded };
     }
+    if (job.name === "org-auto-renew") return this.orgAutoRenew.run();
     if (job.name === "org-usage-sync") return this.orgBilling.syncStreamingUsage();
     if (job.name === "org-invite-expiry") {
       await this.organizations.checkExpiredInvitations();

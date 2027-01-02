@@ -11,6 +11,8 @@ import type { Env } from "../../config/env";
 import { OrdersService } from "../commerce/orders.service";
 import { PaymentGatewayFactory } from "./factory/payment-gateway.factory";
 import type {
+  RenewalPayment,
+  SavedCard,
   PaidAmount,
   PaymentReversal,
   PendingPaymentResolution,
@@ -19,6 +21,11 @@ import type {
 import { PaymentsRepository } from "./payments.repository";
 import type { PaymentUrls } from "./interfaces/payment-gateway.interface";
 import type { OrderRow } from "./types";
+import { StripeGateway } from "./gateways/stripe/stripe.gateway";
+
+/** UNKNOWN: no clear answer from the provider. Money may have moved, so the
+ *  payment is looked up again later and nothing else is charged meanwhile. */
+export type RenewalResult = RenewalPayment | { status: "UNKNOWN" };
 
 @Injectable()
 export class PaymentsService {
@@ -29,6 +36,7 @@ export class PaymentsService {
     private readonly repo: PaymentsRepository,
     private readonly orders: OrdersService,
     private readonly factory: PaymentGatewayFactory,
+    private readonly stripe: StripeGateway,
   ) {}
 
   /** Explicit opt-in only (ALLOW_DEV_SIMULATE) — never inferred from NODE_ENV. */
@@ -160,10 +168,68 @@ export class PaymentsService {
 
     if (order.status === "PENDING") {
       const resolution = await this.reconcilePendingPayment(order);
-      if (resolution.status === "PAID")
+      if (resolution.status === "PAID") {
         await this.orders.fulfill(order.id, resolution.providerPaymentId);
+        // Best effort here; the webhook does it again and is retried.
+        await this.saveCardForRenewals(order, resolution.providerPaymentId).catch((err) =>
+          this.logger.warn(`Saving the renewal card for order ${order.id} will be retried: ${(err as Error).message}`),
+        );
+      }
     }
     return this.orders.myOrder(userId, orderId);
+  }
+
+  // ── automatic renewals (Stripe) ───────────────────────────────────────────
+  /** After a paid checkout whose buyer ticked "Renew automatically". Safe to
+   *  repeat: the order's request is used once. Throws if Stripe can't be
+   *  reached, so the webhook is redelivered. */
+  private async saveCardForRenewals(order: OrderRow, paymentId?: string): Promise<void> {
+    if (!order.autoRenewRequested || order.gateway !== "STRIPE" || !paymentId) return;
+    const card = await this.stripe.savedCard(paymentId);
+    if (!card) return this.logger.warn(`Order ${order.id} asked for automatic renewal but saved no card`);
+    for (const unused of await this.orders.startAutoRenew(order, card))
+      await this.stripe.removeSavedCard(unused).catch((err) =>
+        this.logger.error(`An unused saved card (order ${order.id}) wasn't removed at Stripe: ${(err as Error).message}`),
+      );
+  }
+
+  /** Charges one renewal order, at most once however often it is called: the
+   *  order keeps one payment, and a payment can only succeed once. */
+  async chargeRenewal(order: OrderRow, card: Pick<SavedCard, "customerId" | "paymentMethodId">): Promise<RenewalResult> {
+    return this.renewalStep(order, async () => {
+      let ref = order.providerRef;
+      let state: RenewalPayment = ref ? await this.stripe.lookupRenewalPayment(ref) : { status: "CANCELED" };
+      if (!ref || state.status === "CANCELED") {
+        ref = await this.stripe.createRenewalPayment(order, card);
+        await this.repo.updateOrderProviderRef(order.id, ref);
+        state = { status: "READY" };
+      }
+      return state.status === "READY" ? this.stripe.confirmRenewalPayment(ref, card) : state;
+    });
+  }
+
+  /** Where a renewal order's payment stands, without charging. */
+  async checkRenewal(order: OrderRow): Promise<RenewalResult> {
+    const ref = order.providerRef;
+    if (!ref) return { status: "READY" };
+    return this.renewalStep(order, () => this.stripe.lookupRenewalPayment(ref));
+  }
+
+  removeSavedCard(paymentMethodId: string): Promise<void> {
+    return this.stripe.removeSavedCard(paymentMethodId);
+  }
+
+  private async renewalStep(order: OrderRow, step: () => Promise<RenewalPayment>): Promise<RenewalResult> {
+    try {
+      const state = await step();
+      if (state.status !== "PAID") return state;
+      if (!this.paidMatchesOrder(order, state, "renewal")) return { status: "UNKNOWN" };
+      await this.orders.fulfill(order.id, state.providerPaymentId);
+      return state;
+    } catch (err) {
+      this.logger.error(`Renewal order ${order.id}: outcome unknown, will be looked up again: ${(err as Error).message}`);
+      return { status: "UNKNOWN" };
+    }
   }
 
   async refundGatewayPayment(order: OrderRow): Promise<void> {
@@ -212,8 +278,10 @@ export class PaymentsService {
         this.logger.error(
           `${provider} webhook ${result.eventId} paid unknown order ${result.orderId}`,
         );
-      else if (this.paidMatchesOrder(order, result, `${provider} webhook`))
+      else if (this.paidMatchesOrder(order, result, `${provider} webhook`)) {
         await this.orders.fulfill(order.id, result.providerPaymentId);
+        await this.saveCardForRenewals(order, result.providerPaymentId);
+      }
     }
 
     if (!result.orderId && result.reversal) await this.handleReversal(gateway, result.reversal);

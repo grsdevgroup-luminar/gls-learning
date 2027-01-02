@@ -166,6 +166,9 @@ export const OrgBillingCheckoutSchema = z.object({
   /** Must be true to buy a plan while on a paid plan with no expiry: the owner
    *  has confirmed that deal ends. The server refuses (409) without it. */
   endNoExpiryPlan: z.boolean().optional(),
+  /** Save this card and renew the plan with it at the end of each period, at
+   *  up to this price. Card (Stripe) payments only. */
+  autoRenew: z.boolean().optional(),
 });
 export type OrgBillingCheckoutInput = z.infer<typeof OrgBillingCheckoutSchema>;
 
@@ -244,6 +247,22 @@ export interface OrgBillingOrderDto {
   current?: boolean;
 }
 
+/** Days before the period ends that the "we'll charge your card" notice goes out. */
+export const ORG_AUTO_RENEW_NOTICE_DAYS = 7;
+
+/** Automatic renewal as the organization's team sees it. */
+export interface OrgAutoRenewDto {
+  /** What the next renewal charges: today's price, never above the agreed one. */
+  amountCents: number;
+  interval: BillingInterval;
+  nextChargeAt: string;
+  /** e.g. "Visa ending 4242" */
+  cardLabel: string;
+  cardholderName: string;
+  /** GRS Learning has switched automatic charges off for now. */
+  paused: boolean;
+}
+
 /** GET /organizations/:id/billing (org owner). */
 export interface OrgBillingDto {
   plan: OrgPlanDto;
@@ -260,6 +279,10 @@ export interface OrgBillingDto {
   /** Plans this org can buy (public + its own custom plans), paid only. */
   plans: OrgPlanDto[];
   orders: OrgBillingOrderDto[];
+  /** null = automatic renewal is off. */
+  autoRenew: OrgAutoRenewDto | null;
+  /** Whether it can be turned on at checkout (card payments only). */
+  autoRenewAvailable: boolean;
   /** Seats the org asked for when it applied; null when unknown. */
   requestedSeats: number | null;
   /** The owner's open custom plan request, if any (limits only, no estimate). */

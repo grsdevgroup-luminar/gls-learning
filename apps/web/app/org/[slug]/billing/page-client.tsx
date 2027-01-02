@@ -97,6 +97,9 @@ export default function OrgBilling() {
   const [selected, setSelected] = useState<{ planId: string; interval: BillingInterval } | null>(null);
   // The owner accepts that buying ends their no-expiry plan.
   const [endsDeal, setEndsDeal] = useState(false);
+  // Ticked by the buyer every time; never on by default.
+  const [autoRenew, setAutoRenew] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
   const [method, setMethod] = useState<Gateway>("STRIPE");
   const [processing, setProcessing] = useState(false);
   // Bumped on 409 so the next attempt gets a fresh Idempotency-Key.
@@ -151,11 +154,17 @@ export default function OrgBilling() {
   const selectedPlan = selected ? billing?.plans.find((p) => p.id === selected.planId) : undefined;
   const selectedPrice = selectedPlan ? priceFor(selectedPlan, selected!.interval) : 0;
 
+  // Renewing the same plan by hand leaves an active automatic renewal as it is.
+  const keepsAutoRenew =
+    !!billing?.autoRenew && selected?.planId === billing.plan.id && selected.interval === billing.autoRenew.interval;
+  const canAutoRenew = gateway === "STRIPE" && !!billing?.autoRenewAvailable && !keepsAutoRenew;
+  const wantsAutoRenew = canAutoRenew && autoRenew;
+
   const idempotencyKey = useMemo(
     () => `orgsub_${crypto.randomUUID()}`,
     // Deps are the rotation triggers: a new key per distinct checkout intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected?.planId, selected?.interval, gateway, selectedPrice, attempt],
+    [selected?.planId, selected?.interval, gateway, selectedPrice, wantsAutoRenew, attempt],
   );
 
   // Gateway return: settle (or cancel) exactly once, then poll for PAID.
@@ -215,6 +224,7 @@ export default function OrgBilling() {
           // The server refuses (409) if this no longer matches its price.
           expectedTotalCents: selectedPrice,
           ...(endsDeal ? { endNoExpiryPlan: true } : {}),
+          ...(wantsAutoRenew ? { autoRenew: true } : {}),
         },
         idempotencyKey,
         AbortSignal.timeout(CHECKOUT_TIMEOUT_MS),
@@ -250,6 +260,20 @@ export default function OrgBilling() {
       }
       inFlightRef.current = null;
       setProcessing(false);
+    }
+  }
+
+  async function turnOffAutoRenew() {
+    if (!org || turningOff) return;
+    setTurningOff(true);
+    try {
+      await orgApi.turnOffAutoRenew(org.id);
+      toast.success("Automatic renewal is off");
+      await refetch();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    } finally {
+      setTurningOff(false);
     }
   }
 
@@ -306,8 +330,18 @@ export default function OrgBilling() {
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
-            Your plan ended on {longDate(billing.periodEnd)}. Renew by {longDate(billing.graceEndsAt)} to keep
-            your limits. Everything keeps working until then; after that you move to the Free plan.
+            {billing.autoRenew && !billing.autoRenew.paused ? (
+              <>
+                Your plan ended on {longDate(billing.periodEnd)} and its automatic renewal hasn&apos;t gone through yet.
+                We&apos;ll keep trying the saved card, or you can renew now. Your limits stay until{" "}
+                {longDate(billing.graceEndsAt)}.
+              </>
+            ) : (
+              <>
+                Your plan ended on {longDate(billing.periodEnd)}. Renew by {longDate(billing.graceEndsAt)} to keep
+                your limits. Everything keeps working until then; after that you move to the Free plan.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -328,8 +362,29 @@ export default function OrgBilling() {
                 ? `${periodFuture ? "Current period ends on" : "Ended on"} ${longDate(billing.periodEnd)}`
                 : "No expiry"}
               {renewFrom && !renewOpen &&
+                !billing.autoRenew &&
                 `. You can renew from ${longDate(renewFrom.toISOString())}, ${ORG_PLAN_RENEW_WINDOW_DAYS} days before it ends.`}
             </p>
+            {billing.autoRenew && (
+              <div className="space-y-2 rounded-lg bg-muted p-3 text-sm">
+                <p className="font-medium">
+                  {billing.autoRenew.paused ? "Automatic renewal is paused" : "Renews automatically"}
+                </p>
+                <p className="text-muted-foreground">
+                  {billing.autoRenew.paused
+                    ? "GRS Learning has paused automatic payments, so please renew by hand for now."
+                    : `${formatAud(billing.autoRenew.amountCents / 100)} every ${billing.autoRenew.interval === "YEARLY" ? "year" : "month"}, ${
+                        periodFuture ? `next on ${longDate(billing.autoRenew.nextChargeAt)}` : "due now"
+                      }, charged to ${billing.autoRenew.cardholderName}'s card (${billing.autoRenew.cardLabel}).`}
+                </p>
+                <Button size="sm" variant="outline" onClick={turnOffAutoRenew} disabled={turningOff}>
+                  {turningOff && <Loader2 className="animate-spin" />} Turn off automatic renewal
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  This removes the saved card. To turn it on again, tick the box the next time you pay by card.
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -417,6 +472,7 @@ export default function OrgBilling() {
                       disabled={processing || !!waitingFor || (current && (noExpiry || !renewOpen))}
                       onClick={() => {
                         setEndsDeal(false);
+                        setAutoRenew(false);
                         setSelected({ planId: p.id, interval: iv });
                       }}
                     >
@@ -495,7 +551,12 @@ export default function OrgBilling() {
             {selectedPlan && (
               <DialogDescription>
                 {formatAud(selectedPrice / 100)} for one {selected!.interval === "YEARLY" ? "year" : "month"}, charged in
-                Australian dollars. Nothing renews automatically.
+                Australian dollars.{" "}
+                {keepsAutoRenew
+                  ? "Your automatic renewal stays on."
+                  : wantsAutoRenew
+                    ? "Renews automatically until you turn it off."
+                    : "Nothing renews automatically."}
               </DialogDescription>
             )}
           </DialogHeader>
@@ -562,6 +623,19 @@ export default function OrgBilling() {
                     ? "Payment methods could not be loaded. Refresh the page and try again."
                     : "No payment methods are currently available. Please try again later."}
                 </div>
+              )}
+              {canAutoRenew && (
+                <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+                  <Checkbox className="mt-0.5" checked={autoRenew} onCheckedChange={(v) => setAutoRenew(v === true)} />
+                  <span>
+                    <span className="font-medium">Renew automatically</span>
+                    <span className="block text-muted-foreground">
+                      Save this card and charge {formatAud(selectedPrice / 100)} every{" "}
+                      {selected!.interval === "YEARLY" ? "year" : "month"}, never more. We email you about 7 days before
+                      each payment, and you can turn it off any time.
+                    </span>
+                  </span>
+                </label>
               )}
               <Button className="w-full" size="lg" onClick={pay} disabled={processing || !gateway || (noExpiry && !endsDeal)}>
                 {processing ? <><Loader2 className="animate-spin" /> Processing…</> : <><Lock /> Pay {formatAud(selectedPrice / 100)}</>}

@@ -869,6 +869,9 @@ export const orgApi = {
       method: "POST",
       body: { note: note || undefined, selection },
     }),
+  /** Any team user: stop automatic renewal and remove the saved card. */
+  turnOffAutoRenew: (orgId: string) =>
+    apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/auto-renew/off`, { method: "POST", body: {} }),
   /** Owner only: withdraw the open custom plan request. */
   cancelCustomPlanRequest: (orgId: string) =>
     apiFetch<{ ok: true }>(`/organizations/${orgId}/billing/custom-plan-request/cancel`, {

@@ -8,7 +8,7 @@ This guide explains how organization plans work on GRS Learning: what each plan 
 
 - **Every organization is always on one plan.** A new organization starts on the **Free** plan automatically.
 - **Plans set the limits:** how many learners, courses, video minutes and team users the organization can have, plus how much video storage and streaming it gets.
-- **Organizations pay in advance, for one month or one year.** Nothing is charged automatically. When the time runs out, the organization renews by paying again.
+- **Organizations pay in advance, for one month or one year.** When the time runs out, the organization renews by paying again, or the plan renews itself if someone turned on **automatic renewal** (see Example 14).
 - **If they don't renew,** they get a **7-day grace period** with their paid limits still in place. After that they move back to Free.
 - **Nothing is ever deleted when an organization moves to a smaller plan.** Their learners, courses and videos stay; they just can't add more than the new plan allows.
 - **Our team can change any plan's price or limits at any time** from the admin panel, and can create a special plan for one organization.
@@ -39,7 +39,7 @@ Paying yearly costs the same as 10 months, so 2 months are free.
 - **Learners:** how many learners can be in the organization at the same time. An invitation that hasn't been accepted yet also holds a place, so an organization can't send more invitations than it has free places. When a learner is removed, their place becomes free again.
 - **Own courses:** courses the organization creates itself. Courses GRS Learning assigns to them don't count.
 - **Video minutes:** the total length of all videos in the organization's own courses. We use the real length of each video as measured by our video provider, not what the uploader types in.
-- **Team users:** people the organization owner invites to help manage the portal. They can see everything but can't invite, edit or remove people, and can't see billing. An invitation that hasn't been accepted yet also counts.
+- **Team users:** people the organization owner invites to help manage the portal. They can manage courses and billing but can't invite, edit or remove people. An invitation that hasn't been accepted yet also counts.
 - **Video storage:** the space the organization's own videos take up. A video only counts while a lesson still uses it, so removing or replacing a video frees its space.
 - **Video streaming per month:** how much video the organization's learners watch in a month, measured in data. It resets on the 1st of every month.
 - **Video uploads per month:** how many minutes of video the organization can upload in a month. This exists because our video provider charges us every time a video is uploaded and processed, even if it's deleted later. It resets on the 1st of every month.
@@ -54,7 +54,7 @@ Paying yearly costs the same as 10 months, so 2 months are free.
 3. They are sent to the payment page, pay, and are brought back to the Billing page.
 4. As soon as the payment is confirmed, the new limits are active and the owner gets a notification and email.
 
-Only the organization owner can see Billing and pay. Team users cannot.
+The organization owner and the team users they invited can see Billing and pay. Learners cannot.
 
 ---
 
@@ -172,6 +172,20 @@ Acme's plan allows 5 team users, and Acme has 4 plus 1 invitation not yet accept
 - The owner can't invite another team user until one is removed or the invitation is cancelled.
 - If Acme moves to a plan with fewer team users, invitations sent earlier can't be accepted beyond the new limit.
 
+### Example 14: Automatic renewal
+
+On 15 March the owner buys Standard monthly for $99 by card and ticks **Renew automatically**. The box is never ticked for them.
+
+- **About 8 April:** the owner gets an email: $99 will be charged on 15 April. If a team user's card is used, they get it too.
+- **15 April:** the card is charged within about an hour of the plan ending, and the plan runs until **15 May**. This repeats every month until someone turns it off.
+- **Turning it off:** any owner or team user can do it in Billing with one click. The saved card is removed, and the plan simply runs until its end date.
+- **If the card is declined:** we email them and try again 3 and 5 days after the end date. The plan keeps its limits during the 7-day grace period. If all three tries fail, automatic renewal turns off, and Example 4 applies.
+- **If the bank wants the cardholder to approve the payment:** we can't do that for them, so automatic renewal turns off and we ask them to renew in Billing.
+- **We never charge more than they agreed to.** If we raise the price, automatic renewal turns off and they are asked to renew by hand. If we lower it, they pay the lower price.
+- **It also turns off** when the plan or billing period changes, the organization is suspended, a plan payment is refunded or disputed, or the cardholder leaves the team.
+- **Card payments (Stripe) only.** PayPal and SSLCommerz are always renewed by hand.
+- **Existing customers** can turn it on the next time they pay, which for a renewal is in the last 30 days of their period.
+
 ---
 
 ## 5. What our admins can do
@@ -187,6 +201,8 @@ From the admin panel (Admin → Plans, and the organization list):
 - **Delete a plan,** but only if no organization uses it and nobody has paid for it. Otherwise hide it instead.
 - **Refund a subscription payment.** This works as in Example 11.
 - **Refunds and disputes at Stripe or PayPal are picked up automatically.** A full refund made in their dashboard, or a dispute we lose, takes back the time that payment bought, the same as Example 11. When a dispute opens, our admins are alerted and the plan stays until it's decided.
+
+- **Stop all automatic renewals** with one switch in Admin → Settings → Payment gateways. Nothing is charged while it's off, and owners get the usual renewal reminders instead. Switching it back on resumes them.
 
 The Free plan always stays free and available.
 
@@ -270,7 +286,7 @@ These are streaming costs only. If most people watch in HD (720p) rather than fu
 
 ## 7. Not included yet
 
-- **No automatic renewal.** Owners renew by paying again; we remind them before and after the end date.
+- **No automatic renewal with PayPal or SSLCommerz,** and no way to change the saved card without turning automatic renewal off and on again.
 - **No tax invoice (GST) or receipt document** for plan payments. Owners get a confirmation notification and email.
 - **Partial refunds made at Stripe or PayPal** don't change the plan; our admins are alerted to adjust it. SSLCommerz refunds and disputes aren't reported to us at all, so refund those from the admin panel.
 - **Moving to a smaller plan keeps existing data.** An organization that bought Premium once and let it lapse keeps its existing learners and courses on Free; it just can't add more.
@@ -280,8 +296,8 @@ These are streaming costs only. If most people watch in HD (720p) rather than fu
 
 ## 8. Words used in this guide
 
-- **Owner:** the main administrator of an organization. The only person who can manage billing.
-- **Team user:** someone the owner invites to help run the portal (for example a "Manager"). They can view but not manage people or billing.
+- **Owner:** the main administrator of an organization. Shares billing with the team users, and is the only one who manages people.
+- **Team user:** someone the owner invites to help run the portal (for example a "Manager"). They can manage courses and billing, but not people.
 - **Grace period:** the 7 days after a paid plan ends during which the organization keeps its paid limits.
 - **Special plan (custom plan):** a plan made for one organization only.
 - **Streaming:** watching a video online. We measure it as the amount of data sent to viewers.

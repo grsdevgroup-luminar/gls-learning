@@ -108,6 +108,7 @@ describe("admins are emailed about plan payments that need attention", () => {
       orgPlan: { findUniqueOrThrow: vi.fn().mockResolvedValue(std) },
       orgMember: { findMany: vi.fn().mockResolvedValue([]) },
       $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
+      orgAutoRenewal: { updateMany: async () => ({ count: 0 }) },
     };
     const alert = { userId: "admin_1", event: "ORG_PLAN_CHANGED", title: "Subscription payment needs review", body: "…" };
     const notifications = { notify: vi.fn(), notifyAdmins: vi.fn().mockResolvedValue([alert]), notifyEmailAfterCommit: vi.fn().mockResolvedValue(undefined) };

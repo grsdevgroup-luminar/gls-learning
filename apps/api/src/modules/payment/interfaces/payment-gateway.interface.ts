@@ -47,6 +47,40 @@ export type WebhookResult =
   | { eventId: string; orderId?: undefined; reversal?: PaymentReversal }
   | ({ eventId: string; orderId: string; providerPaymentId?: string; reversal?: undefined } & PaidAmount);
 
+/** A card saved at the provider. Only references: never card details. */
+export interface SavedCard {
+  customerId: string;
+  paymentMethodId: string;
+  /** For people, e.g. "Visa ending 4242". */
+  label: string;
+}
+
+/** Where an automatic renewal payment stands at the provider. */
+export type RenewalPayment =
+  | ({ status: "PAID"; providerPaymentId: string } & PaidAmount)
+  /** Not paid; the card may be (re)tried. */
+  | { status: "READY" }
+  /** Settling at the provider: wait, never charge again. */
+  | { status: "PROCESSING" }
+  | { status: "CANCELED" }
+  /** `final`: trying the same card again can't work. */
+  | { status: "DECLINED"; code: string; final: boolean };
+
+/** Saved-card payments, for providers that support them (Stripe). Every method
+ *  that can't get a clear answer throws: the caller must then look the payment
+ *  up again, never assume it failed. */
+export interface RenewalGateway {
+  /** The reusable card a completed payment used; null if it saved none. */
+  savedCard(paymentId: string): Promise<SavedCard | null>;
+  /** Opens a payment without charging anything; returns its id. */
+  createRenewalPayment(order: OrderRow, card: Pick<SavedCard, "customerId" | "paymentMethodId">): Promise<string>;
+  /** Charges it. One payment can only ever succeed once. */
+  confirmRenewalPayment(paymentId: string, card: Pick<SavedCard, "paymentMethodId">): Promise<RenewalPayment>;
+  lookupRenewalPayment(paymentId: string): Promise<RenewalPayment>;
+  /** Deletes the card at the provider. Fine to call twice. */
+  removeSavedCard(paymentMethodId: string): Promise<void>;
+}
+
 export interface PaymentGateway {
   readonly name: PaymentGatewayName;
   isConfigured(): boolean;

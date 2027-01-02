@@ -54,6 +54,7 @@ import {
   unusedPayments,
   usageMonth,
 } from "./org-plan";
+import { autoRenewStopReason, isAutoRenewEnabled, isCardholderActive } from "./org-auto-renew";
 import { customPlanRequestDetails, loadPlanBuilder, requestedLimits } from "./org-plan-options";
 import { GB, orgStorageBytes, orgStreamingBytes, orgUploadMinutesThisMonth } from "./org-usage";
 
@@ -228,7 +229,7 @@ export class OrgBillingService {
     const org = await this.findOrg(idOrSlug);
     if (user.role !== "ADMIN") await this.assertTeam(user, org.id);
 
-    const [usage, plans, orders] = await Promise.all([
+    const [usage, plans, orders, autoRenewOn, autoRenewal] = await Promise.all([
       this.usage(org),
       this.prisma.orgPlan.findMany({
         // The org's own plan stays renewable after an admin hides it.
@@ -244,7 +245,13 @@ export class OrgBillingService {
         take: 50,
         include: { orgPlan: { select: { name: true } } },
       }),
+      isAutoRenewEnabled(this.prisma),
+      this.prisma.orgAutoRenewal.findUnique({ where: { orgId: org.id }, include: { user: { select: { name: true } } } }),
     ]);
+    // Same rule as the charge itself, so the page never promises a renewal
+    // that won't happen.
+    const renews =
+      autoRenewal && !autoRenewStopReason(autoRenewal, org, await isCardholderActive(this.prisma, autoRenewal.userId, org.id));
     const now = new Date();
     const graceEnd = graceEndsAt(org.planPeriodEnd);
     const current = unusedPayments(org, orders.filter((o) => o.status === "PAID"), now);
@@ -258,6 +265,17 @@ export class OrgBillingService {
       limits: orgLimits(org),
       usage,
       plans: plans.filter((p) => planPrice(p, "MONTHLY") || planPrice(p, "YEARLY")).map(toPlanDto),
+      autoRenewAvailable: autoRenewOn,
+      autoRenew: renews
+        ? {
+            amountCents: planPrice(org.plan, autoRenewal.interval)!,
+            interval: autoRenewal.interval,
+            nextChargeAt: org.planPeriodEnd!.toISOString(),
+            cardLabel: autoRenewal.cardLabel,
+            cardholderName: autoRenewal.user.name,
+            paused: !autoRenewOn,
+          }
+        : null,
       requestedSeats: org.requestedSeats,
       builder: await loadPlanBuilder(this.prisma),
       customPlanRequest: org.customPlanRequestedAt
@@ -315,6 +333,8 @@ export class OrgBillingService {
     if (!price || price < ORG_PLAN_MIN_PRICE_CENTS)
       throw new BadRequestException("This plan isn't available for that billing period");
     await this.assertGatewayEnabled(input.gateway);
+    if (input.autoRenew && (input.gateway !== "STRIPE" || !(await isAutoRenewEnabled(this.prisma))))
+      throw new BadRequestException("Automatic renewal isn't available for this payment method");
     if (input.expectedTotalCents !== price)
       throw new ConflictException("This plan's price has changed — please review it and try again");
     // A paid plan with no end date (an admin's deal): paying would give it one.
@@ -355,6 +375,7 @@ export class OrgBillingService {
           totalCents: price,
           currency: BASE_CURRENCY,
           idempotencyKey: idempotencyKey ?? null,
+          autoRenewRequested: !!input.autoRenew,
         },
         select: { id: true },
       }));
@@ -380,15 +401,24 @@ export class OrgBillingService {
   async sweep(now = new Date()): Promise<{ downgraded: number; failed: number }> {
     const paid = { plan: { isFree: false } } satisfies Prisma.OrganizationWhereInput;
     const graceStart = new Date(now.getTime() - ORG_PLAN_GRACE_DAYS * DAY_MS);
-    const select = { id: true, planId: true, planPeriodEnd: true, planEndingNoticeFor: true, planEndedNoticeFor: true } as const;
-    const [ending, ended, lapsed, free] = await Promise.all([
+    const select = {
+      id: true, planId: true, planPeriodEnd: true, planEndingNoticeFor: true, planEndedNoticeFor: true,
+      autoRenewal: { select: { stopReason: true, remindedFor: true } },
+    } as const;
+    const [ending, ended, lapsed, free, autoRenewOn] = await Promise.all([
       this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { gt: now, lt: new Date(now.getTime() + 4 * DAY_MS) } }, select }),
       this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { gte: graceStart, lte: now } }, select }),
       this.prisma.organization.findMany({ where: { ...paid, planPeriodEnd: { lt: graceStart } }, select }),
       findFreePlan(this.prisma),
+      isAutoRenewEnabled(this.prisma),
     ]);
+    // Already told that the card will be charged (or is being retried): "renew
+    // or lose your plan" would be wrong. Once auto-renew stops, these apply again.
+    const renewsItself = (o: (typeof ending)[number]) =>
+      autoRenewOn && !!o.autoRenewal && !o.autoRenewal.stopReason &&
+      o.autoRenewal.remindedFor?.getTime() === o.planPeriodEnd!.getTime();
     const unsent = (field: "planEndingNoticeFor" | "planEndedNoticeFor") => (o: (typeof ending)[number]) =>
-      o[field]?.getTime() !== o.planPeriodEnd!.getTime();
+      o[field]?.getTime() !== o.planPeriodEnd!.getTime() && !renewsItself(o);
 
     let downgraded = 0;
     let failed = 0;
@@ -604,9 +634,9 @@ export class OrgBillingService {
   /** Older unpaid checkouts for this org: complete the ones the provider says
    *  are paid, fail the rest. A FAILED order paid later is still honoured by
    *  the activator, but only as extra time — it can't switch plans. */
-  private async settleOlderCheckouts(orgId: string) {
+  async settleOlderCheckouts(orgId: string, { manualOnly = false } = {}) {
     const pending = await this.prisma.order.findMany({
-      where: { orgId, purpose: "ORG_SUBSCRIPTION", status: "PENDING" },
+      where: { orgId, purpose: "ORG_SUBSCRIPTION", status: "PENDING", ...(manualOnly ? { renewalFor: null } : {}) },
       select: { id: true },
     });
     for (const { id } of pending) {
@@ -636,6 +666,7 @@ export class OrgBillingService {
       order.orgPlanId !== planId ||
       order.planInterval !== input.interval ||
       order.gateway !== input.gateway ||
+      order.autoRenewRequested !== !!input.autoRenew ||
       order.totalCents !== price
     )
       throw new ConflictException("This Idempotency-Key was already used for a different checkout");
@@ -660,7 +691,7 @@ export class OrgBillingService {
     if (!on) throw new BadRequestException("That payment method is currently unavailable");
   }
 
-  private async findOrg(idOrSlug: string): Promise<OrgWithPlan> {
+  async findOrg(idOrSlug: string): Promise<OrgWithPlan> {
     const org = await this.prisma.organization.findFirst({
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
       include: { plan: true },
@@ -794,30 +825,32 @@ export class OrgBillingService {
   }
 
   /** Billing is for the org's owner and team users, not learners. */
-  private async assertTeam(user: RequestUser, orgId: string) {
+  async assertTeam(user: RequestUser, orgId: string) {
     if (!(await findOrgTeamMember(this.prisma, user.id, orgId)))
       throw new ForbiddenException("Only the organization's owner and team users can manage billing");
   }
 
-  private async notifyOwners(
+  /** The organization's owners, plus one other person (`alsoUserId`) if given. */
+  async notifyOwners(
     db: Db,
     org: Pick<Organization, "id" | "slug">,
     input: Omit<NotifyInput, "userId" | "href">,
+    alsoUserId?: string,
   ): Promise<NotifyInput[]> {
     const owners = await db.orgMember.findMany({
       where: { orgId: org.id, role: "ADMIN", removedAt: null, userId: { not: null } },
       select: { userId: true },
     });
     const out: NotifyInput[] = [];
-    for (const { userId } of owners) {
-      const n: NotifyInput = { ...input, userId: userId!, href: `/org/${org.slug}/billing` };
+    for (const userId of new Set([...owners.map((o) => o.userId!), ...(alsoUserId ? [alsoUserId] : [])])) {
+      const n: NotifyInput = { ...input, userId, href: `/org/${org.slug}/billing` };
       await this.notifications.notify(n, db);
       out.push(n);
     }
     return out;
   }
 
-  private sendEmails(inputs: NotifyInput[], template?: string) {
+  sendEmails(inputs: NotifyInput[], template?: string) {
     for (const input of inputs) void this.notifications.notifyEmailAfterCommit(input, template).catch(() => undefined);
   }
 }

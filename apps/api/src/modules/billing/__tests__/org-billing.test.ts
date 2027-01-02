@@ -184,6 +184,19 @@ describe("OrgBillingService.checkout", () => {
     await expect(makeBilling().service.checkout({ ...owner, role: "ADMIN" }, "acme", body)).rejects.toThrow(ForbiddenException);
   });
 
+  it("records automatic renewal only when asked, and only for card payments while it's switched on", async () => {
+    const plain = makeBilling();
+    await plain.service.checkout(owner, "acme", body);
+    expect(plain.prisma.order.create.mock.calls[0][0].data.autoRenewRequested).toBe(false);
+    const asked = makeBilling();
+    await asked.service.checkout(owner, "acme", { ...body, autoRenew: true });
+    expect(asked.prisma.order.create.mock.calls[0][0].data.autoRenewRequested).toBe(true);
+    await expect(makeBilling().service.checkout(owner, "acme", { ...body, gateway: "PAYPAL", autoRenew: true })).rejects.toThrow(BadRequestException);
+    const off = makeBilling();
+    off.prisma.platformSettings.findUnique.mockResolvedValue({ stripeEnabled: true, orgAutoRenewEnabled: false });
+    await expect(off.service.checkout(owner, "acme", { ...body, autoRenew: true })).rejects.toThrow(BadRequestException);
+  });
+
   it("refuses a plan smaller than current usage", async () => {
     const { service, prisma } = makeBilling({ usedSeats: 80 });
     await expect(service.checkout(owner, "acme", body)).rejects.toThrow(BadRequestException);
@@ -253,6 +266,7 @@ describe("OrgBillingService.refundOrder", () => {
       orgPlan: { findFirst: vi.fn().mockResolvedValue({ id: "plan_free", isFree: true, seatLimit: 15, courseLimit: 3, courseMinutesLimit: 60, staffLimit: 5, storageGbLimit: 3, streamingGbMonthly: 20, uploadMinutesMonthly: 60 }) },
       orgMember: { findMany: vi.fn().mockResolvedValue([]) },
       $queryRaw: vi.fn().mockResolvedValue([{ id: "org_1" }]),
+      orgAutoRenewal: { updateMany: async () => ({ count: 0 }) },
     };
     const prisma = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
     const payments = { refundGatewayPayment: vi.fn().mockResolvedValue(undefined) };
@@ -326,6 +340,7 @@ describe("pay, renew or switch, then refund", () => {
       orgPlan: { findUniqueOrThrow: async ({ where }: any) => plans[where.id], findFirst: async () => plans.free },
       orgMember: { findMany: async () => [] },
       $queryRaw: async () => (tick(), [{ id: "o" }]),
+      orgAutoRenewal: { updateMany: async () => ({ count: 0 }) },
     };
     const prisma = { ...tx, orgPlan: { findUnique: async ({ where }: any) => plans[where.id] }, $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
     const notifications = { notify: vi.fn(), notifyAdmins: vi.fn().mockResolvedValue([]), notifyEmailAfterCommit: vi.fn() };
@@ -477,6 +492,7 @@ describe("OrgBillingService.sweep", () => {
     };
     const tx = {
       organization, order: { updateMany: vi.fn() }, orgPlan: { findFirst: async () => free },
+      platformSettings: { findUnique: async () => null },
       orgMember: { findMany: async ({ where }: any) => [{ userId: where.orgId }] }, $queryRaw: async () => [{ id: "x" }],
     };
     const sent: string[] = [];
@@ -493,6 +509,16 @@ describe("OrgBillingService.sweep", () => {
     await service.sweep(new Date(now.getTime() + 3600_000));
     expect(sent).toEqual(["soon: Your plan ends soon", "over: Your plan has ended"]);
     expect(bodies[1]).toContain("20 GB a month");
+  });
+
+  it("doesn't say \"renew or lose your plan\" while the card is about to be charged, but does once that stops", async () => {
+    const { service, orgs, sent } = makeSweep({ soon: 1, over: -3 });
+    for (const o of Object.values(orgs)) o.autoRenewal = { stopReason: null, remindedFor: o.planPeriodEnd };
+    await service.sweep(now);
+    expect(sent).toEqual([]);
+    for (const o of Object.values(orgs)) o.autoRenewal.stopReason = "DECLINED";
+    await service.sweep(now);
+    expect(sent).toEqual(["soon: Your plan ends soon", "over: Your plan has ended"]);
   });
 
   it("sends the notices again for a renewed period", async () => {
